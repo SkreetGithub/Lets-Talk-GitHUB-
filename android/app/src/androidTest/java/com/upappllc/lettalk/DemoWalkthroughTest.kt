@@ -93,10 +93,10 @@ class DemoWalkthroughTest {
     }
 
     /** Scrolls down the page until something matching `selector` is on screen. */
-    private fun scrollTo(selector: BySelector, what: String): UiObject2 {
+    private fun scrollTo(selector: BySelector, what: String, direction: Direction = Direction.DOWN): UiObject2 {
         repeat(8) {
             device.wait(Until.findObject(selector), 1_500)?.let { return it }
-            device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 0.6f)
+            device.findObject(By.scrollable(true))?.scroll(if (it < 4) direction else Direction.DOWN, 0.6f)
         }
         return waitFor(selector, what, 2_000)
     }
@@ -187,7 +187,7 @@ class DemoWalkthroughTest {
         assertTrue(settingsAr.text == arabic(R.string.s_settings))
         shot("settings_arabic_rtl")
         textContains(arabic(R.string.s_language_translation)).click()
-        textContains("English").click()  // English is at the top of the list
+        scrollTo(By.textContains("English"), "English", Direction.UP).click()
         textContains("My Let Talk Number")
         shot("settings_english_again")
     }
