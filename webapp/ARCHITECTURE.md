@@ -4,7 +4,7 @@
 webapp/
   src/core/            ← ALL Let Talk logic. No React, no CSS, no import.meta.env.
     index.ts           LetTalkCore: wires everything from one CoreConfig; plan / can() / lockedFeature()
-    plans.ts           Free / Pro $9.99 / Teams $14.99 / Business $49.99 and their features
+    plans.ts           Phone / Pro $10 (30 invites/mo) / Teams $49 flat ≤20 / Business custom; features + limits
     platform.ts        CoreConfig + KeyValueStore + EnterpriseOptions (the host seams)
     auth.ts            sign in/up, Google, SSO, profile, Let Talk number, voice, delete account
     data.ts            chats, messages, contacts, call history, block/report, private media

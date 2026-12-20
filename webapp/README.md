@@ -40,7 +40,8 @@ npm run dev               # http://localhost:5173
 - Live translation in calls: Web Speech → `translate` → data-channel packets identical to
   iOS; subtitles; translated voice via `speak`; other voice ducked while it plays.
 - Voice messages (recorded in the browser, AAC when supported so iPhones play them).
-- Plans: Pro $9.99/mo (desktop), Teams $14.99/user, Business $49.99/user (Okta SSO). "Start Pro"
+- Plans: Pro $10/mo (personal desktop, 30 invites a month), Teams $49/mo flat for up to 20 people,
+  Business & Enterprise (20+, Okta SSO) custom pricing via sales. "Start Pro"
   paywall + Settings › Plan; billing isn't built, so upgrades join a waitlist (nothing charged).
   Business mode: company sign-in (SSO) link on the sign-in screen, or `VITE_SSO_ONLY=1`.
 - Delete account (server-side `delete-account`).

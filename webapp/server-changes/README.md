@@ -12,4 +12,5 @@ current backend for everything except the items marked **required to go live**.
 | 4 | `NOT_APPLIED_04_web_push.sql` + `NOT_APPLIED_04_web_push.md` | Web push for calls/messages when the tab is closed | Optional, later |
 | 5 | `NOT_APPLIED_05_shared_cors.ts` | Lock Edge Function CORS to known origins | Optional hardening (today `*` already lets the web app work) |
 | 6 | `NOT_APPLIED_06_enterprise_sso.md` | Okta / SAML SSO through Supabase Auth | Enterprise build, later |
-| 7 | `NOT_APPLIED_07_billing_stripe.md` + `NOT_APPLIED_07_profiles_plan.sql` | Stripe checkout + webhook, `profiles.plan` column | Paid plans (Pro $9.99, Teams $14.99, Business $49.99) |
+| 7 | `NOT_APPLIED_07_billing_stripe.md` + `NOT_APPLIED_07_profiles_plan.sql` | Stripe checkout + webhook, `profiles.plan` column | Paid plans (Pro $10, Teams $49/team, Business custom) |
+| 8 | `NOT_APPLIED_08_invite_limits.md` + `.sql` | Server-side count of invites per user per month (Pro: 30) | Pro invite limit |

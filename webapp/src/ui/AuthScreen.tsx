@@ -85,7 +85,7 @@ export function AuthScreen() {
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="btn primary block" disabled={busy}>{busy ? <Spinner /> : "Continue with SSO"}</button>
             {!ssoOnly && <div className="auth-links"><button type="button" className="link" onClick={() => setMode("signin")}>{t("Already have an account? Sign In")}</button></div>}
-            <p className="legal">Company sign-in is part of Let Talk Business ($49.99/user/month). Your company's admin sets it up.</p>
+            <p className="legal">Company sign-in is part of Let Talk Business (custom pricing). Your company's admin sets it up.</p>
           </form>
         ) : (
         <form className="auth-form" onSubmit={submit}>

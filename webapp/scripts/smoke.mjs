@@ -37,7 +37,13 @@ const shots = [
   ["settings-plan", "/?mock=app", async (p) => {
     await p.getByRole("button", { name: "Settings" }).first().click();
     await p.getByRole("button", { name: /^Plan$/ }).click();
-    await p.getByText("$49.99").first().waitFor();
+    await p.getByText("Custom pricing").first().waitFor();
+  }],
+  ["settings-plan-invites", "/?mock=app", async (p) => {
+    await p.getByRole("button", { name: "Settings" }).first().click();
+    await p.getByRole("button", { name: /^Plan$/ }).click();
+    await p.getByText("30 invites a month").first().waitFor();
+    await p.getByText("$49").first().waitFor();
   }],
   ["sso-business", "/?mock=sso", async (p) => { await p.getByText("Sign in with your company").first().waitFor(); }],
   ["sso-link", "/?mock", async (p) => { await p.getByRole("button", { name: /company \(SSO\)/ }).click(); await p.getByRole("button", { name: "Continue with SSO" }).waitFor(); }],

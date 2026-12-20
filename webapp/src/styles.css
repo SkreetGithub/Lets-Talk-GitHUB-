@@ -410,3 +410,4 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 @keyframes blink { 50% { opacity: .2; } }
 .composer .send.recording { background: var(--red); color: #fff; }
 .stop-square { width: 14px; height: 14px; border-radius: 3px; background: currentColor; }
+.plan-price strong.custom { font-size: 24px; }
