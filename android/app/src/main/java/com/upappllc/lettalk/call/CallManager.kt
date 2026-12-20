@@ -293,13 +293,13 @@ object CallManager {
 
     // ------------------------------------------------------------------ Controls
 
-    fun toggleMute() = setMuted(!muted)
+    fun toggleMute() = mute(!muted)
 
     /** Mute silences me completely: the mic track AND live translation (iOS setMuted). */
-    fun setMuted(value: Boolean) {
+    fun mute(value: Boolean) {
         muted = value
         localAudio?.setEnabled(!value)
-        LiveTranslation.setMuted(value)
+        LiveTranslation.applyMute(value)
     }
 
     fun toggleVideo() = setVideo(!videoOn)

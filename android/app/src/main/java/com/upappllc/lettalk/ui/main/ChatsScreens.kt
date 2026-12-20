@@ -241,7 +241,7 @@ fun AiConsentDialog(onDone: (Boolean) -> Unit) {
         text = {
             Text(t("Your speech is converted to text on your iPhone. To translate your calls and messages, Let Talk sends the recognized text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."))
         },
-        confirmButton = { TextButton(onClick = { AppState.setAiConsent(true); onDone(true) }) { Text(t("I Agree")) } },
+        confirmButton = { TextButton(onClick = { AppState.changeAiConsent(true); onDone(true) }) { Text(t("I Agree")) } },
         dismissButton = { TextButton(onClick = { onDone(false) }) { Text(t("Cancel")) } }
     )
 }

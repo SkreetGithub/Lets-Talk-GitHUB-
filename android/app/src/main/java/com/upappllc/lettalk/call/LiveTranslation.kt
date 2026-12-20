@@ -100,7 +100,7 @@ object LiveTranslation {
     fun toggle() = if (isActive) stop() else start()
 
     /** Mute stops recognition and drops anything not yet sent; unmute listens again. */
-    fun setMuted(muted: Boolean) {
+    fun applyMute(muted: Boolean) {
         if (muted == isMuted) return
         isMuted = muted
         if (!isActive) return
@@ -118,7 +118,7 @@ object LiveTranslation {
 
     fun changeMyLanguage(language: Language) {
         myLanguage = language
-        if (AppState.language != language.code) AppState.setLanguage(language.code)
+        if (AppState.language != language.code) AppState.changeLanguage(language.code)
         if (!isActive) return
         speech.stop()
         sendLang()

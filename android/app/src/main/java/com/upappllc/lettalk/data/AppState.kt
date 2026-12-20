@@ -59,16 +59,16 @@ object AppState {
         return p.getString("language", null) ?: (Languages.named(device)?.code ?: "en")
     }
 
-    fun setLanguage(code: String) {
+    fun changeLanguage(code: String) {
         language = code
         prefs.edit().putString("language", code).apply()
     }
 
-    fun setAutoTranslate(on: Boolean) { autoTranslate = on; prefs.edit().putBoolean("autoTranslate", on).apply() }
-    fun setSpeakTranslations(on: Boolean) { speakTranslations = on; prefs.edit().putBoolean("speakTranslations", on).apply() }
-    fun setProvider(value: String?) { provider = value; prefs.edit().putString("provider", value).apply() }
-    fun setAiConsent(on: Boolean) { aiConsent = on; prefs.edit().putBoolean("aiConsent", on).apply() }
-    fun setSpeakerMode(on: Boolean) { speakerMode = on; prefs.edit().putBoolean("speakerMode", on).apply() }
+    fun changeAutoTranslate(on: Boolean) { autoTranslate = on; prefs.edit().putBoolean("autoTranslate", on).apply() }
+    fun changeSpeakTranslations(on: Boolean) { speakTranslations = on; prefs.edit().putBoolean("speakTranslations", on).apply() }
+    fun changeProvider(value: String?) { provider = value; prefs.edit().putString("provider", value).apply() }
+    fun changeAiConsent(on: Boolean) { aiConsent = on; prefs.edit().putBoolean("aiConsent", on).apply() }
+    fun changeSpeakerMode(on: Boolean) { speakerMode = on; prefs.edit().putBoolean("speakerMode", on).apply() }
 
     fun signedOut() {
         profile = null

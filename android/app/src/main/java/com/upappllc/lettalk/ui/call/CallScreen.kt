@@ -289,7 +289,7 @@ fun CallScreen() {
                             color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, textAlign = TextAlign.Center
                         )
                         TextButton(onClick = {
-                            AppState.setAiConsent(true)
+                            AppState.changeAiConsent(true)
                             needsConsent = false
                             LiveTranslation.start()
                         }) { Text(t("I Agree"), color = Color.White, fontWeight = FontWeight.Bold) }

@@ -279,7 +279,7 @@ private fun LanguagePage(onBack: () -> Unit) {
                         .fillMaxWidth()
                         .clickable {
                             if (lang.code == AppState.language) return@clickable
-                            AppState.setLanguage(lang.code)
+                            AppState.changeLanguage(lang.code)
                             scope.launch { Db.syncLanguage(lang.code) }
                             activity?.recreate()
                         }
@@ -294,14 +294,14 @@ private fun LanguagePage(onBack: () -> Unit) {
             }
         }
         SettingsGroup(t("Translation")) {
-            ToggleRow(t("Auto-translate Messages"), AppState.autoTranslate) { AppState.setAutoTranslate(it) }
-            ToggleRow(t("Speak Translations in Calls"), AppState.speakTranslations) { AppState.setSpeakTranslations(it) }
+            ToggleRow(t("Auto-translate Messages"), AppState.autoTranslate) { AppState.changeAutoTranslate(it) }
+            ToggleRow(t("Speak Translations in Calls"), AppState.speakTranslations) { AppState.changeSpeakTranslations(it) }
         }
         SettingsGroup(t("Translation Quality")) {
             listOf(null to "Standard", "openai" to "Advanced").forEach { (value, label) ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { AppState.setProvider(value) }.padding(horizontal = 16.dp, vertical = 13.dp)
+                    modifier = Modifier.fillMaxWidth().clickable { AppState.changeProvider(value) }.padding(horizontal = 16.dp, vertical = 13.dp)
                 ) {
                     Text(t(label), modifier = Modifier.weight(1f), fontSize = 16.sp)
                     if (AppState.provider == value) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
@@ -317,7 +317,7 @@ private fun LanguagePage(onBack: () -> Unit) {
 private fun AudioPage(onBack: () -> Unit) {
     SubPage(t("Audio & Video"), onBack) {
         SettingsGroup {
-            ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.setSpeakerMode(it) }
+            ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.changeSpeakerMode(it) }
         }
     }
 }
