@@ -192,7 +192,7 @@ begin
     if exists (select 1 from group_calls where id = p_call_id and ended_at is not null) then raise exception 'GROUP_ENDED'; end if;
     select count(*) into active from group_call_participants
      where call_id = p_call_id and state = 'joined' and user_id <> me;
-    if active >= 3 then raise exception 'GROUP_FULL:4'; end if;     -- 3 others + me = 4
+    if active >= 4 then raise exception 'GROUP_FULL:4'; end if;     -- 4 others already joined: I'd be the 5th
   end if;
   update group_call_participants
      set state = p_state,
