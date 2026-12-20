@@ -4,7 +4,8 @@ import { AuthScreen } from "./AuthScreen";
 import { NumberPicker } from "./NumberPicker";
 import { Shell } from "./Shell";
 import { CallOverlay } from "./CallOverlay";
-import { Toasts } from "./components";
+import { Toasts, Modal, Spinner, errText, toast } from "./components";
+import { t } from "../i18n";
 import { BrandMark } from "./icons";
 import { loadLanguage } from "../i18n";
 
@@ -33,8 +34,28 @@ export function App() {
       {session.status === "signedOut" && <AuthScreen />}
       {session.status === "needsNumber" && <NumberPicker />}
       {session.status === "ready" && <Shell me={session.profile} />}
+      <NewPasswordModal />
       <CallOverlay />
       <Toasts />
     </div>
+  );
+}
+
+/** Shown after opening a password-reset email link. */
+function NewPasswordModal() {
+  const core = useCore();
+  const open = useStore(core.auth.passwordRecovery);
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!open) return null;
+  return (
+    <Modal title={t("Reset Password")} onClose={() => core.auth.passwordRecovery.set(false)}>
+      <label className="field"><span>{t("Password")}</span><input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+      <button className="btn primary block" disabled={busy || pw.length < 8} onClick={async () => {
+        setBusy(true);
+        try { await core.auth.setNewPassword(pw); toast(t("Save")); } catch (e) { toast(errText(e), "error"); }
+        setBusy(false);
+      }}>{busy ? <Spinner /> : t("Save")}</button>
+    </Modal>
   );
 }

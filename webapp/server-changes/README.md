@@ -1,0 +1,14 @@
+# Server changes for the web app — NOT APPLIED
+
+Nothing in this folder has been run against production. Each item needs Skreet's approval and
+is applied by hand in the Supabase dashboard / CLI. The web app already works against the
+current backend for everything except the items marked **required to go live**.
+
+| # | File | What | Needed for |
+|---|------|------|-----------|
+| 1 | `NOT_APPLIED_01_auth_redirect_urls.md` | Add the web origins to Supabase Auth → Redirect URLs | **Required to go live** (Google sign-in, email confirm, password reset on the web) |
+| 2 | `NOT_APPLIED_02_hosting_app_lettalkapp_com.md` | Static hosting + DNS for app.lettalkapp.com, HTTPS, headers | **Required to go live** |
+| 3 | `NOT_APPLIED_03_realtime_publication.sql` | Add `calls` / `call_signals` / `messages` to Realtime | Optional: faster ringing/messages (the app polls like iOS without it) |
+| 4 | `NOT_APPLIED_04_web_push.sql` + `NOT_APPLIED_04_web_push.md` | Web push for calls/messages when the tab is closed | Optional, later |
+| 5 | `NOT_APPLIED_05_shared_cors.ts` | Lock Edge Function CORS to known origins | Optional hardening (today `*` already lets the web app work) |
+| 6 | `NOT_APPLIED_06_enterprise_sso.md` | Okta / SAML SSO through Supabase Auth | Enterprise build, later |

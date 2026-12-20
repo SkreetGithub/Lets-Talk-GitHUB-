@@ -1,0 +1,45 @@
+# Let Talk — desktop & web app
+
+Let Talk in the browser, installable as a desktop app (PWA) on Mac and Windows through Chrome
+or Edge ("Install Let Talk" in the address bar, or Settings › About). Same accounts, chats,
+contacts, numbers and calls as the iPhone app.
+
+![Chats](docs/screenshots/chats-1440.jpg)
+
+## Run it
+
+```bash
+cd webapp
+cp .env.example .env      # paste the public anon key (same one the iPhone app uses)
+npm install
+npm run dev               # http://localhost:5173
+```
+
+- `http://localhost:5173/?mock=app` — demo data, no account or network needed
+  (`?mock`, `?mock=number`, `?mock=call` show other screens).
+- `npm run build` — type-check + production build into `dist/`.
+- `node scripts/smoke.mjs` — screenshots of the main screens at 1440 px and 390 px (needs
+  Playwright and the dev server running).
+- `node scripts/loopback.mjs` — real WebRTC call between two engines in one browser.
+- `npm run i18n` — regenerate UI strings from the iOS `Localizable.strings`.
+
+## What works
+
+- Sign in (email/password, Google), sign up with voice choice, password reset, pick a Let Talk
+  number (state → area code → 5 free numbers → hold to lock in), change number.
+- Profile: name, photo (private bucket), translated voice (8 per gender, preview), app language
+  (12 languages, whole UI; Arabic right-to-left), translation switches, AI-consent.
+- Chats: list (translated previews), messages translated into your language with "Show
+  Original", read receipts, photos/files via private signed URLs, pin, delete for me, block,
+  report.
+- Contacts: add by Let Talk number or email (or a `lettalk:add:` code / QR image where the
+  browser supports BarcodeDetector), show my QR code, block/report, delete.
+- Calls: 1:1 voice and video with the iPhone signaling protocol, TURN via `turn-credentials`,
+  ring while the app is open (+ background notification), mute, camera on/off mid-call,
+  call history.
+- Live translation in calls: Web Speech → `translate` → data-channel packets identical to
+  iOS; subtitles; translated voice via `speak`; other voice ducked while it plays.
+- Delete account (server-side `delete-account`).
+
+See `ARCHITECTURE.md` for the core/UI split, iOS compatibility table and browser limits, and
+`server-changes/` for the backend changes needed to go live (none applied).

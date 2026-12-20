@@ -49,11 +49,14 @@ export function numberErrorMessage(err: unknown): { text: string; taken: boolean
 
 export class AuthService {
   readonly session = new Store<SessionState>({ status: "loading" });
+  /** True after the user opened a password-reset link: the UI should ask for a new password. */
+  readonly passwordRecovery = new Store<boolean>(false);
 
   constructor(private supabase: SupabaseClient, private backend: Backend, private config: CoreConfig) {
     supabase.auth.onAuthStateChange((event, session) => {
       // Run outside the callback (supabase-js warns against awaiting inside it).
       setTimeout(() => {
+        if (event === "PASSWORD_RECOVERY") this.passwordRecovery.set(true);
         if (!session) this.session.set({ status: "signedOut" });
         else if (event === "SIGNED_IN" || event === "INITIAL_SESSION" || event === "USER_UPDATED") void this.loadProfile(session.user);
       }, 0);
@@ -120,6 +123,12 @@ export class AuthService {
   async resetPassword(email: string) {
     const { error } = await this.supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: this.config.authRedirectUrl });
     if (error) throw error;
+  }
+
+  async setNewPassword(password: string) {
+    const { error } = await this.supabase.auth.updateUser({ password });
+    if (error) throw error;
+    this.passwordRecovery.set(false);
   }
 
   async signOut() {
