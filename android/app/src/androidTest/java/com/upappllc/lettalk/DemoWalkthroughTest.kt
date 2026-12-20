@@ -92,6 +92,15 @@ class DemoWalkthroughTest {
         device.waitForIdle()
     }
 
+    /** Scrolls down the page until something matching `selector` is on screen. */
+    private fun scrollTo(selector: BySelector, what: String): UiObject2 {
+        repeat(8) {
+            device.wait(Until.findObject(selector), 1_500)?.let { return it }
+            device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 0.6f)
+        }
+        return waitFor(selector, what, 2_000)
+    }
+
     @Test
     fun demoWalkthrough() {
         // Launch in demo mode.
@@ -166,7 +175,7 @@ class DemoWalkthroughTest {
 
         // 7. Language switch to Arabic (right-to-left) and back
         textContains("Language & Translation").click()
-        textContains("العربية").click()
+        scrollTo(By.textContains("العربية"), "Arabic").click()
         val settingsAr = text(arabic(R.string.s_settings))
         val chatsTab = text(arabic(R.string.s_chats))
         val width = device.displayWidth
@@ -178,7 +187,7 @@ class DemoWalkthroughTest {
         assertTrue(settingsAr.text == arabic(R.string.s_settings))
         shot("settings_arabic_rtl")
         textContains(arabic(R.string.s_language_translation)).click()
-        textContains("English").click()
+        textContains("English").click()  // English is at the top of the list
         textContains("My Let Talk Number")
         shot("settings_english_again")
     }
