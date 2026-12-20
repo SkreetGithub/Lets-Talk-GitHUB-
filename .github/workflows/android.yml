@@ -23,6 +23,11 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Build test app (APK)
+        # Public client key only (same value the iPhone app ships). Add it in GitHub:
+        # Settings > Secrets and variables > Actions > LETTALK_SUPABASE_ANON_KEY. Without it the app
+        # builds but shows "Server key missing" on the sign-in screen.
+        env:
+          LETTALK_SUPABASE_ANON_KEY: ${{ secrets.LETTALK_SUPABASE_ANON_KEY }}
         run: gradle assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:

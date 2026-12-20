@@ -1,8 +1,25 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Public client values only (same as the iPhone app's Secrets.xcconfig). Never a service-role key.
+// The anon key is read from (first match wins):
+//   1. android/local.properties          LETTALK_SUPABASE_ANON_KEY=...
+//   2. a Gradle property                 -PLETTALK_SUPABASE_ANON_KEY=... or ~/.gradle/gradle.properties
+//   3. an environment variable           LETTALK_SUPABASE_ANON_KEY (GitHub Actions repo secret)
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun clientValue(name: String, default: String = ""): String =
+    (localProps.getProperty(name) ?: (project.findProperty(name) as String?) ?: System.getenv(name) ?: default).trim()
+
+val supabaseUrl = clientValue("LETTALK_SUPABASE_URL", "https://tbjsaubpwyloyjpiibbr.supabase.co")
+val supabaseAnonKey = clientValue("LETTALK_SUPABASE_ANON_KEY")
 
 android {
     namespace = "com.upappllc.lettalk"
@@ -12,8 +29,10 @@ android {
         applicationId = "com.upappllc.lettalk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = "1.0"
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
     }
 
     buildTypes {
@@ -30,6 +49,10 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+    packaging {
+        resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1")
     }
 }
 
@@ -39,10 +62,24 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // Backend: plain HTTPS to Supabase (Auth, PostgREST, Storage, Edge Functions).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // Sign in with Google (Supabase OAuth in a Custom Tab).
+    implementation("androidx.browser:browser:1.8.0")
+    // Photos (avatars, chat images through signed URLs).
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    // QR codes: make mine, scan theirs.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Calls (same WebRTC as the iPhone app, Google's libwebrtc).
+    implementation("io.getstream:stream-webrtc-android:1.1.1")
 }
