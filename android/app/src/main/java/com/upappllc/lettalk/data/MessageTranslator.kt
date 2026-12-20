@@ -1,0 +1,110 @@
+package com.upappllc.lettalk.data
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Translates incoming chat messages into MY language, on my phone (iOS MessageTranslator).
+ * The database keeps only what the sender typed plus metadata["lang"]; each receiver translates
+ * into their own language. Results are cached on the phone so a message is translated once.
+ */
+object MessageTranslator {
+    /** language = what it was translated into; text = null when it was already in that language. */
+    data class Entry(val language: String, val text: String?, val source: String?)
+
+    val entries = mutableStateMapOf<String, Entry>()
+    private val inFlight = mutableSetOf<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var file: File? = null
+
+    fun init(context: Context) {
+        file = File(context.cacheDir, "message-translations.json")
+        runCatching {
+            val o = JSONObject(file!!.readText())
+            o.keys().forEach { k ->
+                val e = o.getJSONObject(k)
+                entries[k] = Entry(e.getString("l"), e.str("t"), e.str("s"))
+            }
+        }
+    }
+
+    fun translation(m: ChatMessage): String? =
+        entries[m.id]?.takeIf { it.language == AppState.language }?.text
+
+    fun sourceLanguage(m: ChatMessage): String? = entries[m.id]?.source ?: m.lang
+
+    /** Translates incoming text messages that aren't in my language yet (needs AI consent). */
+    fun translateIncoming(messages: List<ChatMessage>, myId: String?) {
+        if (!AppState.autoTranslate || !AppState.aiConsent) return
+        val target = AppState.language
+        val pending = messages.filter {
+            it.type == "text" && it.senderId != myId && it.content.isNotBlank() &&
+                entries[it.id]?.language != target && it.id !in inFlight
+        }
+        if (pending.isEmpty()) return
+        val toTranslate = pending.filter { m ->
+            if (m.lang != null && m.lang!!.take(2) == target) {
+                entries[m.id] = Entry(target, null, m.lang)   // written in my language: no provider call
+                false
+            } else true
+        }
+        if (toTranslate.isEmpty()) { save(); return }
+        toTranslate.forEach { inFlight += it.id }
+        scope.launch {
+            for (m in toTranslate.reversed()) {   // newest first
+                runCatching { Db.translate(m.content, m.lang, target) }.onSuccess { r ->
+                    val translated = r.text.trim()
+                    val detected = r.detected ?: m.lang
+                    val same = translated.isEmpty() || translated == m.content.trim() || (detected?.startsWith(target) == true)
+                    entries[m.id] = Entry(target, if (same) null else translated, detected)
+                }
+                inFlight -= m.id
+            }
+            save()
+        }
+    }
+
+    private fun previewKey(text: String) = "preview:$text"
+
+    fun previewTranslation(text: String, senderId: String?, myId: String?): String? {
+        if (!AppState.autoTranslate || senderId == null || senderId == myId) return null
+        return entries[previewKey(text)]?.takeIf { it.language == AppState.language }?.text
+    }
+
+    fun translatePreview(text: String, senderId: String?, myId: String?) {
+        val key = previewKey(text)
+        val target = AppState.language
+        if (!AppState.autoTranslate || !AppState.aiConsent || senderId == null || senderId == myId ||
+            text.isBlank() || entries[key]?.language == target || key in inFlight) return
+        inFlight += key
+        scope.launch {
+            runCatching { Db.translate(text, null, target) }.onSuccess { r ->
+                val t = r.text.trim()
+                val same = t.isEmpty() || t == text.trim() || (r.detected?.startsWith(target) == true)
+                entries[key] = Entry(target, if (same) null else t, r.detected)
+                save()
+            }
+            inFlight -= key
+        }
+    }
+
+    private fun save() {
+        val snapshot = entries.toMap()
+        val f = file ?: return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val o = JSONObject()
+                snapshot.entries.toList().takeLast(3000).forEach { (k, e) ->
+                    o.put(k, JSONObject().put("l", e.language).put("t", e.text ?: JSONObject.NULL).put("s", e.source ?: JSONObject.NULL))
+                }
+                f.writeText(o.toString())
+            }
+        }
+    }
+}

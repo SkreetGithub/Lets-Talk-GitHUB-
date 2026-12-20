@@ -51,6 +51,10 @@ android {
         compose = true
         buildConfig = true
     }
+    lint {
+        // Strings without a translation fall back to English, like the iPhone app.
+        disable += setOf("MissingTranslation", "ExtraTranslation")
+    }
     packaging {
         resources.excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1")
     }
@@ -77,6 +81,7 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     // Photos (avatars, chat images through signed URLs).
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     // QR codes: make mine, scan theirs.
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")

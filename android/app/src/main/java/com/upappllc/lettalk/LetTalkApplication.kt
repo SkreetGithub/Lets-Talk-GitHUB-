@@ -1,0 +1,23 @@
+package com.upappllc.lettalk
+
+import android.app.Application
+import com.upappllc.lettalk.call.CallManager
+import com.upappllc.lettalk.call.IncomingCallNotifier
+import com.upappllc.lettalk.call.LiveTranslation
+import com.upappllc.lettalk.call.VoicePlayer
+import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.data.MessageTranslator
+import com.upappllc.lettalk.data.Supa
+
+class LetTalkApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Supa.init(this)
+        AppState.init(this)
+        MessageTranslator.init(this)
+        CallManager.init(this)
+        LiveTranslation.init(this)
+        VoicePlayer.init(this)
+        IncomingCallNotifier.init(this)
+    }
+}

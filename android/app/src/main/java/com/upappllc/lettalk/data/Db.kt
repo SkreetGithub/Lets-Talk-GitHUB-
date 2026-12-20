@@ -1,0 +1,513 @@
+package com.upappllc.lettalk.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** Why a chat or call couldn't be started, in words the user can act on (same text as iOS ChatError). */
+class UserFacingException(message: String) : Exception(message)
+
+/**
+ * Everything the app reads and writes on the Let Talk server. Each function mirrors the iPhone
+ * app (DatabaseManager, AuthManager, ModerationManager, SupabaseStorageService, Backend), using the
+ * same tables, columns, RPCs and Edge Functions, so Android and iPhone users talk to each other.
+ */
+object Db {
+    private fun me(): String = Supa.userId ?: throw NotSignedInException()
+
+    /** iOS: `[a, b].sorted().joined("_")` with lower-cased IDs. */
+    fun chatId(a: String, b: String): String = listOf(a.lowercase(), b.lowercase()).sorted().joinToString("_")
+
+    private fun newId(): String = UUID.randomUUID().toString().uppercase()
+
+    // ================================================================ Profile / account
+
+    /**
+     * Loads my profile. If there's no row yet (first sign-in after confirming the email, or Google),
+     * creates one from the auth user's metadata, insert-only so it never replaces a real profile.
+     */
+    suspend fun loadProfile(): Profile {
+        val id = me()
+        val rows = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
+        if (rows.length() > 0) {
+            return Profile.from(rows.getJSONObject(0)).also { AppState.profile = it }
+        }
+        val user = runCatching { Supa.authUser() }.getOrNull()
+        val meta = user?.optJSONObject("user_metadata") ?: JSONObject()
+        val name = meta.str("name") ?: meta.str("full_name") ?: "User"
+        val gender = meta.str("gender")?.takeIf { it == "male" || it == "female" }
+        val row = JSONObject()
+            .put("id", id)
+            .put("email", user?.optString("email") ?: Supa.session?.email ?: "")
+            .put("name", name)
+            .put("phone", meta.str("phone") ?: "")
+            .put("created_at", nowIso())
+            .put("last_seen", nowIso())
+            .put("is_online", true)
+            .put("language", AppState.language)
+        if (gender != null) row.put("gender", gender).put("voice_id", "$gender-1")
+        Supa.insert("profiles", row, onConflict = "id", ignoreDuplicates = true)
+        val again = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
+        val profile = if (again.length() > 0) Profile.from(again.getJSONObject(0)) else Profile.from(row)
+        AppState.profile = profile
+        return profile
+    }
+
+    /**
+     * Sign up (email + password). Returns true when signed in now, false when Supabase wants the
+     * email confirmed first (then the profile is created on first sign-in from the metadata).
+     */
+    suspend fun signUp(name: String, gender: String, email: String, password: String): Boolean {
+        val meta = JSONObject().put("name", name).put("phone", "").put("gender", gender)
+        val session = Supa.signUp(email, password, meta) ?: return false
+        val row = JSONObject()
+            .put("id", session.userId)
+            .put("email", email.trim())
+            .put("name", name)
+            .put("phone", "")
+            .put("created_at", nowIso())
+            .put("last_seen", nowIso())
+            .put("is_online", true)
+            .put("gender", gender)
+            .put("voice_id", "$gender-1")
+            .put("language", AppState.language)
+        Supa.insert("profiles", row, onConflict = "id", merge = true)
+        loadProfile()
+        return true
+    }
+
+    /** Which candidate numbers nobody has (server function `numbers_available`). Null if the check failed. */
+    suspend fun numbersAvailable(candidates: List<String>): List<String>? = runCatching {
+        JSONArray(Supa.rpc("numbers_available", JSONObject().put("candidates", JSONArray(candidates)))).strings()
+    }.getOrNull()
+
+    /** Saves my Let Talk number (first pick, or the once-a-year change; the database enforces both). */
+    suspend fun setNumber(number: String) {
+        Supa.update("profiles", JSONObject().put("phone", number), "id" to "eq.${me()}")
+        loadProfile()
+    }
+
+    /** Explains a refused number in the user's words (iOS NumberRules). */
+    fun numberError(e: Throwable): String {
+        val text = e.message.orEmpty()
+        return when {
+            text.contains("23505") || text.contains("profiles_number_unique") || text.contains("duplicate key") ->
+                "Someone just took that number. Here are new ones to pick from."
+            text.contains("NUMBER_CHANGE_LIMIT") -> {
+                val date = Regex("NUMBER_CHANGE_LIMIT:(\\d{4}-\\d{2}-\\d{2})").find(text)?.groupValues?.get(1)
+                if (date != null) "You can change your number once a year. Your next change is available on $date."
+                else "You can change your number once a year."
+            }
+            else -> "Couldn't save your number. Check your connection and try again."
+        }
+    }
+
+    fun isNumberTaken(e: Throwable): Boolean {
+        val text = e.message.orEmpty()
+        return text.contains("23505") || text.contains("profiles_number_unique") || text.contains("duplicate key")
+    }
+
+    /** When the number was last changed (profiles.phone_changed_at). */
+    suspend fun numberChangedAt(): Instant? = runCatching {
+        val rows = Supa.select("profiles", "select" to "phone_changed_at", "id" to "eq.${me()}", "limit" to "1")
+        if (rows.length() > 0) parseTime(rows.getJSONObject(0).str("phone_changed_at")) else null
+    }.getOrNull()
+
+    suspend fun updateName(name: String) {
+        Supa.update("profiles", JSONObject().put("name", name), "id" to "eq.${me()}")
+        loadProfile()
+    }
+
+    /** Saves the translation voice others hear for me ("male-1" … "female-8"). */
+    suspend fun updateVoice(voiceId: String) {
+        val gender = if (voiceId.startsWith("female")) "female" else "male"
+        Supa.update("profiles", JSONObject().put("gender", gender).put("voice_id", voiceId), "id" to "eq.${me()}")
+        AppState.profile = AppState.profile?.copy(gender = gender, voiceId = voiceId)
+    }
+
+    /** "My language" on the profile, so message notifications arrive translated into it. */
+    suspend fun syncLanguage(code: String) {
+        runCatching { Supa.update("profiles", JSONObject().put("language", code), "id" to "eq.${me()}") }
+    }
+
+    suspend fun setOnline(online: Boolean) {
+        val id = Supa.userId ?: return
+        runCatching {
+            Supa.update("profiles", JSONObject().put("is_online", online).put("last_seen", nowIso()), "id" to "eq.$id")
+        }
+    }
+
+    /** New profile photo in the private bucket: profile-photos/<my id>/<time>.jpg (iOS v8). */
+    suspend fun setProfilePhoto(jpeg: ByteArray) {
+        val id = me()
+        val path = "$id/${System.currentTimeMillis() / 1000}.jpg"
+        Supa.upload(PROFILE_PHOTOS, path, jpeg, "image/jpeg")
+        val reference = MEDIA_SCHEME + PROFILE_PHOTOS + "/" + path
+        Supa.update("profiles", JSONObject().put("photo_url", reference), "id" to "eq.$id")
+        runCatching {
+            val old = Supa.list(PROFILE_PHOTOS, id).map { "$id/$it" }.filter { it != path }
+            Supa.remove(PROFILE_PHOTOS, old)
+        }
+        loadProfile()
+    }
+
+    suspend fun removeProfilePhoto() {
+        val id = me()
+        Supa.update("profiles", JSONObject().put("photo_url", JSONObject.NULL), "id" to "eq.$id")
+        runCatching { Supa.remove(PROFILE_PHOTOS, Supa.list(PROFILE_PHOTOS, id).map { "$id/$it" }) }
+        loadProfile()
+    }
+
+    /** Deletes the account and all its data on the server (Edge Function `delete-account`). */
+    suspend fun deleteAccount() {
+        Supa.function("delete-account")
+        Supa.clearSession()
+        AppState.signedOut()
+    }
+
+    suspend fun signOut() {
+        setOnline(false)
+        Supa.signOut()
+        AppState.signedOut()
+    }
+
+    // ================================================================ People
+
+    suspend fun profile(id: String): Profile? = runCatching {
+        val rows = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
+        if (rows.length() > 0) Profile.from(rows.getJSONObject(0)) else null
+    }.getOrNull()
+
+    private val profileCache = ConcurrentHashMap<String, Profile>()
+
+    /** Profiles for several IDs in one request (cached for the chat and call lists). */
+    suspend fun profiles(ids: Collection<String>): Map<String, Profile> {
+        val wanted = ids.map { it.lowercase() }.filter { it.isNotBlank() }.toSet()
+        if (wanted.isEmpty()) return emptyMap()
+        runCatching {
+            val list = wanted.joinToString(",") { "\"$it\"" }
+            Supa.select("profiles", "select" to "*", "id" to "in.($list)").objects().forEach {
+                val p = Profile.from(it)
+                profileCache[p.id.lowercase()] = p
+            }
+        }
+        return wanted.mapNotNull { id -> profileCache[id]?.let { id to it } }.toMap()
+    }
+
+    fun cachedProfile(id: String): Profile? = profileCache[id.lowercase()]
+
+    /**
+     * The Let Talk user who owns a phone number. Numbers are stored in more than one format
+     * ("4704588823", "(470) 458-8823"), so every common format is tried (iOS findUserId(byPhone:)).
+     */
+    suspend fun findUserIdByPhone(raw: String): String? {
+        val digits = raw.filter(Char::isDigit)
+        if (digits.length < 7) return null
+        val last10 = digits.takeLast(10)
+        val candidates = mutableSetOf(digits, last10, "1$last10")
+        if (last10.length == 10) {
+            val a = last10.substring(0, 3); val b = last10.substring(3, 6); val c = last10.substring(6)
+            candidates += listOf("($a) $b-$c", "$a-$b-$c", "$a $b $c")
+        }
+        val list = candidates.joinToString(",") { "\"$it\"" }
+        val rows = Supa.select("profiles", "select" to "id,phone", "phone" to "in.($list)", "limit" to "5").objects()
+        val exact = rows.firstOrNull { (it.str("phone") ?: "").filter(Char::isDigit).endsWith(last10) }
+        return (exact ?: rows.firstOrNull())?.getString("id")?.lowercase()
+    }
+
+    suspend fun findUserIdByEmail(raw: String): String? {
+        val email = raw.trim().lowercase()
+        if (!email.contains("@") || !email.contains(".")) return null
+        val rows = Supa.select("profiles", "select" to "id", "email" to "ilike.$email", "limit" to "1")
+        return if (rows.length() > 0) rows.getJSONObject(0).getString("id").lowercase() else null
+    }
+
+    // ================================================================ Chats & messages
+
+    /** Opens (creating if needed) the 1:1 chat with a Let Talk user. Returns the chat ID. */
+    suspend fun openChat(otherUserId: String): String {
+        val me = me()
+        val other = otherUserId.lowercase()
+        if (other == me) throw UserFacingException("That's your own account. Pick someone else to chat with.")
+        val id = chatId(me, other)
+        val row = JSONObject().put("id", id).put("participants", JSONArray(listOf(me, other))).put("last_updated", nowIso())
+        Supa.insert("chats", row, onConflict = "id", merge = true)
+        return id
+    }
+
+    /** The Let Talk account behind a saved contact: its linked user, or whoever owns its number. */
+    suspend fun userIdFor(contact: Contact): String {
+        contact.userId?.let { return it }
+        val found = if (contact.number.count(Char::isDigit) >= 7) findUserIdByPhone(contact.number) else null
+        return found ?: throw UserFacingException(
+            "${contact.name.ifBlank { "This contact" }} isn't on Let Talk yet. Invite them from their contact card so you can chat."
+        )
+    }
+
+    /** New Message › a typed number or email. */
+    suspend fun userIdForQuery(query: String): String {
+        val q = query.trim()
+        val found = if (q.contains("@")) findUserIdByEmail(q) else findUserIdByPhone(q)
+        return found ?: throw UserFacingException("$q isn't on Let Talk yet. Invite them from their contact card so you can chat.")
+    }
+
+    /** My chats (not the ones I deleted), with the other person's name and photo, newest first. */
+    suspend fun chats(): List<ChatSummary> {
+        val me = me()
+        val rows = Supa.select(
+            "chats", "select" to "*",
+            "participants" to "cs.{$me}",
+            "hidden_for" to "not.cs.{$me}",
+        ).objects()
+        val others = rows.associate { r ->
+            val parts = r.optJSONArray("participants").strings().map { it.lowercase() }
+            r.getString("id") to (parts.firstOrNull { it != me } ?: me)
+        }
+        val people = profiles(others.values)
+        val contactNames = runCatching { contacts() }.getOrDefault(emptyList())
+            .filter { it.userId != null }.associate { it.userId!! to it.name }
+
+        // Unread = messages to me without a read receipt, counted per chat.
+        val unread = runCatching {
+            Supa.select("messages", "select" to "chat_id", "receiver_id" to "eq.$me", "read_at" to "is.null", "limit" to "500")
+                .objects().groupingBy { it.optString("chat_id") }.eachCount()
+        }.getOrDefault(emptyMap())
+
+        return rows.map { r ->
+            val id = r.getString("id")
+            val other = others[id] ?: ""
+            val p = people[other]
+            val last = when (val lm = r.opt("last_message")) {
+                is JSONObject -> lm
+                is String -> runCatching { JSONObject(lm) }.getOrNull()
+                else -> null
+            }
+            ChatSummary(
+                id = id,
+                participants = r.optJSONArray("participants").strings(),
+                otherId = other,
+                otherName = contactNames[other] ?: p?.name ?: "Let Talk User",
+                otherPhoto = p?.photoUrl,
+                otherOnline = p?.isOnline ?: false,
+                lastContent = last?.str("content"),
+                lastSenderId = last?.str("sender_id")?.lowercase(),
+                lastType = last?.str("type"),
+                lastTime = parseTime(last?.str("timestamp")) ?: parseTime(r.str("last_updated")),
+                isPinned = r.optBoolean("is_pinned", false),
+                unread = unread[id] ?: 0,
+            )
+        }.sortedWith(compareByDescending<ChatSummary> { it.isPinned }.thenByDescending { it.lastTime ?: Instant.EPOCH })
+    }
+
+    /** The newest 50 messages of a chat, in reading order (iOS fetchMessages). */
+    suspend fun messages(chatId: String): List<ChatMessage> =
+        Supa.select("messages", "select" to "*", "chat_id" to "eq.$chatId", "order" to "timestamp.desc", "limit" to "50")
+            .objects().map(ChatMessage::from).reversed()
+
+    /**
+     * Sends a message exactly like iOS: the original text only, my language in metadata["lang"]
+     * (as a JSON string, the way the iPhone stores it), then the chat's last_message, then the
+     * receiver's push notification (best effort).
+     */
+    suspend fun sendMessage(
+        otherUserId: String,
+        content: String,
+        type: String = "text",
+        attachments: List<Attachment>? = null,
+        id: String = newId(),
+    ): ChatMessage {
+        val me = me()
+        val other = otherUserId.lowercase()
+        val chatId = chatId(me, other)
+        val now = Instant.now()
+        val metadata = JSONObject().put("lang", AppState.language)
+        val row = JSONObject()
+            .put("id", id)
+            .put("chat_id", chatId)
+            .put("sender_id", me)
+            .put("receiver_id", other)
+            .put("content", content)
+            .put("timestamp", now.toString())
+            .put("type", type)
+            .put("status", "sent")
+            .put("is_encrypted", true)
+            .put("metadata", metadata.toString())
+        if (attachments != null) row.put("attachments", JSONArray(attachments.map { it.toJson() }).toString())
+        Supa.insert("messages", row)
+
+        val last = JSONObject().put("content", content).put("sender_id", me).put("timestamp", now.toString())
+            .put("type", type).put("is_read", false)
+        runCatching {
+            Supa.update(
+                "chats",
+                JSONObject().put("last_message", last).put("last_updated", nowIso()).put("hidden_for", JSONArray()),
+                "id" to "eq.$chatId"
+            )
+        }
+        runCatching { Supa.function("send-message-push", JSONObject().put("message_id", id)) }
+        return ChatMessage(id, chatId, me, other, content, type, "sent", now, mapOf("lang" to AppState.language), attachments ?: emptyList())
+    }
+
+    /** Photo message: chat-files/<chat id>/<message id>.jpg, stored as a lettalk-media:// reference. */
+    suspend fun sendImage(otherUserId: String, jpeg: ByteArray): ChatMessage {
+        val id = newId()
+        val chatId = chatId(me(), otherUserId)
+        val path = "$chatId/$id.jpg"
+        Supa.upload(CHAT_FILES, path, jpeg, "image/jpeg")
+        val att = Attachment(id, MEDIA_SCHEME + CHAT_FILES + "/" + path, "image", jpeg.size, "Image")
+        return sendMessage(otherUserId, "Sent an image", "image", listOf(att), id)
+    }
+
+    /** Read receipts: only the receiver can mark, only read_at/status change (server-enforced). */
+    suspend fun markRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        runCatching {
+            if (ids.size == 1) Supa.rpc("mark_message_read", JSONObject().put("p_message_id", ids[0]))
+            else Supa.rpc("mark_messages_read", JSONObject().put("p_message_ids", JSONArray(ids)))
+        }
+    }
+
+    /** Deletes a chat for me only (the other person keeps it). */
+    suspend fun hideChat(chatId: String) { Supa.rpc("hide_chat", JSONObject().put("p_chat_id", chatId)) }
+
+    suspend fun setPinned(chatId: String, pinned: Boolean) {
+        Supa.update("chats", JSONObject().put("is_pinned", pinned), "id" to "eq.$chatId")
+    }
+
+    // ================================================================ Contacts
+
+    suspend fun contacts(): List<Contact> =
+        Supa.select("contacts", "select" to "*", "owner_id" to "eq.${me()}", "order" to "name.asc").objects().map(Contact::from)
+
+    suspend fun addContact(name: String, phone: String, email: String) {
+        val row = JSONObject().put("id", newId()).put("owner_id", me()).put("name", name.trim())
+            .put("phone", phone.trim()).put("email", email.trim()).put("created_at", nowIso())
+        Supa.insert("contacts", row)
+    }
+
+    /** QR add: the person's profile name, number and email; scanning the same code twice adds nothing. */
+    suspend fun addContactByUserId(userId: String): Contact {
+        val me = me()
+        val id = userId.lowercase()
+        if (id == me) throw UserFacingException("That's your own QR code.")
+        contacts().firstOrNull { it.userId == id }?.let { return it }
+        val p = profile(id) ?: throw UserFacingException("That QR code belongs to an account that no longer exists.")
+        val row = JSONObject().put("id", newId()).put("owner_id", me).put("name", p.name).put("phone", p.phone)
+            .put("email", p.email).put("created_at", nowIso()).put("contact_user_id", id)
+        Supa.insert("contacts", row, onConflict = "owner_id,contact_user_id", ignoreDuplicates = true)
+        return Contact(row.getString("id"), p.name, p.phone, p.email, id, p.photoUrl)
+    }
+
+    suspend fun deleteContact(id: String) { Supa.delete("contacts", "id" to "eq.$id") }
+
+    // ================================================================ Calls (history)
+
+    suspend fun calls(): List<CallRecord> {
+        val me = me()
+        val rows = Supa.select(
+            "calls", "select" to "id,caller_id,callee_id,is_video,status,created_at,answered_at,ended_at",
+            "participants" to "cs.{$me}", "hidden_for" to "not.cs.{$me}",
+            "order" to "created_at.desc", "limit" to "100",
+        ).objects()
+        val others = rows.map { r ->
+            val caller = r.optString("caller_id").lowercase()
+            if (caller == me) r.optString("callee_id").lowercase() else caller
+        }
+        val people = profiles(others)
+        val contactNames = runCatching { contacts() }.getOrDefault(emptyList())
+            .filter { it.userId != null }.associate { it.userId!! to it.name }
+        return rows.mapIndexed { i, r ->
+            val outgoing = r.optString("caller_id").lowercase() == me
+            val other = others[i]
+            val answered = parseTime(r.str("answered_at"))
+            val ended = parseTime(r.str("ended_at"))
+            val status = r.optString("status")
+            val neverAnswered = answered == null && status != "initiated" && status != "ringing"
+            val missed = !outgoing && (status == "missed" || neverAnswered)
+            CallRecord(
+                id = r.getString("id"),
+                otherId = other,
+                otherName = contactNames[other] ?: people[other]?.name ?: "Let Talk User",
+                otherPhoto = people[other]?.photoUrl,
+                video = r.optBoolean("is_video", false),
+                direction = when { missed -> CallDirection.Missed; outgoing -> CallDirection.Outgoing; else -> CallDirection.Incoming },
+                time = parseTime(r.str("created_at")) ?: Instant.now(),
+                durationSec = if (answered != null && ended != null) maxOf(0, (ended.epochSecond - answered.epochSecond).toInt()) else 0,
+            )
+        }
+    }
+
+    suspend fun hideCall(callId: String) { Supa.rpc("hide_call", JSONObject().put("p_call_id", callId)) }
+
+    // ================================================================ Block / report
+
+    suspend fun refreshBlocks() {
+        val me = Supa.userId ?: return
+        runCatching {
+            AppState.blocked = Supa.select("blocks", "select" to "blocked_id", "blocker_id" to "eq.$me")
+                .objects().map { it.getString("blocked_id").lowercase() }.toSet()
+        }
+    }
+
+    suspend fun block(userId: String) {
+        val me = me()
+        val id = userId.lowercase()
+        if (id == me) return
+        Supa.insert("blocks", JSONObject().put("blocker_id", me).put("blocked_id", id), onConflict = "blocker_id,blocked_id", merge = true)
+        AppState.blocked = AppState.blocked + id
+    }
+
+    suspend fun unblock(userId: String) {
+        val id = userId.lowercase()
+        Supa.delete("blocks", "blocker_id" to "eq.${me()}", "blocked_id" to "eq.$id")
+        AppState.blocked = AppState.blocked - id
+    }
+
+    suspend fun report(userId: String, reason: String, details: String?, messageId: String? = null) {
+        val row = JSONObject().put("reporter_id", me()).put("reported_id", userId.lowercase()).put("reason", reason)
+        if (!details.isNullOrBlank()) row.put("details", details)
+        if (messageId != null) row.put("message_id", messageId)
+        Supa.insert("reports", row)
+    }
+
+    // ================================================================ Translation (Edge Functions)
+
+    data class Translation(val text: String, val detected: String?)
+
+    /** POST translate { text, source, target, provider } — same as iOS Backend.translate. */
+    suspend fun translate(text: String, source: String?, target: String): Translation {
+        val body = JSONObject().put("text", text).put("target", target)
+        if (source != null) body.put("source", source)
+        AppState.provider?.let { body.put("provider", it) }
+        val r = Supa.function("translate", body)
+        return Translation(r.optString("translatedText"), r.str("detectedLanguage"))
+    }
+
+    // ================================================================ Media
+
+    const val MEDIA_SCHEME = "lettalk-media://"
+    const val CHAT_FILES = "chat-files"
+    const val CHAT_AUDIO = "chat-audio"
+    const val PROFILE_PHOTOS = "profile-photos"
+
+    private data class Signed(val url: String, val expires: Long)
+    private val signedCache = ConcurrentHashMap<String, Signed>()
+
+    /**
+     * A URL the app can load for a photo/attachment. Private media ("lettalk-media://bucket/path")
+     * gets a 1-hour signed URL, reused for 55 minutes; older plain links are returned as they are.
+     */
+    suspend fun mediaUrl(reference: String?): String? {
+        if (reference.isNullOrBlank()) return null
+        if (!reference.startsWith(MEDIA_SCHEME)) return reference
+        signedCache[reference]?.let { if (it.expires > System.currentTimeMillis()) return it.url }
+        val location = reference.removePrefix(MEDIA_SCHEME)
+        val slash = location.indexOf('/')
+        if (slash <= 0) return null
+        val url = runCatching { Supa.signedUrl(location.substring(0, slash), location.substring(slash + 1)) }.getOrNull() ?: return null
+        signedCache[reference] = Signed(url, System.currentTimeMillis() + 55 * 60 * 1000)
+        return url
+    }
+}

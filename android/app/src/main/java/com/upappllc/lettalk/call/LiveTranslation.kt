@@ -1,0 +1,246 @@
+package com.upappllc.lettalk.call
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.data.Db
+import com.upappllc.lettalk.data.Language
+import com.upappllc.lettalk.data.Languages
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/**
+ * Live call translation (port of LiveTranslationSession in LiveTranslation.swift):
+ * my speech → speech recognition → `translate` → sent to the other phone over the data channel →
+ * shown as a subtitle there and spoken in my chosen voice, in their language.
+ *
+ * Packets (JSON text, same keys as iOS):
+ *   {"type":"lang","lang":"es","voice":"male-3"}                       — my language + voice
+ *   {"type":"subtitle","lang":"<target>","source":"<mine>","original":"…","translated":"…","voice":"male-3"}
+ */
+object LiveTranslation {
+    var isActive by mutableStateOf(false)
+        private set
+    var myLanguage by mutableStateOf(Languages.all[0])
+        private set
+    var peerLanguage by mutableStateOf<Language?>(null)
+        private set
+    var subtitle by mutableStateOf("")
+        private set
+    var mySpeech by mutableStateOf("")
+        private set
+    var detectedLanguageName by mutableStateOf<String?>(null)
+        private set
+    var speakAloud by mutableStateOf(true)
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+    var isMuted by mutableStateOf(false)
+        private set
+
+    private lateinit var speech: SpeechInput
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var debounce: Job? = null
+    private var subtitleClear: Job? = null
+    private var unduck: Job? = null
+    private var lastSent = ""
+    private var ignoreSpeechUntil = 0L
+    private var failures = 0
+    private var peerVoiceId: String? = null
+
+    private val myVoiceId: String? get() = AppState.profile?.effectiveVoiceId
+
+    fun init(context: Context) {
+        speech = SpeechInput(context.applicationContext)
+    }
+
+    // ------------------------------------------------------------------ Lifecycle
+
+    /** Starts when the call connects (needs the translation consent, like iOS). */
+    fun start() {
+        if (isActive) return
+        if (!AppState.aiConsent) { errorMessage = "Before we translate"; return }
+        myLanguage = Languages.named(AppState.language) ?: Languages.all[0]
+        isActive = true
+        isMuted = CallManager.muted
+        errorMessage = null
+        lastSent = ""
+        failures = 0
+        sendLang()
+        listen()
+    }
+
+    /** The "lang" packet sent at start() is often lost before the channel opens: send it again. */
+    fun dataChannelDidOpen() {
+        if (isActive) sendLang()
+    }
+
+    fun stop() {
+        isActive = false
+        isMuted = false
+        debounce?.cancel()
+        if (::speech.isInitialized) speech.stop()
+        VoicePlayer.stop()
+        unduck?.cancel()
+        CallManager.setRemoteVoiceVolume(1.0)
+        peerVoiceId = null
+        peerLanguage = null
+        detectedLanguageName = null
+        mySpeech = ""
+        subtitle = ""
+        lastSent = ""
+    }
+
+    fun toggle() = if (isActive) stop() else start()
+
+    /** Mute stops recognition and drops anything not yet sent; unmute listens again. */
+    fun setMuted(muted: Boolean) {
+        if (muted == isMuted) return
+        isMuted = muted
+        if (!isActive) return
+        if (muted) {
+            debounce?.cancel()
+            speech.stop()
+            mySpeech = ""
+            lastSent = ""
+        } else {
+            lastSent = ""
+            failures = 0
+            listen()
+        }
+    }
+
+    fun changeMyLanguage(language: Language) {
+        myLanguage = language
+        if (AppState.language != language.code) AppState.setLanguage(language.code)
+        if (!isActive) return
+        speech.stop()
+        sendLang()
+        listen()
+    }
+
+    // ------------------------------------------------------------------ My speech -> peer
+
+    private fun listen() {
+        if (!isActive || isMuted) return
+        speech.start(myLanguage.locale) { event ->
+            scope.launch {
+                if (!isActive) return@launch
+                if (isMuted) { speech.stop(); return@launch }
+                when (event) {
+                    is SpeechInput.Event.Partial -> { failures = 0; handlePartial(event.text) }
+                    is SpeechInput.Event.Final -> {
+                        failures = 0
+                        handlePartial(event.text)
+                        debounce?.cancel()
+                        flush()
+                        lastSent = ""
+                    }
+                    is SpeechInput.Event.Ended -> {
+                        // The recognizer ends after silence or a final result; restart while the call lasts.
+                        if (event.fatal && ++failures >= 3) {
+                            errorMessage = "Live translation needs microphone and speech recognition access."
+                            return@launch
+                        }
+                        delay(if (event.fatal) 3000 else 300)
+                        if (isActive && !isMuted) listen()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handlePartial(text: String) {
+        if (isMuted || System.currentTimeMillis() < ignoreSpeechUntil) return   // ignore our own TTS echo
+        mySpeech = text
+        debounce?.cancel()
+        debounce = scope.launch {
+            delay(700)   // ~0.7 s of stable text
+            flush()
+        }
+    }
+
+    private suspend fun flush() {
+        if (isMuted) return
+        val text = mySpeech.trim()
+        if (text.isEmpty() || text == lastSent) return
+        // Only what's new since the last flush, so translation goes out in short chunks.
+        val chunk = if (text.startsWith(lastSent)) text.removePrefix(lastSent).trim() else text
+        lastSent = text
+        val target = peerLanguage?.code ?: (if (myLanguage.code == "en") "es" else "en")
+        if (chunk.isEmpty()) return
+        runCatching { Db.translate(chunk, myLanguage.code, target) }
+            .onSuccess { r ->
+                if (isMuted || !isActive) return
+                val packet = JSONObject().put("type", "subtitle").put("lang", target).put("source", myLanguage.code)
+                    .put("original", chunk).put("translated", r.text)
+                myVoiceId?.let { packet.put("voice", it) }
+                CallManager.sendData(packet.toString())
+            }
+            .onFailure { errorMessage = "Translation is unavailable right now." }
+    }
+
+    private fun sendLang() {
+        val packet = JSONObject().put("type", "lang").put("lang", myLanguage.code)
+        myVoiceId?.let { packet.put("voice", it) }
+        CallManager.sendData(packet.toString())
+    }
+
+    // ------------------------------------------------------------------ Peer -> me
+
+    fun handleIncoming(o: JSONObject) {
+        when (o.optString("type")) {
+            "lang" -> {
+                Languages.named(o.optString("lang"))?.let {
+                    peerLanguage = it
+                    detectedLanguageName = it.name
+                }
+                o.optString("voice").ifEmpty { null }?.let { peerVoiceId = it }
+            }
+            "subtitle" -> {
+                val text = o.optString("translated")
+                if (text.isEmpty()) return
+                Languages.named(o.optString("source"))?.let { detectedLanguageName = it.name }
+                subtitle = text
+                subtitleClear?.cancel()
+                subtitleClear = scope.launch { delay(6000); subtitle = "" }
+                if (speakAloud) speak(text, o.optString("voice").ifEmpty { null } ?: peerVoiceId)
+            }
+        }
+    }
+
+    /** Speaks their translated words in THEIR chosen voice, in MY language; ducks their real voice. */
+    private fun speak(text: String, voiceId: String?) {
+        if (!AppState.speakTranslations) return
+        val estimate = (text.length * 0.08 + 0.8)
+        ignoreSpeechUntil = System.currentTimeMillis() + (estimate * 1000).toLong()
+        duck(estimate)
+        if (voiceId == null) {
+            VoicePlayer.speakWithDeviceVoice(text, myLanguage.code)
+            return
+        }
+        scope.launch {
+            runCatching { VoicePlayer.speak(text, voiceId, myLanguage.code) }
+                .onSuccess { seconds ->
+                    ignoreSpeechUntil = maxOf(ignoreSpeechUntil, System.currentTimeMillis() + ((seconds + 0.5) * 1000).toLong())
+                    duck(seconds + 0.3)
+                }
+                .onFailure { VoicePlayer.speakWithDeviceVoice(text, myLanguage.code) }
+        }
+    }
+
+    private fun duck(seconds: Double) {
+        CallManager.setRemoteVoiceVolume(0.25)
+        unduck?.cancel()
+        unduck = scope.launch {
+            delay((maxOf(0.5, seconds) * 1000).toLong())
+            CallManager.setRemoteVoiceVolume(1.0)
+        }
+    }
+}

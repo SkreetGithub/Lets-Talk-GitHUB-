@@ -1,9 +1,18 @@
 package com.upappllc.lettalk
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,28 +23,46 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.upappllc.lettalk.call.CallManager
+import com.upappllc.lettalk.call.CallStatus
+import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.data.Db
+import com.upappllc.lettalk.data.NotSignedInException
+import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.ui.auth.NumberPickerScreen
 import com.upappllc.lettalk.ui.auth.SignInScreen
 import com.upappllc.lettalk.ui.auth.SignUpScreen
+import com.upappllc.lettalk.ui.auth.authMessage
 import com.upappllc.lettalk.ui.call.CallScreen
 import com.upappllc.lettalk.ui.main.AddContactScreen
 import com.upappllc.lettalk.ui.main.ChatDetailScreen
@@ -44,109 +71,228 @@ import com.upappllc.lettalk.ui.main.ContactsScreen
 import com.upappllc.lettalk.ui.main.NewMessageScreen
 import com.upappllc.lettalk.ui.main.RecentsScreen
 import com.upappllc.lettalk.ui.main.SettingsScreen
+import com.upappllc.lettalk.ui.main.StartCall
 import com.upappllc.lettalk.ui.main.TranslatorScreen
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LetTalkTheme
+import kotlinx.coroutines.launch
+
+/** Deep links waiting for the UI: the Google sign-in callback. */
+object AuthCallback {
+    var pending by mutableStateOf<Uri?>(null)
+}
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        // The whole app in the language chosen in Settings (iPhone: AppLanguage).
+        super.attachBaseContext(L10n.wrap(base, AppState.savedLanguage(base)))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        L10n.use(this)
         enableEdgeToEdge()
+        handleIntent(intent)
         setContent {
             LetTalkTheme { LetTalkApp() }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val data = intent?.data
+        if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data
+        intent?.getStringExtra("call_id")?.let { CallManager.onIncomingPush(it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallManager.startWatchingIncoming()
+    }
+
+    /** Show the call screen over the lock screen while a call rings or runs. */
+    fun showOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
         }
     }
 }
 
 private object Routes {
+    const val SPLASH = "splash"
     const val SIGN_IN = "signin"
     const val SIGN_UP = "signup"
     const val NUMBER = "number"
+    const val CHANGE_NUMBER = "changeNumber"
     const val MAIN = "main"
-    const val CHAT = "chat/{id}"
-    const val CALL = "call/{id}?video={video}&incoming={incoming}"
+    const val CHAT = "chat/{otherId}"
     const val ADD_CONTACT = "addContact"
     const val NEW_MESSAGE = "newMessage"
 
-    fun chat(id: String) = "chat/$id"
-    fun call(id: String, video: Boolean, incoming: Boolean = false) = "call/$id?video=$video&incoming=$incoming"
+    fun chat(otherId: String) = "chat/$otherId"
+}
+
+private fun NavHostController.goTo(route: String) {
+    navigate(route) { popUpTo(0) { inclusive = true } }
+}
+
+/** Starts an outgoing call after asking for the microphone (and camera for video). */
+@Composable
+private fun rememberCallStarter(): StartCall {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<List<Any?>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        val p = pending ?: return@rememberLauncherForActivityResult
+        pending = null
+        val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val cam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (mic) CallManager.startCall(p[0] as String, p[1] as String, p[2] as String?, (p[3] as Boolean) && cam)
+        else CallManager.errorMessage = "Let Talk needs the microphone for calls."
+    }
+    return { id, name, photo, video ->
+        val needed = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (video) add(Manifest.permission.CAMERA)
+        }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isEmpty()) CallManager.startCall(id, name, photo, video)
+        else {
+            pending = listOf(id, name, photo, video)
+            launcher.launch(needed.toTypedArray())
+        }
+    }
 }
 
 @Composable
 fun LetTalkApp() {
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = Routes.SIGN_IN) {
-        composable(Routes.SIGN_IN) {
-            SignInScreen(
-                onSignedIn = { nav.goToMain() },
-                onSignUp = { nav.navigate(Routes.SIGN_UP) }
-            )
-        }
-        composable(Routes.SIGN_UP) {
-            SignUpScreen(
-                onContinue = { nav.navigate(Routes.NUMBER) },
-                onSignIn = { nav.popBackStack() }
-            )
-        }
-        composable(Routes.NUMBER) {
-            NumberPickerScreen(onDone = { nav.goToMain() })
-        }
-        composable(Routes.MAIN) {
-            MainTabs(nav)
-        }
-        composable(Routes.CHAT, arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
-            val id = entry.arguments?.getString("id") ?: "1"
-            ChatDetailScreen(
-                contactId = id,
-                onBack = { nav.popBackStack() },
-                onCall = { video -> nav.navigate(Routes.call(id, video)) }
-            )
-        }
-        composable(
-            Routes.CALL,
-            arguments = listOf(
-                navArgument("id") { type = NavType.StringType },
-                navArgument("video") { type = NavType.BoolType; defaultValue = false },
-                navArgument("incoming") { type = NavType.BoolType; defaultValue = false },
-            )
-        ) { entry ->
-            CallScreen(
-                contactId = entry.arguments?.getString("id") ?: "1",
-                startVideo = entry.arguments?.getBoolean("video") ?: false,
-                incoming = entry.arguments?.getBoolean("incoming") ?: false,
-                onEnd = { nav.popBackStack() }
-            )
-        }
-        composable(Routes.ADD_CONTACT) {
-            AddContactScreen(onBack = { nav.popBackStack() })
-        }
-        composable(Routes.NEW_MESSAGE) {
-            NewMessageScreen(
-                onBack = { nav.popBackStack() },
-                onOpenChat = { id -> nav.popBackStack(); nav.navigate(Routes.chat(id)) }
-            )
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var googleError by remember { mutableStateOf<String?>(null) }
+    val startCall = rememberCallStarter()
+
+    /** After any sign-in: number picker for new accounts, else the app. */
+    fun routeAfterSignIn() {
+        scope.launch {
+            val profile = runCatching { Db.loadProfile() }.getOrNull()
+            nav.goTo(if (profile != null && profile.phone.isBlank()) Routes.NUMBER else Routes.MAIN)
         }
     }
-}
 
-private fun NavHostController.goToMain() {
-    navigate(Routes.MAIN) {
-        popUpTo(Routes.SIGN_IN) { inclusive = true }
+    fun openGoogle() {
+        googleError = null
+        if (!Supa.isConfigured) { googleError = "Server key missing."; return }
+        runCatching { CustomTabsIntent.Builder().build().launchUrl(context, Supa.googleSignInUrl()) }
+            .onFailure { googleError = "No browser found for Google sign-in." }
+    }
+
+    LaunchedEffect(AuthCallback.pending) {
+        val uri = AuthCallback.pending ?: return@LaunchedEffect
+        AuthCallback.pending = null
+        runCatching { Supa.completeGoogleSignIn(uri) }
+            .onSuccess { routeAfterSignIn() }
+            .onFailure { googleError = authMessage(it) }
+    }
+
+    // Calls ring over the lock screen.
+    LaunchedEffect(CallManager.status) {
+        (context as? MainActivity)?.showOverLockScreen(CallManager.status != CallStatus.Idle)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        NavHost(navController = nav, startDestination = Routes.SPLASH) {
+            composable(Routes.SPLASH) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                LaunchedEffect(Unit) {
+                    if (Supa.session == null) { nav.goTo(Routes.SIGN_IN); return@LaunchedEffect }
+                    try {
+                        val p = Db.loadProfile()
+                        nav.goTo(if (p.phone.isBlank()) Routes.NUMBER else Routes.MAIN)
+                    } catch (e: NotSignedInException) {
+                        nav.goTo(Routes.SIGN_IN)
+                    } catch (e: Exception) {
+                        // Offline or a server hiccup: stay signed in, like iOS.
+                        nav.goTo(Routes.MAIN)
+                    }
+                }
+            }
+            composable(Routes.SIGN_IN) {
+                SignInScreen(
+                    onSignedIn = { routeAfterSignIn() },
+                    onSignUp = { nav.navigate(Routes.SIGN_UP) },
+                    onGoogle = { openGoogle() },
+                    googleError = googleError,
+                )
+            }
+            composable(Routes.SIGN_UP) {
+                SignUpScreen(
+                    onContinue = { nav.goTo(Routes.NUMBER) },
+                    onSignIn = { nav.popBackStack() },
+                    onGoogle = { openGoogle() },
+                )
+            }
+            composable(Routes.NUMBER) {
+                NumberPickerScreen(onDone = { nav.goTo(Routes.MAIN) })
+            }
+            composable(Routes.CHANGE_NUMBER) {
+                NumberPickerScreen(onDone = { nav.popBackStack() }, changing = true, onCancel = { nav.popBackStack() })
+            }
+            composable(Routes.MAIN) {
+                MainTabs(nav, startCall)
+            }
+            composable(Routes.CHAT, arguments = listOf(navArgument("otherId") { type = NavType.StringType })) { entry ->
+                val otherId = entry.arguments?.getString("otherId").orEmpty()
+                ChatDetailScreen(otherId = otherId, onBack = { nav.popBackStack() }, onCall = startCall)
+            }
+            composable(Routes.ADD_CONTACT) {
+                AddContactScreen(onBack = { nav.popBackStack() })
+            }
+            composable(Routes.NEW_MESSAGE) {
+                NewMessageScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenChat = { id -> nav.popBackStack(); nav.navigate(Routes.chat(id)) }
+                )
+            }
+        }
+
+        if (CallManager.call != null && CallManager.status != CallStatus.Idle) CallScreen()
+
+        val callError = CallManager.errorMessage
+        if (callError != null && !CallManager.isBusy) {
+            AlertDialog(
+                onDismissRequest = { CallManager.errorMessage = null },
+                title = { Text(t("Can't Start Call")) },
+                text = { Text(callError) },
+                confirmButton = { TextButton(onClick = { CallManager.errorMessage = null }) { Text(t("OK")) } }
+            )
+        }
     }
 }
 
 private data class Tab(val label: String, val icon: ImageVector)
 
-private val tabs = listOf(
-    Tab("Chats", Icons.AutoMirrored.Filled.Chat),
-    Tab("Calls", Icons.Filled.Call),
-    Tab("Contacts", Icons.Filled.People),
-    Tab("Translator", Icons.Filled.Translate),
-    Tab("More", Icons.Filled.MoreHoriz),
-)
-
 @Composable
-private fun MainTabs(nav: NavHostController) {
+private fun MainTabs(nav: NavHostController, startCall: StartCall) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = listOf(
+        Tab(t("Chats"), Icons.AutoMirrored.Filled.Chat),
+        Tab(t("Calls"), Icons.Filled.Call),
+        Tab(t("Contacts"), Icons.Filled.People),
+        Tab(t("Translator"), Icons.Filled.Translate),
+        Tab(t("More"), Icons.Filled.MoreHoriz),
+    )
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        CallManager.startWatchingIncoming()
+        Db.refreshBlocks()
+        Db.syncLanguage(AppState.language)
+        Db.setOnline(true)
+        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -155,7 +301,7 @@ private fun MainTabs(nav: NavHostController) {
                         selected = selected == i,
                         onClick = { selected = i },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        label = { Text(tab.label, maxLines = 1) }
                     )
                 }
             }
@@ -173,19 +319,20 @@ private fun MainTabs(nav: NavHostController) {
                     onNewChat = { nav.navigate(Routes.NEW_MESSAGE) },
                     onSettings = { selected = 4 }
                 )
-                1 -> RecentsScreen(
-                    onCall = { id, video -> nav.navigate(Routes.call(id, video)) },
-                    onMessage = { nav.navigate(Routes.chat(it)) }
-                )
+                1 -> RecentsScreen(onCall = startCall, onMessage = { nav.navigate(Routes.chat(it)) })
                 2 -> ContactsScreen(
                     onAdd = { nav.navigate(Routes.ADD_CONTACT) },
                     onMessage = { nav.navigate(Routes.chat(it)) },
-                    onCall = { id, video -> nav.navigate(Routes.call(id, video)) }
+                    onCall = startCall
                 )
                 3 -> TranslatorScreen()
-                else -> SettingsScreen(onSignOut = {
-                    nav.navigate(Routes.SIGN_IN) { popUpTo(Routes.MAIN) { inclusive = true } }
-                })
+                else -> SettingsScreen(
+                    onSignedOut = {
+                        CallManager.stopWatchingIncoming()
+                        nav.goTo(Routes.SIGN_IN)
+                    },
+                    onChangeNumber = { nav.navigate(Routes.CHANGE_NUMBER) }
+                )
             }
         }
     }

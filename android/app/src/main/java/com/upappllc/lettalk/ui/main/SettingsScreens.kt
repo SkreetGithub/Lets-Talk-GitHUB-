@@ -1,5 +1,12 @@
 package com.upappllc.lettalk.ui.main
 
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,276 +27,617 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.upappllc.lettalk.data.Sample
-import com.upappllc.lettalk.ui.components.Avatar
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.upappllc.lettalk.call.VoicePlayer
+import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.data.Db
+import com.upappllc.lettalk.data.Languages
+import com.upappllc.lettalk.data.Profile
+import com.upappllc.lettalk.data.UserFacingException
+import com.upappllc.lettalk.ui.auth.PRIVACY_URL
+import com.upappllc.lettalk.ui.auth.ResetPasswordDialog
+import com.upappllc.lettalk.ui.auth.SUPPORT_URL
+import com.upappllc.lettalk.ui.auth.TERMS_URL
+import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.SettingsRow
+import com.upappllc.lettalk.ui.components.loadJpeg
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
+import kotlinx.coroutines.launch
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** The QR code holds `lettalk:add:<user id>` (iOS LetTalkQR). */
+object LetTalkQR {
+    const val PREFIX = "lettalk:add:"
+    fun payload(userId: String) = PREFIX + userId.lowercase()
+    fun userId(payload: String): String? {
+        val text = payload.trim()
+        if (!text.lowercase().startsWith(PREFIX)) return null
+        val id = text.substring(PREFIX.length)
+        return runCatching { java.util.UUID.fromString(id); id.lowercase() }.getOrNull()
+    }
+
+    fun bitmap(text: String, size: Int = 720): Bitmap {
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        for (x in 0 until size) for (y in 0 until size) {
+            bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+        return bmp
+    }
+}
 
 /** Settings: a menu with arrows into each page, same layout as the iPhone app. */
 @Composable
-fun SettingsScreen(onSignOut: () -> Unit) {
+fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit) {
     var page by remember { mutableStateOf<String?>(null) }
-    var language by remember { mutableStateOf(Sample.languages[0]) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var resetOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val uri = LocalUriHandler.current
+    val profile = AppState.profile
 
     when (page) {
-        "language" -> {
-            LanguagePage(language, onPick = { language = it }, onBack = { page = null })
-            return
-        }
-        "number" -> {
-            MyNumberPage(onBack = { page = null })
-            return
-        }
+        "language" -> { LanguagePage(onBack = { page = null }); return }
+        "number" -> { MyNumberPage(onBack = { page = null }, onChange = onChangeNumber); return }
+        "qr" -> { MyQrPage(onBack = { page = null }); return }
+        "profile" -> { EditProfilePage(onBack = { page = null }); return }
+        "voice" -> { VoicePage(onBack = { page = null }); return }
+        "blocked" -> { BlockedPage(onBack = { page = null }); return }
+        "audio" -> { AudioPage(onBack = { page = null }); return }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-    ) {
-        LargeTitle("Settings")
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        LargeTitle(t("Settings"))
         SettingsGroup {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {}
-                    .padding(14.dp)
+                modifier = Modifier.fillMaxWidth().clickable { page = "profile" }.padding(14.dp)
             ) {
-                Avatar(Sample.me.name, 56.dp)
+                PersonAvatar(profile?.name ?: "?", profile?.photoUrl, 56.dp)
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text(Sample.me.name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                    Text(Sample.me.email, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
-                    Text("Tap to edit profile", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(profile?.name ?: "", fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                    Text(profile?.email ?: "", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                    Text(t("Tap to edit profile"), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
                 Icon(Icons.Filled.Edit, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         SettingsGroup {
-            SettingsRow(Icons.Filled.PhoneAndroid, LT.Green, "My Let Talk Number", Sample.me.number) { page = "number" }
-            SettingsRow(Icons.Filled.QrCode2, Color.Black, "My QR Code", showDivider = false)
+            SettingsRow(Icons.Filled.PhoneAndroid, LT.Green, t("My Let Talk Number"), profile?.phone?.ifBlank { null } ?: t("No number yet")) { page = "number" }
+            SettingsRow(Icons.Filled.QrCode2, Color.Black, t("My QR Code"), showDivider = false) { page = "qr" }
         }
         SettingsGroup {
-            SettingsRow(Icons.Filled.Palette, LT.Purple, "Appearance", "System")
-            SettingsRow(Icons.Filled.Language, LT.Blue, "Language & Translation", language.name) { page = "language" }
-            SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, "Audio & Video")
-            SettingsRow(Icons.Filled.Notifications, LT.Red, "Notifications")
-            SettingsRow(Icons.Filled.PrivacyTip, Color(0xFF5856D6), "Privacy & Safety", showDivider = false)
+            SettingsRow(Icons.Filled.Language, LT.Blue, t("Language & Translation"), Languages.named(AppState.language)?.native) { page = "language" }
+            SettingsRow(Icons.Filled.RecordVoiceOver, LT.Purple, t("Translated Voice"), voiceLabel(profile?.effectiveVoiceId)) { page = "voice" }
+            SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, t("Audio & Video")) { page = "audio" }
+            SettingsRow(Icons.Filled.Block, Color(0xFF5856D6), t("Blocked Users"), showDivider = false) { page = "blocked" }
         }
         SettingsGroup {
-            SettingsRow(Icons.Filled.Storage, Color.Gray, "Data & Storage")
-            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), "Help & Legal", showDivider = false)
+            SettingsRow(Icons.Filled.PrivacyTip, Color.Gray, t("Privacy Policy")) { uri.openUri(PRIVACY_URL) }
+            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Terms of Service")) { uri.openUri(TERMS_URL) }
+            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Contact Support"), showDivider = false) { uri.openUri(SUPPORT_URL) }
         }
-        SettingsGroup("Account") {
-            SettingsRow(Icons.Filled.Key, LT.Blue, "Reset Password")
-            SettingsRow(Icons.AutoMirrored.Filled.Logout, LT.Orange, "Sign Out", showArrow = false, onClick = onSignOut)
-            SettingsRow(Icons.Filled.Delete, LT.Red, "Delete Account", titleColor = LT.Red, showArrow = false,
-                showDivider = false) { confirmDelete = true }
+        SettingsGroup(t("Account")) {
+            SettingsRow(Icons.Filled.Key, LT.Blue, t("Reset Password")) { resetOpen = true }
+            SettingsRow(Icons.AutoMirrored.Filled.Logout, LT.Orange, t("Sign Out"), showArrow = false) { confirm = "signout" }
+            SettingsRow(Icons.Filled.Delete, LT.Red, t("Delete Account"), titleColor = LT.Red, showArrow = false, showDivider = false) { confirm = "delete" }
         }
         Text(
-            "Delete Account permanently deletes your account and all of your data. This cannot be undone.",
+            t("Permanently deletes your account and all of your data. This cannot be undone."),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
             modifier = Modifier.padding(horizontal = 28.dp)
         )
+        error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) }
+        if (busy) CircularProgressIndicator(Modifier.padding(28.dp))
         Spacer(Modifier.height(32.dp))
     }
 
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete Account") },
-            text = { Text("This action cannot be undone. Your account, messages, contacts and call history will be permanently deleted.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onSignOut() }) { Text("Delete", color = LT.Red) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+    if (resetOpen) ResetPasswordDialog(initialEmail = profile?.email ?: "", onDismiss = { resetOpen = false })
+    when (confirm) {
+        "signout" -> AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(t("Sign Out")) },
+            text = { Text(t("Are you sure you want to sign out?")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    scope.launch { Db.signOut(); onSignedOut() }
+                }) { Text(t("Sign Out"), color = LT.Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(t("Cancel")) } }
+        )
+        "delete" -> AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(t("Delete Account")) },
+            text = { Text(t("This action cannot be undone. Your account, messages, contacts and call history will be permanently deleted.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    busy = true
+                    scope.launch {
+                        runCatching { Db.deleteAccount() }
+                            .onSuccess { onSignedOut() }
+                            .onFailure { error = t("Something Went Wrong") + ". " + t("Please check your connection and try again.") }
+                        busy = false
+                    }
+                }) { Text(t("Delete"), color = LT.Red) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(t("Cancel")) } }
         )
     }
+}
+
+private fun voiceLabel(id: String?): String? {
+    id ?: return null
+    val (gender, n) = id.split("-").let { it[0] to it.getOrNull(1) }
+    return t(if (gender == "female") "Female" else "Male") + " " + (n ?: "")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(title) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) } }
             )
         }
     ) { p ->
-        Column(
-            Modifier
-                .padding(p)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-        ) { content() }
+        Column(Modifier.padding(p).fillMaxSize().verticalScroll(rememberScrollState())) { content() }
     }
 }
 
 @Composable
-private fun LanguagePage(
-    current: com.upappllc.lettalk.data.Language,
-    onPick: (com.upappllc.lettalk.data.Language) -> Unit,
-    onBack: () -> Unit,
-) {
-    SubPage("Language & Translation", onBack) {
-        Text(
-            "My Language: the app, incoming messages and call subtitles are shown in this language.",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)
-        )
-        SettingsGroup("My Language") {
-            Sample.languages.forEach { lang ->
+private fun ToggleRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(title, modifier = Modifier.weight(1f), fontSize = 16.sp)
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun Footnote(text: String) {
+    Text(
+        text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
+    )
+}
+
+/** My Language (the app, messages and calls) + translation options. Changing it restarts the screen in that language. */
+@Composable
+private fun LanguagePage(onBack: () -> Unit) {
+    val activity = LocalContext.current as? Activity
+    val scope = rememberCoroutineScope()
+    SubPage(t("Language & Translation"), onBack) {
+        Footnote(t("The app, your messages and your calls switch to this language."))
+        SettingsGroup(t("My Language")) {
+            Languages.all.forEach { lang ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onPick(lang) }
+                        .clickable {
+                            if (lang.code == AppState.language) return@clickable
+                            AppState.setLanguage(lang.code)
+                            scope.launch { Db.syncLanguage(lang.code) }
+                            activity?.recreate()
+                        }
                         .padding(horizontal = 16.dp, vertical = 13.dp)
                 ) {
                     Text(lang.native, modifier = Modifier.weight(1f), fontSize = 16.sp)
                     Text(lang.name, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f), fontSize = 14.sp)
-                    if (lang.code == current.code) {
+                    if (lang.code == AppState.language) {
                         Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 10.dp))
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MyNumberPage(onBack: () -> Unit) {
-    SubPage("My Let Talk Number", onBack) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
-            Text("Your number", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Text(Sample.me.number, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "People call and text you on this number in Let Talk. It's an in-app number, not a phone carrier number.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-            )
+        SettingsGroup(t("Translation")) {
+            ToggleRow(t("Auto-translate Messages"), AppState.autoTranslate) { AppState.setAutoTranslate(it) }
+            ToggleRow(t("Speak Translations in Calls"), AppState.speakTranslations) { AppState.setSpeakTranslations(it) }
         }
-        SettingsGroup {
-            SettingsRow(Icons.Filled.QrCode2, Color.Black, "Copy Number", showArrow = false)
-            SettingsRow(Icons.Filled.Contacts, LT.Blue, "Share Number", showArrow = false)
-            SettingsRow(Icons.Filled.PhoneAndroid, LT.Green, "Change Number", "Once a year", showDivider = false)
-        }
-    }
-}
-
-/** Add Contact: Scan QR Code, From My Phone Contacts, or Enter Manually. */
-@Composable
-fun AddContactScreen(onBack: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var number by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    SubPage("Add Contact", onBack) {
-        SettingsGroup {
-            OptionRow(Icons.Filled.QrCodeScanner, LT.Blue, "Scan QR Code", "Adds their photo, Let Talk number and email in one step")
-            OptionRow(Icons.Filled.Contacts, LT.Green, "From My Phone Contacts", "See which of your contacts use Let Talk, add them with one tap")
-        }
-        Text(
-            "Your own QR code is in Settings › My QR Code.",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-            modifier = Modifier.padding(horizontal = 28.dp)
-        )
-        SettingsGroup("Or Enter Manually") {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(number, { number = it }, label = { Text("Let Talk Number") }, prefix = { Text("+1 ") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(email, { email = it }, label = { Text("Email (optional)") }, modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = onBack, enabled = name.isNotBlank() && number.isNotBlank(), modifier = Modifier.align(Alignment.End)) {
-                    Text("Save")
+        SettingsGroup(t("Translation Quality")) {
+            listOf(null to "Standard", "openai" to "Advanced").forEach { (value, label) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { AppState.setProvider(value) }.padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Text(t(label), modifier = Modifier.weight(1f), fontSize = 16.sp)
+                    if (AppState.provider == value) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
                 }
+            }
+        }
+        Footnote(t("Standard is fast and works for everyday conversation. Advanced takes a moment longer and handles slang and context better."))
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun AudioPage(onBack: () -> Unit) {
+    SubPage(t("Audio & Video"), onBack) {
+        SettingsGroup {
+            ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.setSpeakerMode(it) }
+        }
+    }
+}
+
+/** The translation voice others hear for me: male-1…8 / female-1…8, previewed in my language. */
+@Composable
+private fun VoicePage(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var playing by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val selected = AppState.profile?.effectiveVoiceId
+    SubPage(t("Translated Voice"), onBack) {
+        Footnote(t("Pick the voice people hear when your words are translated."))
+        if (selected == null) Footnote(t("Choose a voice so people hear you in a voice you picked."))
+        error?.let { Footnote(it) }
+        listOf("male", "female").forEach { gender ->
+            SettingsGroup(t(if (gender == "male") "Male" else "Female")) {
+                (1..8).forEach { n ->
+                    val id = "$gender-$n"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                scope.launch {
+                                    runCatching { Db.updateVoice(id) }.onFailure { error = t("Please check your connection and try again.") }
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text("${t(if (gender == "male") "Male" else "Female")} $n", modifier = Modifier.weight(1f), fontSize = 16.sp)
+                        IconButton(onClick = {
+                            playing = id
+                            scope.launch {
+                                runCatching { VoicePlayer.speak(sampleLine(AppState.language), id, AppState.language, inCall = false) }
+                                    .onFailure { error = t("Please check your connection and try again.") }
+                                playing = null
+                            }
+                        }) {
+                            if (playing == id) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Filled.PlayArrow, t("Speak"))
+                        }
+                        if (selected == id) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                    }
+                    if (n < 8) HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp)
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun sampleLine(code: String) = when (code) {
+    "es" -> "Hola, así suena mi voz traducida."
+    "fr" -> "Bonjour, voici ma voix traduite."
+    "de" -> "Hallo, so klingt meine übersetzte Stimme."
+    "it" -> "Ciao, questa è la mia voce tradotta."
+    "pt" -> "Olá, esta é a minha voz traduzida."
+    "ru" -> "Привет, так звучит мой переведённый голос."
+    "ja" -> "こんにちは、これが翻訳された私の声です。"
+    "ko" -> "안녕하세요, 이것이 번역된 제 목소리입니다."
+    "zh" -> "你好，这是我翻译后的声音。"
+    "ar" -> "مرحبا، هذا هو صوتي المترجم."
+    "hi" -> "नमस्ते, यह मेरी अनुवादित आवाज़ है।"
+    else -> "Hello, this is how my translated voice sounds."
+}
+
+@Composable
+private fun EditProfilePage(onBack: () -> Unit) {
+    val profile = AppState.profile
+    var name by remember { mutableStateOf(profile?.name ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val jpeg = loadJpeg(context, uri, maxSide = 512, square = true)
+            if (jpeg == null) error = t("Photo Not Saved")
+            else runCatching { Db.setProfilePhoto(jpeg) }.onFailure { error = t("Photo Not Saved") }
+            busy = false
+        }
+    }
+    SubPage(t("Edit Profile"), onBack) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+            PersonAvatar(AppState.profile?.name ?: "?", AppState.profile?.photoUrl, 110.dp)
+            Row {
+                TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                    Text(t(if (AppState.profile?.photoUrl == null) "Add Photo" else "Change Photo"))
+                }
+                if (AppState.profile?.photoUrl != null) {
+                    TextButton(onClick = {
+                        busy = true
+                        scope.launch { runCatching { Db.removeProfilePhoto() }; busy = false }
+                    }) { Text(t("Remove Photo"), color = LT.Red) }
+                }
+            }
+            if (busy) CircularProgressIndicator()
+        }
+        SettingsGroup(t("Personal Information")) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text(t("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(profile?.email ?: "", {}, label = { Text(t("Email")) }, enabled = false, modifier = Modifier.fillMaxWidth())
+                Text(t("Your email is your sign-in and can't be changed here."), fontSize = 12.sp)
+                error?.let { Text(it, color = LT.Red) }
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            runCatching { Db.updateName(name.trim()) }
+                                .onSuccess { onBack() }
+                                .onFailure { error = t("Please check your connection and try again.") }
+                        }
+                    },
+                    enabled = name.isNotBlank() && name.trim() != profile?.name,
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text(t("Save")) }
             }
         }
     }
 }
 
 @Composable
-private fun OptionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, title: String, subtitle: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {}
-            .padding(14.dp)
-    ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(color),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, null, tint = Color.White) }
-        Column(Modifier.padding(start = 14.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = color)
-            Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+private fun MyNumberPage(onBack: () -> Unit, onChange: () -> Unit) {
+    val number = AppState.profile?.phone.orEmpty()
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    var changedAt by remember { mutableStateOf<java.time.Instant?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { changedAt = Db.numberChangedAt() }
+    val nextChange = changedAt?.plusSeconds(365L * 24 * 3600)?.takeIf { it.isAfter(java.time.Instant.now()) }
+    SubPage(t("My Let Talk Number"), onBack) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+            Text(t("Let Talk Number"), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            Text(number.ifBlank { t("No number yet") }, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Text(t("People call and message you on this number in Let Talk."), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            if (copied) Text(t("Number Copied"), color = LT.Green)
+        }
+        SettingsGroup {
+            SettingsRow(Icons.Filled.ContentCopy, Color.Black, t("Copy Number"), showArrow = false) {
+                clipboard.setText(AnnotatedString(number)); copied = true
+            }
+            SettingsRow(Icons.Filled.Share, LT.Blue, t("Share My Number"), showArrow = false) {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Let Talk: $number")
+                context.startActivity(Intent.createChooser(send, null))
+            }
+            SettingsRow(
+                Icons.Filled.PhoneAndroid, LT.Green, t("Change Number"),
+                nextChange?.let { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(it.atZone(ZoneId.systemDefault())) },
+                showDivider = false
+            ) { if (nextChange == null) onChange() }
+        }
+        Footnote(t("You can change your number once a year."))
+    }
+}
+
+@Composable
+private fun MyQrPage(onBack: () -> Unit) {
+    val id = AppState.myId
+    val bmp = remember(id) { id?.let { LetTalkQR.bitmap(LetTalkQR.payload(it)) } }
+    SubPage(t("My QR Code"), onBack) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+            if (bmp != null) {
+                Surface(shape = RoundedCornerShape(20.dp), color = Color.White) {
+                    Image(bmp.asImageBitmap(), t("My QR Code"), modifier = Modifier.padding(16.dp).size(260.dp))
+                }
+            } else {
+                Text(t("Sign out and back in to show your code."))
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(AppState.profile?.name ?: "", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+            Text(AppState.profile?.phone ?: "")
+            Spacer(Modifier.height(16.dp))
+            Text(t("Friends scan this in Let Talk (Contacts → + → Scan QR Code) to add your photo, number and email."))
         }
     }
 }
 
-/** New Message: search your contacts, or type a Let Talk number or email. */
+@Composable
+private fun BlockedPage(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var people by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    LaunchedEffect(AppState.blocked) {
+        Db.refreshBlocks()
+        people = Db.profiles(AppState.blocked)
+    }
+    SubPage(t("Blocked Users"), onBack) {
+        Footnote(t("Blocked people can't call you or message you. To report someone, open their chat or contact card and tap Report."))
+        if (AppState.blocked.isEmpty()) {
+            Footnote(t("No Blocked Users"))
+        } else SettingsGroup {
+            AppState.blocked.forEach { id ->
+                val p = people[id]
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    PersonAvatar(p?.name ?: "?", p?.photoUrl, 40.dp)
+                    Text(p?.name ?: t("Let Talk User"), modifier = Modifier.weight(1f).padding(start = 12.dp))
+                    TextButton(onClick = { scope.launch { runCatching { Db.unblock(id) } } }) { Text(t("Unblock")) }
+                }
+            }
+        }
+    }
+}
+
+/** Add Contact: Scan QR Code, or Enter Manually. */
+@Composable
+fun AddContactScreen(onBack: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents ?: return@rememberLauncherForActivityResult
+        val userId = LetTalkQR.userId(contents)
+        if (userId == null) { message = "That isn't a Let Talk QR code."; return@rememberLauncherForActivityResult }
+        busy = true
+        scope.launch {
+            runCatching { Db.addContactByUserId(userId) }
+                .onSuccess { message = t("Added") + ": " + it.name }
+                .onFailure { message = (it as? UserFacingException)?.message ?: t("Couldn't Save Contact") }
+            busy = false
+        }
+    }
+
+    SubPage(t("Add Contact"), onBack) {
+        SettingsGroup {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        scanner.launch(
+                            ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt(t("Point the camera at a Let Talk QR code."))
+                                .setBeepEnabled(false).setOrientationLocked(false)
+                        )
+                    }
+                    .padding(14.dp)
+            ) {
+                Box(Modifier.size(40.dp).background(LT.Blue, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.QrCodeScanner, null, tint = Color.White)
+                }
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(t("Scan QR Code"), fontWeight = FontWeight.SemiBold, color = LT.Blue)
+                    Text(t("Adds their photo, Let Talk number and email in one step"), fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                }
+            }
+        }
+        Footnote(t("Your own QR code is in Settings → My QR Code."))
+        message?.let { Footnote(it) }
+        if (busy) CircularProgressIndicator(Modifier.padding(16.dp))
+        SettingsGroup(t("Or Enter Manually")) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text(t("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(number, { number = it }, label = { Text(t("Let Talk Number")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(email, { email = it }, label = { Text(t("Email (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            runCatching { Db.addContact(name, number, email) }
+                                .onSuccess { onBack() }
+                                .onFailure { message = t("Couldn't Save Contact") }
+                            busy = false
+                        }
+                    },
+                    enabled = name.isNotBlank() && number.count(Char::isDigit) >= 7 && !busy,
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text(t("Save")) }
+            }
+        }
+    }
+}
+
+/** New Message: pick a contact, or type a Let Talk number or email. */
 @Composable
 fun NewMessageScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
-    SubPage("New Message", onBack) {
-        SearchField(query, { query = it }, "Name, Let Talk number or email")
-        Sample.contacts
-            .filter { query.isBlank() || it.name.contains(query, true) || it.number.filter(Char::isDigit).contains(query.filter(Char::isDigit).ifEmpty { "\u0000" }) || it.email.contains(query, true) }
+    var contacts by remember { mutableStateOf<List<com.upappllc.lettalk.data.Contact>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { runCatching { Db.contacts() }.onSuccess { contacts = it } }
+
+    fun open(action: suspend () -> String) {
+        scope.launch {
+            runCatching { action() }
+                .onSuccess { onOpenChat(it) }
+                .onFailure { error = (it as? UserFacingException)?.message ?: t("Please check your connection and try again.") }
+        }
+    }
+
+    SubPage(t("New Message"), onBack) {
+        SearchField(query, { query = it; error = null }, t("Name, Let Talk number or email"))
+        val q = query.trim()
+        val looksLikeAddress = q.contains("@") || q.count(Char::isDigit) >= 7
+        if (looksLikeAddress) {
+            TextButton(onClick = { open { Db.userIdForQuery(q) } }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(t("Start a chat with this Let Talk user") + ": " + q)
+            }
+        }
+        error?.let { Footnote(it) }
+        contacts
+            .filter { q.isBlank() || it.name.contains(q, true) || it.number.filter(Char::isDigit).contains(q.filter(Char::isDigit).ifEmpty { "\u0000" }) || it.email.contains(q, true) }
             .forEach { c ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenChat(c.id) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                    modifier = Modifier.fillMaxWidth().clickable { open { Db.userIdFor(c) } }.padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Avatar(c.name, 42.dp)
+                    PersonAvatar(c.name, c.photoUrl, 42.dp)
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(c.name, fontWeight = FontWeight.SemiBold)
                         Text(c.number, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                     }
                 }
             }
-        Surface(Modifier.height(1.dp)) {}
+        if (contacts.isEmpty() && !looksLikeAddress) Footnote(t("Type someone's Let Talk number or email above, or add a contact."))
     }
 }

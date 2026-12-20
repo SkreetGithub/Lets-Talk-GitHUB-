@@ -33,13 +33,17 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,12 +54,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.upappllc.lettalk.data.Sample
+import com.upappllc.lettalk.data.ApiException
+import com.upappllc.lettalk.data.AreaCodes
+import com.upappllc.lettalk.data.Db
+import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.components.PillField
 import com.upappllc.lettalk.ui.components.WhiteButton
 import com.upappllc.lettalk.ui.theme.LT
@@ -84,7 +93,7 @@ private fun GlobeLogo() {
 }
 
 @Composable
-private fun ErrorBanner(text: String) {
+fun ErrorBanner(text: String) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -98,10 +107,13 @@ private fun ErrorBanner(text: String) {
 
 /** Sign in: email + password, Sign in with Google, link to Sign Up. */
 @Composable
-fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit) {
+fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> Unit, googleError: String? = null) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var resetOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AuthBackground {
         Column(
@@ -115,39 +127,116 @@ fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit) {
         ) {
             Spacer(Modifier.height(24.dp))
             GlobeLogo()
-            Text("Let Talk", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("Welcome back!", color = Color.White.copy(alpha = 0.9f), fontSize = 17.sp)
+            Text(t("Let Talk"), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text(t("Welcome back!"), color = Color.White.copy(alpha = 0.9f), fontSize = 17.sp)
             Spacer(Modifier.height(12.dp))
-            PillField(email, { email = it }, "Email Address", Icons.Filled.Email, keyboardType = KeyboardType.Email)
-            PillField(password, { password = it }, "Password", Icons.Filled.Lock, isPassword = true)
-            error?.let { ErrorBanner(it) }
-            WhiteButton("Sign In") {
-                error = if (email.isBlank() || password.isBlank()) "Please fill in all required fields." else null
-                if (error == null) onSignedIn()
+            if (!Supa.isConfigured) ErrorBanner("Server key missing: this build has no Supabase anon key (see android/STATUS.md).")
+            PillField(email, { email = it }, t("Email Address"), Icons.Filled.Email, keyboardType = KeyboardType.Email)
+            PillField(password, { password = it }, t("Password"), Icons.Filled.Lock, isPassword = true)
+            (error ?: googleError)?.let { ErrorBanner(it) }
+            if (busy) CircularProgressIndicator(color = Color.White)
+            WhiteButton(t("Sign In")) {
+                if (email.isBlank() || password.isBlank()) { error = "Please fill in all required fields."; return@WhiteButton }
+                if (busy) return@WhiteButton
+                busy = true; error = null
+                scope.launch {
+                    try {
+                        Supa.signIn(email, password)
+                        Db.loadProfile()
+                        onSignedIn()
+                    } catch (e: Exception) {
+                        error = authMessage(e)
+                    } finally { busy = false }
+                }
             }
-            WhiteButton("Sign in with Google", textColor = Color.Black) { onSignedIn() }
-            TextButton(onClick = {}) { Text("Forgot password?", color = Color.White) }
-            TextButton(onClick = onSignUp) { Text("Don't have an account? Sign Up", color = Color.White, fontSize = 16.sp) }
+            WhiteButton(t("Sign in with Google"), textColor = Color.Black, onClick = onGoogle)
+            TextButton(onClick = { resetOpen = true }) { Text(t("Forgot password?"), color = Color.White) }
+            TextButton(onClick = onSignUp) { Text(t("Don't have an account? Sign Up"), color = Color.White, fontSize = 16.sp) }
             Spacer(Modifier.height(8.dp))
-            Text(
-                "By continuing you agree to our Privacy Policy and Terms of Service",
-                color = Color.White.copy(alpha = 0.75f),
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center
-            )
+            LegalFooter()
+        }
+    }
+    if (resetOpen) ResetPasswordDialog(initialEmail = email, onDismiss = { resetOpen = false })
+}
+
+@Composable
+private fun LegalFooter() {
+    val uri = LocalUriHandler.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(t("By continuing you agree to our"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, textAlign = TextAlign.Center)
+        Row {
+            TextButton(onClick = { uri.openUri(PRIVACY_URL) }) { Text(t("Privacy Policy"), color = Color.White, fontSize = 12.sp) }
+            TextButton(onClick = { uri.openUri(TERMS_URL) }) { Text(t("Terms of Service"), color = Color.White, fontSize = 12.sp) }
         }
     }
 }
 
-/** Sign up, step 1: name, translated voice, email, password. Step 2 is the number picker. */
+const val PRIVACY_URL = "https://lettalkapp.com/privacy"
+const val TERMS_URL = "https://lettalkapp.com/terms"
+const val SUPPORT_URL = "https://lettalkapp.com/support"
+
+/** Turns Supabase auth errors into plain words. */
+fun authMessage(e: Throwable): String {
+    val body = (e as? ApiException)?.body.orEmpty()
+    return when {
+        e is ApiException && body.contains("invalid_credentials", true) -> "Wrong email or password."
+        e is ApiException && body.contains("Invalid login credentials", true) -> "Wrong email or password."
+        e is ApiException && body.contains("email_not_confirmed", true) -> "Please confirm your email first (check your inbox), then sign in."
+        e is ApiException && (body.contains("user_already_exists", true) || body.contains("already registered", true)) ->
+            "An account with this email already exists. Sign in instead."
+        e is ApiException && body.contains("weak_password", true) -> "Please choose a stronger password (at least 6 characters)."
+        e is ApiException && body.contains("over_email_send_rate_limit", true) -> "Too many attempts. Please wait a minute and try again."
+        e is ApiException && e.status in 500..599 -> t("Please check your connection and try again.")
+        e is java.io.IOException -> t("Please check your connection and try again.")
+        else -> e.message ?: t("An error occurred")
+    }
+}
+
 @Composable
-fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit) {
+fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
+    var email by remember { mutableStateOf(initialEmail) }
+    var sent by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("Reset Password")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (sent) "Check your email for the reset link." else t("We'll send a password reset link to your email address."))
+                if (!sent) OutlinedTextField(email, { email = it }, label = { Text(t("Email")) }, singleLine = true)
+                error?.let { Text(it, color = Color(0xFFE53950)) }
+            }
+        },
+        confirmButton = {
+            if (sent) TextButton(onClick = onDismiss) { Text(t("OK")) }
+            else TextButton(onClick = {
+                scope.launch {
+                    runCatching { Supa.resetPassword(email) }
+                        .onSuccess { sent = true; error = null }
+                        .onFailure { error = authMessage(it) }
+                }
+            }) { Text(t("Send Reset Email")) }
+        },
+        dismissButton = { if (!sent) TextButton(onClick = onDismiss) { Text(t("Cancel")) } }
+    )
+}
+
+/**
+ * Sign up, step 1: name, translated voice, email, password. Creates the account, then step 2
+ * (the number picker). If the project requires email confirmation, says so and goes back to Sign In.
+ */
+@Composable
+fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var voice by remember { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmEmail by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AuthBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -159,35 +248,48 @@ fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit) {
                     .padding(horizontal = 24.dp, vertical = 16.dp)
             ) {
                 Text(
-                    "Create your account", color = Color.White, fontSize = 22.sp,
+                    t("Create your account"), color = Color.White, fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally)
                 )
-                PillField(name, { name = it }, "Full Name", Icons.Filled.Person)
-                Text("Your translated voice", color = Color.White, fontWeight = FontWeight.SemiBold)
+                PillField(name, { name = it }, t("Full Name"), Icons.Filled.Person)
+                Text(t("Your translated voice"), color = Color.White, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    VoiceChoice("Male", voice == "male", Modifier.weight(1f)) { voice = "male" }
-                    VoiceChoice("Female", voice == "female", Modifier.weight(1f)) { voice = "female" }
+                    VoiceChoice(t("Male"), voice == "male", Modifier.weight(1f)) { voice = "male" }
+                    VoiceChoice(t("Female"), voice == "female", Modifier.weight(1f)) { voice = "female" }
                 }
                 Text(
-                    "People you call hear your translated speech in this voice. You can change it anytime in Settings.",
+                    t("People you call hear your translated speech in this voice. You can change it anytime in Settings."),
                     color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp
                 )
-                PillField(email, { email = it }, "Email Address", Icons.Filled.Email, keyboardType = KeyboardType.Email)
-                PillField(password, { password = it }, "Password", Icons.Filled.Lock, isPassword = true)
-                PillField(confirm, { confirm = it }, "Confirm Password", Icons.Filled.Lock, isPassword = true)
+                PillField(email, { email = it }, t("Email Address"), Icons.Filled.Email, keyboardType = KeyboardType.Email)
+                PillField(password, { password = it }, t("Password"), Icons.Filled.Lock, isPassword = true)
+                PillField(confirm, { confirm = it }, t("Confirm Password"), Icons.Filled.Lock, isPassword = true)
                 error?.let { ErrorBanner(it) }
-                WhiteButton("Create Account") {
+                if (confirmEmail) {
+                    ErrorBanner("Check your email and tap the link to confirm your account, then sign in.")
+                }
+                if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                WhiteButton(t("Create Account")) {
                     error = when {
                         name.isBlank() || email.isBlank() || password.isBlank() -> "Please fill in all required fields."
                         voice == null -> "Choose a voice for your translated speech."
                         password != confirm -> "Passwords don't match."
+                        password.length < 6 -> "Please choose a stronger password (at least 6 characters)."
                         else -> null
                     }
-                    if (error == null) onContinue()
+                    if (error != null || busy) return@WhiteButton
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (Db.signUp(name.trim(), voice!!, email, password)) onContinue() else confirmEmail = true
+                        } catch (e: Exception) {
+                            error = authMessage(e)
+                        } finally { busy = false }
+                    }
                 }
-                WhiteButton("Sign up with Google", textColor = Color.Black) { onContinue() }
+                WhiteButton(t("Sign up with Google"), textColor = Color.Black, onClick = onGoogle)
                 TextButton(onClick = onSignIn, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Already have an account? Sign In", color = Color.White, fontSize = 16.sp)
+                    Text(t("Already have an account? Sign In"), color = Color.White, fontSize = 16.sp)
                 }
             }
         }
@@ -207,7 +309,7 @@ private fun StepHeader(step: Int, title: String) {
                 .clip(RoundedCornerShape(3.dp))
         )
         Spacer(Modifier.height(8.dp))
-        Text("Step $step of 2 · $title", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
+        Text("$step / 2 · $title", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -237,16 +339,45 @@ private fun VoiceChoice(label: String, selected: Boolean, modifier: Modifier, on
     }
 }
 
-/** Sign up, step 2: pick a state, an area code, then one of 5 free numbers, and hold to lock it in. */
+/**
+ * Sign up, step 2 (or Settings › Change Number): pick a state, an area code, then one of 5 free
+ * numbers (checked with `numbers_available`), and hold to lock it in. Saved as "(AAA) EEE-LLLL",
+ * the same format as the iPhone. The database keeps numbers unique and allows one change a year.
+ */
 @Composable
-fun NumberPickerScreen(onDone: () -> Unit) {
+fun NumberPickerScreen(onDone: () -> Unit, changing: Boolean = false, onCancel: (() -> Unit)? = null) {
     var state by remember { mutableStateOf<String?>(null) }
     var areaCode by remember { mutableStateOf<String?>(null) }
+    var options by remember { mutableStateOf<List<String>>(emptyList()) }
     var number by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(areaCode, refresh) {
+        val code = areaCode ?: return@LaunchedEffect
+        val random = generateSequence {
+            val exchange = (2..9).random().toString() + "%02d".format((0..99).random())
+            val line = "%04d".format((0..9999).random())
+            "($code) $exchange-$line"
+        }.distinct().take(8).toList()
+        options = random.take(5).sorted()
+        val free = Db.numbersAvailable(random)
+        if (free != null && areaCode == code) {
+            options = random.filter { it in free }.take(5).sorted()
+            if (number != null && number !in options) number = null
+        }
+    }
 
     AuthBackground {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            StepHeader(step = 2, title = "Your number")
+            if (changing) {
+                Row(Modifier.padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { onCancel?.invoke() }) { Text(t("Cancel"), color = Color.White) }
+                }
+            } else {
+                StepHeader(step = 2, title = "Your number")
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
@@ -259,25 +390,26 @@ fun NumberPickerScreen(onDone: () -> Unit) {
                     modifier = Modifier.size(56.dp).align(Alignment.CenterHorizontally)
                 )
                 Text(
-                    "Get Your Let Talk Number", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    t(if (changing) "Change Your Number" else "Get Your Let Talk Number"), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "This is the number people call and text you on in Let Talk. Choose your state and area code, then pick one of 5 free numbers.",
-                    color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center
+                    t(if (changing) "You can change your number once a year." else "People call and message you on this number in Let Talk."),
+                    color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()
                 )
+                error?.let { ErrorBanner(it) }
 
-                Text("Select State", color = Color.White, fontWeight = FontWeight.SemiBold)
-                ChipGrid(Sample.states, state) { state = it; areaCode = null; number = null }
+                Text(t("Select State"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                ChipGrid(AreaCodes.byState.keys.toList(), state) { state = it; areaCode = null; number = null; options = emptyList() }
 
                 state?.let { s ->
-                    Text("Select Area Code", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    ChipGrid(Sample.areaCodes(s), areaCode) { areaCode = it; number = null }
+                    Text(t("Select Area Code"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    ChipGrid(AreaCodes.byState[s].orEmpty(), areaCode) { areaCode = it; number = null }
                 }
 
-                areaCode?.let { code ->
-                    Text("Select 1 Number from 5 Options", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Sample.numbers(code).forEach { n ->
+                if (areaCode != null) {
+                    Text(t("Select 1 Number from 5 Options:"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    options.forEach { n ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -295,10 +427,26 @@ fun NumberPickerScreen(onDone: () -> Unit) {
                             if (n == number) Icon(Icons.Filled.Check, null, tint = Color(0xFFC2185B))
                         }
                     }
+                    TextButton(onClick = { number = null; refresh++ }) { Text(t("Generate Numbers"), color = Color.White) }
                 }
             }
-            if (number != null) {
-                Box(Modifier.padding(24.dp)) { HoldToLock(onLocked = onDone) }
+            val picked = number
+            if (picked != null) {
+                Box(Modifier.padding(24.dp)) {
+                    HoldToLock(key = picked, onLocked = { reset ->
+                        error = null
+                        scope.launch {
+                            try {
+                                Db.setNumber(picked)
+                                onDone()
+                            } catch (e: Exception) {
+                                error = Db.numberError(e)
+                                reset()
+                                if (Db.isNumberTaken(e)) { number = null; refresh++ }
+                            }
+                        }
+                    })
+                }
             }
         }
     }
@@ -329,10 +477,10 @@ private fun ChipGrid(items: List<String>, selected: String?, onSelect: (String) 
 
 /** Press and hold for 1.5 seconds to lock in the number (same as the iPhone app). */
 @Composable
-private fun HoldToLock(onLocked: () -> Unit) {
-    val progress = remember { Animatable(0f) }
+private fun HoldToLock(key: String, onLocked: (reset: () -> Unit) -> Unit) {
+    val progress = remember(key) { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    var locked by remember { mutableStateOf(false) }
+    var locked by remember(key) { mutableStateOf(false) }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -341,13 +489,16 @@ private fun HoldToLock(onLocked: () -> Unit) {
             .height(60.dp)
             .clip(RoundedCornerShape(30.dp))
             .background(Color.White.copy(alpha = 0.2f))
-            .pointerInput(Unit) {
+            .pointerInput(key) {
                 detectTapGestures(onPress = {
                     if (locked) return@detectTapGestures
                     val job = scope.launch {
                         progress.animateTo(1f, tween(1500, easing = LinearEasing))
                         locked = true
-                        onLocked()
+                        onLocked {
+                            locked = false
+                            scope.launch { progress.snapTo(0f) }
+                        }
                     }
                     tryAwaitRelease()
                     if (!locked) {
@@ -365,7 +516,7 @@ private fun HoldToLock(onLocked: () -> Unit) {
                 .background(LT.Green)
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (locked) "Locked In" else "Hold to Lock In", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            Text(t(if (locked) "Locked In" else "Hold to Lock In"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
             Spacer(Modifier.width(8.dp))
             Icon(if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen, null, tint = Color.White)
         }
