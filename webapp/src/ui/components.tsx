@@ -1,0 +1,103 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { useMediaUrl, useCore, useStore } from "./hooks";
+import { Icon } from "./icons";
+import { t } from "../i18n";
+import { Store } from "../core";
+
+const hues = [38, 265, 205, 15, 150, 320];
+
+export function Avatar({ name, photo, size = 44, online }: { name: string; photo?: string | null; size?: number; online?: boolean }) {
+  const url = useMediaUrl(photo ?? null);
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+  const hue = hues[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % hues.length];
+  return (
+    <span className="avatar" style={{ width: size, height: size, fontSize: size * 0.38, ["--h" as string]: hue }}>
+      {url ? <img src={url} alt="" /> : initials}
+      {online && <i className="avatar-dot" />}
+    </span>
+  );
+}
+
+export function Spinner({ size = 18 }: { size?: number }) {
+  return <span className="spinner" style={{ width: size, height: size }} aria-label="Loading" />;
+}
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={"modal" + (wide ? " modal-wide" : "")} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={t("Close")}><Icon name="close" /></button>
+        </header>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Empty({ icon, title, text, action }: { icon: string; title: string; text?: string; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <span className="empty-icon"><Icon name={icon} size={28} /></span>
+      <h3>{title}</h3>
+      {text && <p>{text}</p>}
+      {action}
+    </div>
+  );
+}
+
+// MARK: toasts
+
+export const toasts = new Store<{ id: number; text: string; tone: "info" | "error" }[]>([]);
+let toastId = 0;
+export function toast(text: string, tone: "info" | "error" = "info") {
+  const id = ++toastId;
+  toasts.set((l) => [...l, { id, text, tone }]);
+  setTimeout(() => toasts.set((l) => l.filter((x) => x.id !== id)), 4200);
+}
+export const errText = (e: unknown) => (e as { message?: string })?.message ?? t("Unknown error occurred");
+
+export function Toasts() {
+  const list = useStore(toasts);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map((x) => <div key={x.id} className={"toast toast-" + x.tone}>{x.text}</div>)}
+    </div>
+  );
+}
+
+/** "Before we translate": text goes to Google/OpenAI only after the user agrees (iOS AIConsent). */
+export function ConsentGate() {
+  const core = useCore();
+  const consent = useStore(core.translator.consent);
+  const [dismissed, setDismissed] = useState(false);
+  if (consent || dismissed) return null;
+  return (
+    <div className="consent">
+      <Icon name="globe" size={22} />
+      <div>
+        <strong>{t("Before we translate")}</strong>
+        <p>Let Talk sends message text and call speech to our translation provider (Google Translate or OpenAI) to translate it. Nothing is used for advertising.</p>
+      </div>
+      <div className="consent-actions">
+        <button className="btn ghost sm" onClick={() => { setDismissed(true); void core.translator.giveConsent(false); }}>Not now</button>
+        <button className="btn primary sm" onClick={() => void core.translator.giveConsent(true)}>{t("I Agree")}</button>
+      </div>
+    </div>
+  );
+}
+
+export function formatTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
