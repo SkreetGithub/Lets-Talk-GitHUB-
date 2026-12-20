@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -40,7 +41,7 @@ class DemoWalkthroughTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val context: Context = instrumentation.targetContext
-    private val shots = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+    private val shots = File(context.filesDir, "screenshots").apply { mkdirs() }
     private var step = 0
 
     @Before
@@ -83,6 +84,12 @@ class DemoWalkthroughTest {
         val fields = device.findObjects(By.clazz("android.widget.EditText"))
         assertTrue("expected $count text fields, found ${fields.size}", fields.size >= count)
         return fields
+    }
+
+    /** The Save button can sit below the fold (or under the keyboard): scroll the page down. */
+    private fun scrollToBottom() {
+        repeat(3) { device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 1f) }
+        device.waitForIdle()
     }
 
     @Test
@@ -147,6 +154,7 @@ class DemoWalkthroughTest {
         val form = editTexts(3)
         form[0].text = "Test Friend"
         form[1].text = "(404) 555-0123"
+        scrollToBottom()
         text("Save").click()
         textContains("Test Friend")
         shot("contact_added")

@@ -26,6 +26,25 @@ database, storage, function or secret was changed.
 | Languages | App UI in the **same 12 languages** (generated from the iPhone's `Localizable.strings` by `android/tools/gen_strings.py`; Arabic right-to-left). Changing the language restarts the screen in it | `AppLanguage` |
 | Consent | "Before we translate" asked once before any text goes to the translation services | `AIConsent` |
 
+## Round 2 additions
+
+| Area | What it does |
+|---|---|
+| **Always ready for calls** (no Firebase needed) | Setting, on by default after sign-in (Settings › Audio & Video). A low-power foreground service with a small "Ready for calls" notification keeps one **Supabase Realtime** websocket subscribed to new `calls` (me = callee) and `messages` (me = receiver); RLS still applies. New call → ringtone + **full-screen call notification** + Android call system; new message → notification. Restarts on **boot / app update** (BootReceiver), START_STICKY, survives swipe-away. Asks once to **exempt Let Talk from battery optimisation**. Safety net: polls every 15 s (60 s once Realtime has delivered something). |
+| **Google push wake-up (optional)** | Firebase is used **only as the push pipe**: a tiny data-only, high-priority message `{type:"call",call_id}` / `{type:"message",message_id,chat_id}`; the app then reads the real call/message from **Supabase**. Nothing is stored in Firebase. Switched on only when `android/app/google-services.json` exists (it doesn't now — the build passes without it). When on, the token goes to `push_tokens` with kind `fcm`, and "Always ready" defaults to off (can be turned back on). Setup steps: `server-NOT-APPLIED/SETUP_FCM.md`. |
+| **Android call system** | Self-managed Telecom `ConnectionService`: Bluetooth/car/headset answer & hang up, system audio routing (speaker/earpiece/Bluetooth), other audio pauses, calls in the phone's call log (Android 11+). Best effort: if Telecom refuses, the call still works. |
+| **Find Friends** | READ_CONTACTS → numbers hashed on the phone (SHA-256 of last 10 digits, same as iOS) → `match-contacts` → "On Let Talk" list with Add, everyone else with Invite (SMS / share). |
+| **Voice messages** | Mic in the composer: tap to record, tap ■ to send. AAC `.m4a` to private `chat-audio/<chat>/<id>.m4a`, `type: audio`, played back through a signed URL. |
+| **Files** | + → Document: up to 25 MB to private `chat-files/<chat>/<id>_<name>`, `type: file`, opened through a signed URL. |
+| **Demo mode + emulator test** | Launch extra `lettalk_demo=true` runs the app on in-memory sample data (no network, no key) — `demo/Demo.kt`, guarded at the top of each server call. CI job **emulator-test** boots an Android 11 emulator and walks through sign-in, chats, a translated chat (+ Show Original), sending, a voice call (ringing → connected with a translated subtitle), contacts, add contact, settings, and switching to Arabic (checks right-to-left) and back. Screenshots: artifact **LetTalk-android-screenshots**. |
+
+### Honest trade-offs of "Always ready" (no push)
+- **Battery:** one open websocket + heartbeat every 25 s, plus a poll every 15–60 s. Small but not zero; more than push.
+- **Phone makers that kill background apps** (Xiaomi/MIUI, Samsung "sleeping apps", Huawei, OnePlus, Oppo/Vivo) can still stop the service despite the battery exemption. Users may need to set Let Talk to "Unrestricted"/"No restrictions" and allow autostart. See https://dontkillmyapp.com.
+- **Doze:** in deep sleep Android delays networking; the foreground service + battery exemption is the best an app can do without push. The optional Google push wake-up (above) fixes this on phones with Google services.
+- **Realtime needs a server change** to be instant (`server-NOT-APPLIED/supabase_migration_v11_realtime_calls_messages.sql`); until then it rings via the 15 s poll.
+- **Firebase-free alternative for later:** UnifiedPush (e.g. with an ntfy server) — open protocol, works on phones without Google services; would need a small sender in the push functions.
+
 ## Build
 
 - GitHub Actions builds `app-debug.apk` on every push to `android/*` (Actions → "Android build" → artifact `LetTalk-android-test`).
@@ -34,33 +53,22 @@ database, storage, function or secret was changed.
   (or, locally, `LETTALK_SUPABASE_ANON_KEY=…` in `android/local.properties`). Without it the APK builds but shows
   "Server key missing" on Sign In. Never use the service-role key.
 
-## Not done / stubbed
+## Not done / still to check
 
-1. **Ringing when the app is closed** (Android has no PushKit): needs Firebase Cloud Messaging. Needs a Firebase project,
-   `google-services.json`, a `FirebaseMessagingService` in the app, and the server changes in
-   `android/server-NOT-APPLIED/` (**not applied**). Until then an Android phone rings only while Let Talk is running
-   (foreground or background), and Android users don't get message notifications when the app is closed.
-2. **ConnectionService** (system call UI, Bluetooth/car buttons): not built; the app uses its own call screen.
-3. Contact sync from the phone's address book (`match-contacts`), voice messages, files, location: not built.
-4. Not yet tested on a real phone or against an iPhone: everything above compiles and follows the iOS code, but needs a
-   device test (sign up, chat Android⇄iPhone, call Android⇄iPhone both directions, translation in a call).
-5. Speech recognition during a call depends on the phone's recognition service: on Android 13+ it is fed the call audio;
-   if the phone's service refuses that, the app falls back to the normal microphone, which some phones silence during a call.
-6. Release signing, Play Console listing, privacy/data-safety form: not started.
+1. **Real-device test** of Android⇄iPhone chat and calls both ways (the emulator test uses demo mode, not the server).
+2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
+3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
+4. Location / contact-card messages (iOS has them) not built.
+5. Release signing, Play listing, Data safety form not started.
 
-## Server-side items that need Skreet's approval (NOT applied)
+## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 
-All in `android/server-NOT-APPLIED/`:
-
-- `supabase_migration_v11_android_push_tokens.sql` — allow `push_tokens.kind = 'fcm'`.
-- `fcm.ts` + `CHANGES_TO_PUSH_FUNCTIONS.md` — add FCM sending to `send-voip-push` (calls) and `send-message-push` (messages).
-- New secret `FCM_SERVICE_ACCOUNT_JSON` from a Firebase project for `com.upappllc.lettalk`.
-- Supabase Auth: `lettalk://auth-callback` is already the iPhone redirect; nothing new is needed for Google sign-in on
-  Android unless the Google provider restricts client IDs.
+- `supabase_migration_v11_realtime_calls_messages.sql` — put `calls` + `messages` in the Realtime publication (instant ringing for the always-ready service). No RLS or data change.
+- Optional Google push wake-up: `supabase_migration_v12_android_fcm_tokens.sql` (allow `push_tokens.kind='fcm'`), `fcm_sender.ts` + `FCM_PUSH_FUNCTION_CHANGES.md` (send-voip-push / send-message-push, FCM HTTP v1), secret `FCM_SERVICE_ACCOUNT_JSON`, and `google-services.json` in the app — step by step in `SETUP_FCM.md`.
+- GitHub secret `LETTALK_SUPABASE_ANON_KEY` (public anon key) so the real build can sign in; without it the app shows "Server key missing".
 
 ## Before Google Play
 
-1. Approve + apply the items above and add the Firebase project (for ringing when closed).
-2. Device-test Android⇄iPhone chat and calls.
-3. Release keystore + Play App Signing, Data safety form (microphone, camera, speech text sent for translation, account
-   deletion link), full-screen-intent declaration (calling app), foreground-service (microphone) declaration.
+1. Anon key secret; apply v11 (and, if wanted, the push wake-up items).
+2. Device test Android⇄iPhone.
+3. Release keystore + Play App Signing; Data safety (microphone, camera, contacts hashed, speech text sent for translation, account deletion); declarations for full-screen intent (calling app), foreground services (microphone, remote messaging), battery-optimisation exemption (calling app), MANAGE_OWN_CALLS.
