@@ -11,6 +11,7 @@ import { LiveTranslationSession, type SpeechToText } from "./calls/liveTranslati
 import { detectBrowserLanguage } from "./languages";
 import type { CoreConfig } from "./platform";
 import { Store } from "./util";
+import { hasFeature, type Feature, type PlanId } from "./plans";
 
 export * from "./types";
 export * from "./platform";
@@ -21,6 +22,7 @@ export type { CallState, CallStatus } from "./calls/callEngine";
 export type { LiveTranslationState, SpeechToText } from "./calls/liveTranslation";
 export { NotOnLetTalkError } from "./data";
 export { Store } from "./util";
+export * from "./plans";
 
 export interface Preferences {
   /** App + translation language ("Settings › Language"). Drives UI strings, RTL and translation target. */
@@ -93,6 +95,23 @@ export class LetTalkCore {
       this.live.setMyLanguage(patch.language);
     }
     if (patch.speakTranslations !== undefined) this.live.setSpeakAloud(patch.speakTranslations);
+  }
+
+  /** The signed-in user's plan ("free" until profiles.plan exists and is set by billing). */
+  get plan(): PlanId { return this.auth.profile?.plan ?? "free"; }
+
+  /** True when the plan includes `feature`. */
+  can(feature: Feature): boolean { return hasFeature(this.plan, feature); }
+
+  /** Business mode = the enterprise build (company SSO). It is part of the Business plan. */
+  get businessMode(): boolean { return Boolean(this.config.enterprise?.ssoOnly || this.config.enterprise?.ssoDomain || this.config.enterprise?.ssoProviderId); }
+
+  /** What the UI must lock right now, or null. Desktop needs Pro; business mode needs Business. */
+  lockedFeature(): Feature | null {
+    if (!this.config.plans?.enforce) return null;
+    if (this.businessMode && !this.can("sso")) return "sso";
+    if (!this.can("desktop")) return "desktop";
+    return null;
   }
 
   /** Mute the call AND live translation together (iOS behaviour). */

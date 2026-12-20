@@ -3,12 +3,12 @@
 // unless explicitly requested by the URL / env flag.
 import type { LetTalkCore, Chat, Message, Profile, Contact, CallRecord } from "./core";
 
-const me: Profile = { id: "me", email: "you@example.com", name: "Skye Rivers", phone: "(404) 555-0142", photoUrl: null, gender: "female", voiceId: "female-2", language: "en", isOnline: true, lastSeen: null };
+const me: Profile = { id: "me", email: "you@example.com", name: "Skye Rivers", phone: "(404) 555-0142", photoUrl: null, gender: "female", voiceId: "female-2", language: "en", plan: "free", isOnline: true, lastSeen: null };
 const people: Profile[] = [
-  { id: "u-lucia", email: "lucia@example.com", name: "Lucía Fernández", phone: "(305) 555-0191", photoUrl: null, gender: "female", voiceId: "female-1", language: "es", isOnline: true, lastSeen: null },
-  { id: "u-kenji", email: "kenji@example.com", name: "Kenji Watanabe", phone: "(415) 555-0117", photoUrl: null, gender: "male", voiceId: "male-3", language: "ja", isOnline: false, lastSeen: null },
-  { id: "u-amira", email: "amira@example.com", name: "Amira Haddad", phone: "(212) 555-0168", photoUrl: null, gender: "female", voiceId: "female-4", language: "ar", isOnline: true, lastSeen: null },
-  { id: "u-marc", email: "marc@example.com", name: "Marc Dubois", phone: "(617) 555-0103", photoUrl: null, gender: "male", voiceId: "male-1", language: "fr", isOnline: false, lastSeen: null },
+  { id: "u-lucia", email: "lucia@example.com", name: "Lucía Fernández", phone: "(305) 555-0191", photoUrl: null, gender: "female", voiceId: "female-1", language: "es", plan: "free", isOnline: true, lastSeen: null },
+  { id: "u-kenji", email: "kenji@example.com", name: "Kenji Watanabe", phone: "(415) 555-0117", photoUrl: null, gender: "male", voiceId: "male-3", language: "ja", plan: "free", isOnline: false, lastSeen: null },
+  { id: "u-amira", email: "amira@example.com", name: "Amira Haddad", phone: "(212) 555-0168", photoUrl: null, gender: "female", voiceId: "female-4", language: "ar", plan: "free", isOnline: true, lastSeen: null },
+  { id: "u-marc", email: "marc@example.com", name: "Marc Dubois", phone: "(617) 555-0103", photoUrl: null, gender: "male", voiceId: "male-1", language: "fr", plan: "free", isOnline: false, lastSeen: null },
 ];
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const chatId = (id: string) => ["me", id].sort().join("_");
@@ -94,7 +94,9 @@ export function applyMock(core: LetTalkCore, mode: string) {
   };
   // Let the real (empty) Supabase session event land first, then show the requested screen.
   setTimeout(() => {
-    if (mode === "app" || mode === "call") ready();
+    if (mode === "paywall") { (core.config as { plans?: { enforce?: boolean } }).plans = { enforce: true }; ready(); }
+    else if (mode === "sso") { (core.config as { enterprise?: object }).enterprise = { ssoOnly: true }; core.auth.session.set({ status: "signedOut" }); }
+    else if (mode === "app" || mode === "call") ready();
     else if (mode === "number") core.auth.session.set({ status: "needsNumber", profile: { ...me, phone: "" } });
     else core.auth.session.set({ status: "signedOut" });
     if (mode === "call") {

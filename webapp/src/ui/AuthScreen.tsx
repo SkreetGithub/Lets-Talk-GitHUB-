@@ -5,7 +5,7 @@ import { Spinner, toast, errText } from "./components";
 import { LanguagePicker } from "./LanguagePicker";
 import { t } from "../i18n";
 
-type Mode = "signin" | "signup" | "reset";
+type Mode = "signin" | "signup" | "reset" | "sso";
 
 export function AuthScreen() {
   const core = useCore();
@@ -20,7 +20,9 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const ssoOnly = core.config.enterprise?.ssoOnly;
+  const ssoOnly = Boolean(core.config.enterprise?.ssoOnly);
+  const [ssoDomain, setSsoDomain] = useState(core.config.enterprise?.ssoDomain ?? "");
+  const effectiveMode: Mode = ssoOnly ? "sso" : mode;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -29,7 +31,10 @@ export function AuthScreen() {
     if (mode === "signup" && password.length < 8) { setError("Use at least 8 characters for your password."); return; }
     setBusy(true);
     try {
-      if (mode === "signin") await core.auth.signIn(email, password);
+      if (effectiveMode === "sso") {
+        const domain = (ssoDomain.includes("@") ? ssoDomain.split("@")[1] : ssoDomain).trim().toLowerCase();
+        await core.auth.signInWithSSO({ domain });
+      } else if (mode === "signin") await core.auth.signIn(email, password);
       else if (mode === "signup") {
         const signedIn = await core.auth.signUp(email, password, name, gender);
         if (!signedIn) setNotice("Check your email to confirm your account, then sign in.");
@@ -68,6 +73,21 @@ export function AuthScreen() {
           <LanguagePicker value={prefs.language} onChange={(code) => void core.setPrefs({ language: code })} compact />
         </div>
 
+        {effectiveMode === "sso" ? (
+          <form className="auth-form" onSubmit={submit}>
+            <span className="soon-chip">Business</span>
+            <h2>Sign in with your company</h2>
+            <p className="muted">Use your work email. You'll continue to your company's sign-in page (Okta or another SAML provider).</p>
+            <label className="field">
+              <span>Work email or company domain</span>
+              <input value={ssoDomain} onChange={(e) => setSsoDomain(e.target.value)} required placeholder="you@company.com" autoComplete="email" />
+            </label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="btn primary block" disabled={busy}>{busy ? <Spinner /> : "Continue with SSO"}</button>
+            {!ssoOnly && <div className="auth-links"><button type="button" className="link" onClick={() => setMode("signin")}>{t("Already have an account? Sign In")}</button></div>}
+            <p className="legal">Company sign-in is part of Let Talk Business ($49.99/user/month). Your company's admin sets it up.</p>
+          </form>
+        ) : (
         <form className="auth-form" onSubmit={submit}>
           <h2>{mode === "signin" ? t("Welcome back!") : mode === "signup" ? t("Create your account") : t("Reset Password")}</h2>
 
@@ -130,6 +150,7 @@ export function AuthScreen() {
             {mode === "signin" && <button type="button" className="link" onClick={() => setMode("reset")}>{t("Forgot password?")}</button>}
             {mode === "signin" && <button type="button" className="link" onClick={() => setMode("signup")}>{t("Don't have an account? Sign Up")}</button>}
             {mode !== "signin" && <button type="button" className="link" onClick={() => setMode("signin")}>{t("Already have an account? Sign In")}</button>}
+            {mode === "signin" && <button type="button" className="link subtle-link" onClick={() => setMode("sso")}>Sign in with your company (SSO)</button>}
           </div>
 
           <p className="legal">
@@ -138,6 +159,7 @@ export function AuthScreen() {
             <a href="https://lettalkapp.com/privacy/" target="_blank" rel="noreferrer">{t("Privacy Policy")}</a>
           </p>
         </form>
+        )}
         <p className="auth-foot"><Icon name="shield" size={14} /> Calls and video run right in your browser, encrypted by WebRTC.</p>
       </section>
     </div>

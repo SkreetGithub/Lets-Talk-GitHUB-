@@ -9,6 +9,7 @@ import type { Profile } from "./types";
 import { Store, digits } from "./util";
 import type { Backend } from "./backend";
 import areaCodes from "./areaCodes.json";
+import { normalizePlan } from "./plans";
 
 export type SessionState =
   | { status: "loading" }
@@ -27,6 +28,7 @@ export const mapProfile = (r: ProfileRow): Profile => ({
   gender: (r.gender as Profile["gender"]) ?? null,
   voiceId: (r.voice_id as string) ?? null,
   language: (r.language as string) ?? null,
+  plan: normalizePlan(r.plan),
   isOnline: Boolean(r.is_online),
   lastSeen: (r.last_seen as string) ?? null,
 });

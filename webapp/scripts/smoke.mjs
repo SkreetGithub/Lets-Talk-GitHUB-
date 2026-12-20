@@ -32,6 +32,15 @@ const shots = [
     await p.evaluate(() => localStorage.setItem("lettalk.prefs.v1", JSON.stringify({ language: "ar" })));
     await p.reload(); await p.locator(".row").first().waitFor();
   }],
+  ["paywall", "/?mock=paywall", async (p) => { await p.getByRole("heading", { name: "Start Pro" }).waitFor(); }],
+  ["waitlist", "/?mock=paywall", async (p) => { await p.getByRole("button", { name: "Start Pro" }).click(); await p.getByText("Coming soon").first().waitFor(); }],
+  ["settings-plan", "/?mock=app", async (p) => {
+    await p.getByRole("button", { name: "Settings" }).first().click();
+    await p.getByRole("button", { name: /^Plan$/ }).click();
+    await p.getByText("$49.99").first().waitFor();
+  }],
+  ["sso-business", "/?mock=sso", async (p) => { await p.getByText("Sign in with your company").first().waitFor(); }],
+  ["sso-link", "/?mock", async (p) => { await p.getByRole("button", { name: /company \(SSO\)/ }).click(); await p.getByRole("button", { name: "Continue with SSO" }).waitFor(); }],
   ["call", "/?mock=call", async (p) => { await p.locator(".sub-main").waitFor(); }],
 ];
 

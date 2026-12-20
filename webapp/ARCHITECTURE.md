@@ -3,7 +3,8 @@
 ```
 webapp/
   src/core/            ← ALL Let Talk logic. No React, no CSS, no import.meta.env.
-    index.ts           LetTalkCore: wires everything from one CoreConfig
+    index.ts           LetTalkCore: wires everything from one CoreConfig; plan / can() / lockedFeature()
+    plans.ts           Free / Pro $9.99 / Teams $14.99 / Business $49.99 and their features
     platform.ts        CoreConfig + KeyValueStore + EnterpriseOptions (the host seams)
     auth.ts            sign in/up, Google, SSO, profile, Let Talk number, voice, delete account
     data.ts            chats, messages, contacts, call history, block/report, private media
@@ -83,6 +84,14 @@ partial transcripts through `onText`. Nothing else changes. Costs per audio minu
 - Same Supabase project or a dedicated one per customer: only `supabaseUrl`/`anonKey` change.
 - Future core modules (not built): organizations/members, admin console, company directory
   instead of number search, retention/export policies, audit log, SCIM provisioning.
+
+## Plans
+
+`profiles.plan` (not live yet → everyone is `free`) drives `core.can(feature)`. With
+`VITE_ENFORCE_PLANS=1` the desktop app shows the "Start Pro" paywall to free users, and a
+business build (`VITE_SSO_DOMAIN` / `VITE_SSO_ONLY=1`) requires Business. Off by default
+because billing isn't built: every upgrade button opens a "Coming soon — join the waitlist"
+step and nothing is charged. Stripe plan: `server-changes/NOT_APPLIED_07_billing_stripe.md`.
 
 ## Configuration
 

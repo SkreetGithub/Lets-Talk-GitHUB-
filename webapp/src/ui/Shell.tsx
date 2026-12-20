@@ -6,6 +6,7 @@ import { Avatar, ConsentGate, Empty, Modal, Spinner, errText, formatTime, toast 
 import { ChatView } from "./ChatView";
 import { ContactsPane, ContactDetail } from "./ContactsView";
 import { SettingsPane } from "./SettingsView";
+import { ProBanner } from "./PlansView";
 import { t } from "../i18n";
 
 export type Section = "chats" | "calls" | "contacts" | "settings";
@@ -112,6 +113,7 @@ function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
       <p>{t("Start a conversation with someone.")}</p>
       <div className="welcome-number"><span>{t("My Let Talk Number")}</span><strong>{me.phone}</strong></div>
       <button className="btn primary" onClick={onNew}><Icon name="plus" /> {t("New Message")}</button>
+      <ProBanner />
     </div>
   );
 }

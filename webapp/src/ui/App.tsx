@@ -3,6 +3,7 @@ import { useCore, useStore } from "./hooks";
 import { AuthScreen } from "./AuthScreen";
 import { NumberPicker } from "./NumberPicker";
 import { Shell } from "./Shell";
+import { Paywall } from "./PlansView";
 import { CallOverlay } from "./CallOverlay";
 import { Toasts, Modal, Spinner, errText, toast } from "./components";
 import { t } from "../i18n";
@@ -33,7 +34,9 @@ export function App() {
     <div key={langReady} className="app">
       {session.status === "signedOut" && <AuthScreen />}
       {session.status === "needsNumber" && <NumberPicker />}
-      {session.status === "ready" && <Shell me={session.profile} />}
+      {session.status === "ready" && (core.lockedFeature()
+        ? <Paywall feature={core.lockedFeature()!} />
+        : <Shell me={session.profile} />)}
       <NewPasswordModal />
       <CallOverlay />
       <Toasts />

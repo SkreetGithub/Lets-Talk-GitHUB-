@@ -208,6 +208,16 @@ export class DataService {
     return { id, url: `${MEDIA_SCHEME}chat-files/${path}`, type: isImage ? "image" : "document", size: file.size, name: isImage ? "Image" : name };
   }
 
+  /** Uploads a voice message to the private chat-audio bucket, like the iPhone app (<chatId>/<id>.m4a). */
+  async uploadVoice(chatId: string, audio: Blob): Promise<Attachment> {
+    const id = uuid().toUpperCase();
+    const mp4 = audio.type.includes("mp4") || audio.type.includes("aac");
+    const path = `${chatId}/${id}.${mp4 ? "m4a" : "webm"}`;
+    const { error } = await this.supabase.storage.from("chat-audio").upload(path, audio, { contentType: mp4 ? "audio/mp4" : audio.type || "audio/webm", upsert: false });
+    if (error) throw error;
+    return { id, url: `${MEDIA_SCHEME}chat-audio/${path}`, type: "audio", size: audio.size, name: "Voice Message" };
+  }
+
   /** Resolves a "lettalk-media://bucket/path" reference to a 1-hour signed URL (cached 55 min). */
   async mediaUrl(reference: string): Promise<string> {
     if (!reference.startsWith(MEDIA_SCHEME)) return reference;

@@ -8,9 +8,11 @@ import { NumberPicker } from "./NumberPicker";
 import { MyQrModal } from "./ContactsView";
 import { t } from "../i18n";
 import { installPrompt } from "../pwa";
+import { PlanPage } from "./PlansView";
 
 const pages = [
   { id: "profile", icon: "users", label: "Profile" },
+  { id: "plan", icon: "shield", label: "Plan" },
   { id: "language", icon: "globe", label: "Language & Translation" },
   { id: "voice", icon: "speaker", label: "Translated Voice" },
   { id: "privacy", icon: "shield", label: "Privacy & Safety" },
@@ -53,6 +55,7 @@ function Page({ page, onBack }: { page: string; onBack?: () => void }) {
       </header>
       <div className="page-body">
         {page === "profile" && <ProfilePage />}
+        {page === "plan" && <PlanPage />}
         {page === "language" && <LanguagePage />}
         {page === "voice" && <VoicePage />}
         {page === "privacy" && <PrivacyPage />}

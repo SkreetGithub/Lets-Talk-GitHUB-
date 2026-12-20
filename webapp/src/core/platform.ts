@@ -19,6 +19,12 @@ export interface EnterpriseOptions {
   ssoOnly?: boolean;
 }
 
+export interface PlanOptions {
+  /** When true, features outside the user's plan are locked behind the paywall.
+   *  Off until billing is live (otherwise every desktop user would hit a paywall with no way to pay). */
+  enforce?: boolean;
+}
+
 export interface CoreConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
@@ -28,6 +34,7 @@ export interface CoreConfig {
   /** Optional: how to open the OAuth page. Default: navigate this tab. The extension uses chrome.identity. */
   openAuthUrl?: (url: string) => Promise<void> | void;
   enterprise?: EnterpriseOptions;
+  plans?: PlanOptions;
 }
 
 export const browserStorage: KeyValueStore = {

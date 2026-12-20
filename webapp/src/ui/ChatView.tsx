@@ -64,6 +64,31 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
     }
   }
 
+  // Voice messages: record with MediaRecorder. AAC/MP4 when the browser can (Safari, recent
+  // Chrome/Edge) so iPhones play it; otherwise WebM/Opus, which older iPhones may not play.
+  const [rec, setRec] = useState<{ r: MediaRecorder; started: number } | null>(null);
+  async function toggleRecording() {
+    if (rec) { rec.r.stop(); setRec(null); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+      const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      const started = Date.now();
+      r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      r.onstop = async () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        if (Date.now() - started < 500) return; // a tap-tap isn't a message
+        try {
+          const att = await core.data.uploadVoice(chat.id, new Blob(chunks, { type: r.mimeType }));
+          await core.data.sendMessage({ chatId: chat.id, receiverId: otherId, content: "Sent a voice message", type: "audio", attachments: [att], id: att.id });
+        } catch (err) { toast(errText(err), "error"); }
+      };
+      r.start();
+      setRec({ r, started });
+    } catch (err) { toast(errText(err), "error"); }
+  }
+
   async function sendFile(file: File) {
     if (file.size > 25 * 1024 * 1024) { toast("Files up to 25 MB.", "error"); return; }
     try {
@@ -148,10 +173,14 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
         <form className="composer" onSubmit={send}>
           <input ref={fileInput} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); e.target.value = ""; }} />
           <button type="button" className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={t("Photo")} title={t("Photo")}><Icon name="clip" /></button>
-          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Type a message...")}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
+          {rec ? <span className="rec-dot" aria-live="polite">{t("Recording… tap ■ to send")}</span> : <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Type a message...")}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />}
           <span className="composer-lang" title={t("My Language")}>{prefs.language.toUpperCase()}</span>
-          <button className="send" disabled={!text.trim()} aria-label={t("Send")}><Icon name="send" className="flip-rtl" /></button>
+          {text.trim() && !rec
+            ? <button className="send" aria-label={t("Send")}><Icon name="send" className="flip-rtl" /></button>
+            : <button type="button" className={"send" + (rec ? " recording" : "")} onClick={() => void toggleRecording()} aria-label={t("Voice Message")} title={t("Voice Message")}>
+                {rec ? <span className="stop-square" /> : <Icon name="mic" />}
+              </button>}
         </form>
       )}
 

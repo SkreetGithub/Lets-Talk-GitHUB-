@@ -15,6 +15,11 @@ const core = createLetTalkCore({
   supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY || "missing-anon-key",
   authRedirectUrl: env.VITE_AUTH_REDIRECT_URL || location.origin + "/",
   storage: browserStorage,
+  // Business build: set VITE_SSO_DOMAIN (and VITE_SSO_ONLY=1) to show company sign-in (Okta via Supabase SAML).
+  enterprise: env.VITE_SSO_DOMAIN || env.VITE_SSO_ONLY === "1"
+    ? { ssoDomain: env.VITE_SSO_DOMAIN || undefined, ssoOnly: env.VITE_SSO_ONLY === "1" } : undefined,
+  // Lock desktop behind Pro only once billing is live.
+  plans: { enforce: env.VITE_ENFORCE_PLANS === "1" },
 });
 
 async function boot() {

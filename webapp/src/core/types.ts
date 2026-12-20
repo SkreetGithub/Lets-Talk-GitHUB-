@@ -13,6 +13,8 @@ export interface Profile {
   gender: "male" | "female" | null;
   voiceId: string | null;
   language: string | null;
+  /** Billing plan from profiles.plan (column not live yet → "free"). */
+  plan: import("./plans").PlanId;
   isOnline: boolean;
   lastSeen: string | null;
 }
