@@ -5,6 +5,8 @@ import { NumberPicker } from "./NumberPicker";
 import { Shell } from "./Shell";
 import { Paywall } from "./PlansView";
 import { CallOverlay } from "./CallOverlay";
+import { GroupCallOverlay } from "./GroupCall";
+import { Tour, tourOpen, hasSeenTour } from "./Tour";
 import { Toasts, Modal, Spinner, errText, toast } from "./components";
 import { t } from "../i18n";
 import { BrandMark } from "./icons";
@@ -27,6 +29,14 @@ export function App() {
     return () => window.removeEventListener("pointerdown", ask);
   }, [session.status]);
 
+  // First sign-in: show the tour once per user on this device (demo mode only with ?tour).
+  useEffect(() => {
+    if (session.status !== "ready") return;
+    const demo = new URLSearchParams(location.search).has("mock");
+    const force = new URLSearchParams(location.search).has("tour");
+    if (force || (!demo && !hasSeenTour(session.profile.id))) setTimeout(() => tourOpen.set(true), 600);
+  }, [session.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!langReady || session.status === "loading") {
     return <div className="splash"><BrandMark size={96} /><div className="splash-bar"><i /></div></div>;
   }
@@ -37,8 +47,10 @@ export function App() {
       {session.status === "ready" && (core.lockedFeature()
         ? <Paywall feature={core.lockedFeature()!} />
         : <Shell me={session.profile} />)}
+      {session.status === "ready" && <Tour />}
       <NewPasswordModal />
       <CallOverlay />
+      {core.groupCallsEnabled && <GroupCallOverlay />}
       <Toasts />
     </div>
   );

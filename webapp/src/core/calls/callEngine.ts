@@ -54,6 +54,11 @@ export class CallEngine {
   private handled = new Set<string>();
   private stopIncoming: Unsubscribe | null = null;
 
+  /** Set by the core when group calls exist: a 1-on-1 invite doesn't ring during a group call. */
+  externalBusy: () => boolean = () => false;
+  /** Public TURN/STUN list (shared with group calls). */
+  getIceServers() { return this.iceServers(); }
+
   constructor(private signaling: SignalingService, private backend: Backend, private callerName: () => string) {
     if (this.remoteAudio) this.remoteAudio.autoplay = true;
   }
@@ -98,7 +103,7 @@ export class CallEngine {
   // MARK: incoming
 
   private onIncoming(call: CallRow) {
-    if (this.busy || this.handled.has(call.id)) return;
+    if (this.busy || this.handled.has(call.id) || this.externalBusy()) return;
     this.handled.add(call.id);
     this.state.set({ ...IDLE, status: "incoming", call, otherUserId: call.callerId, direction: "incoming", cameraOn: call.isVideo, remoteVideoOn: call.isVideo });
     this.subs.push(this.signaling.watchCall(call.id, (c) => this.onCallUpdate(c)));

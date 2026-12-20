@@ -13,6 +13,9 @@ webapp/
     calls/signaling.ts calls + call_signals tables, same polling cadence as iOS
     calls/callEngine.ts RTCPeerConnection, media, data channel (iOS WebRTCCallManager)
     calls/liveTranslation.ts speech → translate → "lang"/"subtitle" packets (iOS LiveTranslation)
+    calls/groupSignaling.ts  group-call tables/RPCs (docs/GROUP_CALLS_SPEC.md); fake in dev/group-loopback.ts
+    calls/groupEngine.ts     4-person mesh: newest joiner offers, polite/impolite tie-break, ICE restart, adaptive video
+    calls/groupTranslation.ts send original once, each receiver translates; one translated voice at a time
   src/ui/              React screens. Only talk to the core through LetTalkCore.
   src/i18n/            12 languages generated from the iOS Localizable.strings (npm run i18n)
   src/mock.ts          demo data for ?mock (design review, smoke tests)
@@ -84,6 +87,14 @@ partial transcripts through `onText`. Nothing else changes. Costs per audio minu
 - Same Supabase project or a dedicated one per customer: only `supabaseUrl`/`anonKey` change.
 - Future core modules (not built): organizations/members, admin console, company directory
   instead of number search, retention/export policies, audit log, SCIM provisioning.
+
+## Group calls & onboarding tour
+
+Group calls follow `docs/GROUP_CALLS_SPEC.md` (also on branch `feat/group-calls-spec`) and stay
+off until `VITE_GROUP_CALLS=1` and `server-changes/NOT_APPLIED_09_group_calls.sql` is applied.
+They never touch `calls` / `call_signals`; the only link to 1-on-1 is the additive
+`{"type":"group","call_id"}` packet used by "Add person". The first-run product tour (coach
+marks) follows `docs/ONBOARDING_TOUR_SPEC.md` (`src/ui/Tour.tsx`, strings in `src/i18n/tour.ts`).
 
 ## Plans
 

@@ -21,6 +21,7 @@ npm run dev               # http://localhost:5173
 - `node scripts/smoke.mjs` — screenshots of the main screens at 1440 px and 390 px (needs
   Playwright and the dev server running).
 - `node scripts/loopback.mjs` — real WebRTC call between two engines in one browser.
+- `node scripts/group-loopback.mjs` — 4-person mesh group call in one browser (fake signaling).
 - `npm run i18n` — regenerate UI strings from the iOS `Localizable.strings`.
 
 ## What works
@@ -44,6 +45,9 @@ npm run dev               # http://localhost:5173
   Business & Enterprise (20+, Okta SSO) custom pricing via sales. "Start Pro"
   paywall + Settings › Plan; billing isn't built, so upgrades join a waitlist (nothing charged).
   Business mode: company sign-in (SSO) link on the sign-in screen, or `VITE_SSO_ONLY=1`.
+- Group calls up to 4 (behind `VITE_GROUP_CALLS=1`, needs migration 09): "Add person" in a call,
+  "New group call" in Contacts, 2×2 grid, speaker highlight, per-speaker translated subtitles.
+- First-run product tour (coach marks), replay from Settings › Help › "Show me around".
 - Delete account (server-side `delete-account`).
 
 See `ARCHITECTURE.md` for the core/UI split, iOS compatibility table and browser limits, and

@@ -1,0 +1,159 @@
+// Group-call signaling (docs/GROUP_CALLS_SPEC.md on feat/group-calls-spec).
+// New tables only: group_calls, group_call_participants, group_call_signals, group_call_devices.
+// Nothing here reads or writes the 1-on-1 `calls` / `call_signals` tables.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { KeyValueStore } from "../platform";
+import type { Unsubscribe } from "../types";
+import { poll, uuid } from "../util";
+
+export type GroupMemberState = "invited" | "ringing" | "joined" | "declined" | "left" | "missed";
+export type GroupSignalType = "offer" | "answer" | "iceCandidate" | "bye";
+
+export interface GroupMember {
+  userId: string;
+  state: GroupMemberState;
+  language: string | null;
+  invitedAt: string;
+  joinedAt: string | null;
+}
+
+export interface GroupRoster {
+  callId: string;
+  hostId: string;
+  kind: "audio" | "video";
+  endedAt: string | null;
+  members: GroupMember[];
+}
+
+export interface GroupSignal {
+  id: string;
+  callId: string;
+  fromId: string;
+  toId: string;
+  type: GroupSignalType;
+  sdp: string | null;
+  candidate: string | null;
+  sdpMLineIndex: number | null;
+  sdpMid: string | null;
+}
+
+/** What the group engine needs. Supabase in the app; an in-memory fake in dev/loopback. */
+export interface GroupSignalingApi {
+  createCall(invitees: string[], kind: "audio" | "video", fromCallId: string | null, language: string): Promise<string>;
+  invite(callId: string, userId: string): Promise<void>;
+  setState(callId: string, state: Exclude<GroupMemberState, "invited">, language?: string): Promise<"active" | "ended">;
+  supported(userIds: string[]): Promise<string[]>;
+  roster(callId: string): Promise<GroupRoster | null>;
+  watchIncoming(onInvite: (roster: GroupRoster) => void): Unsubscribe;
+  watchRoster(callId: string, onRoster: (r: GroupRoster) => void): Unsubscribe;
+  send(s: Omit<GroupSignal, "id" | "fromId">): Promise<void>;
+  watchSignals(callId: string, onSignal: (s: GroupSignal) => void): Unsubscribe;
+  /** Best-effort ring of invitees whose apps are closed (needs the send-group-call-push function). */
+  ring(callId: string): Promise<void>;
+}
+
+type Row = Record<string, unknown>;
+const INVITE_MAX_AGE_MS = 45_000;
+const DEVICE_KEY = "lettalk.deviceId.v1";
+
+const mapMember = (r: Row): GroupMember => ({
+  userId: String(r.user_id).toLowerCase(), state: r.state as GroupMemberState, language: (r.language as string) ?? null,
+  invitedAt: String(r.invited_at), joinedAt: (r.joined_at as string) ?? null,
+});
+
+export class SupabaseGroupSignaling implements GroupSignalingApi {
+  private announced = new Set<string>();
+  constructor(private supabase: SupabaseClient, private me: () => string | null, private kv: KeyValueStore) {}
+
+  /** Marks this install as group-capable (spec §1). Web has no push token. */
+  async registerDevice(appVersion: string) {
+    const me = this.me();
+    if (!me) return;
+    let id = await this.kv.getItem(DEVICE_KEY);
+    if (!id) { id = uuid(); await this.kv.setItem(DEVICE_KEY, id); }
+    await this.supabase.from("group_call_devices").upsert({ device_id: id, user_id: me, platform: "web", app_version: appVersion, updated_at: new Date().toISOString() });
+  }
+
+  async createCall(invitees: string[], kind: "audio" | "video", fromCallId: string | null, language: string) {
+    const { data, error } = await this.supabase.rpc("create_group_call", { p_invitees: invitees, p_kind: kind, p_from_call_id: fromCallId, p_language: language });
+    if (error) throw error;
+    return String(data);
+  }
+
+  async invite(callId: string, userId: string) {
+    const { error } = await this.supabase.rpc("invite_to_group_call", { p_call_id: callId, p_user_id: userId });
+    if (error) throw error;
+  }
+
+  async setState(callId: string, state: Exclude<GroupMemberState, "invited">, language?: string) {
+    const { data, error } = await this.supabase.rpc("set_group_call_state", { p_call_id: callId, p_state: state, p_language: language ?? null });
+    if (error) throw error;
+    return data === "ended" ? "ended" : "active";
+  }
+
+  async supported(userIds: string[]) {
+    const { data, error } = await this.supabase.rpc("group_calls_supported", { p_user_ids: userIds });
+    if (error) return [];
+    return ((data as string[]) ?? []).map((x) => x.toLowerCase());
+  }
+
+  async roster(callId: string): Promise<GroupRoster | null> {
+    const [{ data: call }, { data: members }] = await Promise.all([
+      this.supabase.from("group_calls").select("*").eq("id", callId).limit(1),
+      this.supabase.from("group_call_participants").select("*").eq("call_id", callId),
+    ]);
+    const c = call?.[0] as Row | undefined;
+    if (!c) return null;
+    return { callId, hostId: String(c.host_id).toLowerCase(), kind: (c.kind as "audio" | "video") ?? "video", endedAt: (c.ended_at as string) ?? null, members: (members ?? []).map(mapMember) };
+  }
+
+  watchIncoming(onInvite: (r: GroupRoster) => void): Unsubscribe {
+    return poll(1500, async () => {
+      const me = this.me();
+      if (!me) return;
+      const cutoff = new Date(Date.now() - INVITE_MAX_AGE_MS).toISOString();
+      const { data } = await this.supabase.from("group_call_participants").select("call_id")
+        .eq("user_id", me).eq("state", "invited").gte("invited_at", cutoff).limit(5);
+      for (const r of data ?? []) {
+        const id = String(r.call_id);
+        if (this.announced.has(id)) continue;
+        this.announced.add(id);
+        const roster = await this.roster(id);
+        if (roster && !roster.endedAt) onInvite(roster);
+      }
+    });
+  }
+
+  watchRoster(callId: string, onRoster: (r: GroupRoster) => void): Unsubscribe {
+    return poll(1500, async () => { const r = await this.roster(callId); if (r) onRoster(r); });
+  }
+
+  async send(s: Omit<GroupSignal, "id" | "fromId">) {
+    const me = this.me();
+    await this.supabase.from("group_call_signals").insert({
+      id: uuid().toUpperCase(), call_id: s.callId, from_id: me, to_id: s.toId, type: s.type, sdp: s.sdp,
+      candidate: s.candidate, sdp_mline_index: s.sdpMLineIndex, sdp_mid: s.sdpMid, created_at: new Date().toISOString(),
+    });
+  }
+
+  watchSignals(callId: string, onSignal: (s: GroupSignal) => void): Unsubscribe {
+    const seen = new Set<string>();
+    return poll(500, async () => {
+      const me = this.me();
+      const { data } = await this.supabase.from("group_call_signals").select("*").eq("call_id", callId).eq("to_id", me).order("created_at").limit(500);
+      const fresh: GroupSignal[] = [];
+      for (const r of data ?? []) {
+        if (seen.has(String(r.id))) continue;
+        seen.add(String(r.id));
+        fresh.push({ id: String(r.id), callId, fromId: String(r.from_id).toLowerCase(), toId: String(r.to_id).toLowerCase(), type: r.type as GroupSignalType,
+          sdp: r.sdp ?? null, candidate: r.candidate ?? null, sdpMLineIndex: r.sdp_mline_index ?? null, sdpMid: r.sdp_mid ?? null });
+      }
+      [...fresh.filter((s) => s.type !== "iceCandidate"), ...fresh.filter((s) => s.type === "iceCandidate")].forEach(onSignal);
+    });
+  }
+
+  async ring(callId: string) {
+    // Edge Function not deployed yet (spec §4); failure is fine — in-app polling still rings.
+    await this.supabase.functions.invoke("send-group-call-push", { body: { call_id: callId } }).catch(() => {});
+  }
+}

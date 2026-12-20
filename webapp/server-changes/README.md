@@ -14,3 +14,4 @@ current backend for everything except the items marked **required to go live**.
 | 6 | `NOT_APPLIED_06_enterprise_sso.md` | Okta / SAML SSO through Supabase Auth | Enterprise build, later |
 | 7 | `NOT_APPLIED_07_billing_stripe.md` + `NOT_APPLIED_07_profiles_plan.sql` | Stripe checkout + webhook, `profiles.plan` column | Paid plans (Pro $10, Teams $49/team, Business custom) |
 | 8 | `NOT_APPLIED_08_invite_limits.md` + `.sql` | Server-side count of invites per user per month (Pro: 30) | Pro invite limit |
+| 9 | `NOT_APPLIED_09_group_calls.sql` | Group calls (up to 4): new tables `group_calls`, `group_call_participants`, `group_call_signals`, `group_call_devices` + RPCs + RLS. Additive only. Also needs a new `send-group-call-push` function (spec §4, not written) | Group calls (`VITE_GROUP_CALLS=1`) |

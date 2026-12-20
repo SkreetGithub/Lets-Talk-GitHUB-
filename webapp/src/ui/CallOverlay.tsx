@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { LANGUAGES } from "../core";
 import { useCore, useProfile, useStore } from "./hooks";
 import { Icon } from "./icons";
-import { Avatar } from "./components";
+import { Avatar, errText, toast } from "./components";
+import { PickPeople } from "./GroupCall";
 import { t } from "../i18n";
 
 /** Full-screen call UI: incoming ring, outgoing ring, connected (voice or video) with subtitles. */
@@ -17,6 +18,7 @@ export function CallOverlay() {
   const remoteRef = useRef<HTMLVideoElement>(null);
   const [elapsed, setElapsed] = useState(0);
   const [langMenu, setLangMenu] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   useRing(s.status === "incoming" || s.status === "calling", s.status === "incoming");
   useIncomingNotification(s.status === "incoming" ? name : null, s.call?.isVideo ?? false);
@@ -90,9 +92,14 @@ export function CallOverlay() {
               </div>
             )}
           </div>
+          {core.groupCallsEnabled && s.status === "connected" && (
+            <button className="round small" onClick={() => setAdding(true)} aria-label="Add person" title="Add person"><Icon name="plus" /></button>
+          )}
           <button className="round end" onClick={() => void core.calls.hangUp()} aria-label={t("End")}><Icon name="hangup" size={30} /></button>
         </div>
       )}
+      {adding && s.otherUserId && <PickPeople max={1} title="Add person" exclude={[s.otherUserId]} onClose={() => setAdding(false)}
+        onPick={async (ids) => { setAdding(false); try { await core.addPersonToCall(ids[0]); } catch (e) { toast(errText(e), "error"); } }} />}
       {live.active && live.peerLanguage && <div className="hearing">{t("Hearing: %@", live.peerLanguage.native)}</div>}
     </div>
   );

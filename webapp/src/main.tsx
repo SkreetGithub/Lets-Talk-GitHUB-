@@ -20,6 +20,8 @@ const core = createLetTalkCore({
     ? { ssoDomain: env.VITE_SSO_DOMAIN || undefined, ssoOnly: env.VITE_SSO_ONLY === "1" } : undefined,
   // Lock desktop behind Pro only once billing is live.
   plans: { enforce: env.VITE_ENFORCE_PLANS === "1" },
+  // Group calls need server-changes/NOT_APPLIED_09_group_calls.sql; off until it's applied.
+  groupCalls: env.VITE_GROUP_CALLS === "1" || (mock && ((params.get("mock") ?? "").startsWith("group") || params.has("groupcalls"))),
 });
 
 async function boot() {

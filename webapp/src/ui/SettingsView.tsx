@@ -9,6 +9,9 @@ import { MyQrModal } from "./ContactsView";
 import { t } from "../i18n";
 import { installPrompt } from "../pwa";
 import { PlanPage } from "./PlansView";
+import { tourOpen } from "./Tour";
+import { tourStrings } from "../i18n/tour";
+import { currentLanguage } from "../i18n";
 
 const pages = [
   { id: "profile", icon: "users", label: "Profile" },
@@ -17,6 +20,7 @@ const pages = [
   { id: "voice", icon: "speaker", label: "Translated Voice" },
   { id: "privacy", icon: "shield", label: "Privacy & Safety" },
   { id: "account", icon: "settings", label: "Account" },
+  { id: "help", icon: "globe", label: "Help" },
   { id: "about", icon: "captions", label: "About" },
 ];
 
@@ -60,6 +64,7 @@ function Page({ page, onBack }: { page: string; onBack?: () => void }) {
         {page === "voice" && <VoicePage />}
         {page === "privacy" && <PrivacyPage />}
         {page === "account" && <AccountPage />}
+        {page === "help" && <HelpPage />}
         {page === "about" && <AboutPage />}
       </div>
     </section>
@@ -250,6 +255,17 @@ function AccountPage() {
         </Modal>
       )}
     </>
+  );
+}
+
+function HelpPage() {
+  const s = tourStrings(currentLanguage());
+  return (
+    <div className="card">
+      <p className="muted small">{s.steps.chats[1]}</p>
+      <button className="btn primary" onClick={() => tourOpen.set(true)}>{s.showMe}</button>
+      <a className="kv-btn" href="https://lettalkapp.com/support/" target="_blank" rel="noreferrer">{t("Help & Support")}</a>
+    </div>
   );
 }
 

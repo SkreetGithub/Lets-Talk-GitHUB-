@@ -47,8 +47,34 @@ const shots = [
   }],
   ["sso-business", "/?mock=sso", async (p) => { await p.getByText("Sign in with your company").first().waitFor(); }],
   ["sso-link", "/?mock", async (p) => { await p.getByRole("button", { name: /company \(SSO\)/ }).click(); await p.getByRole("button", { name: "Continue with SSO" }).waitFor(); }],
+  ["group-grid", "/?mock=group", async (p) => { await p.locator("[data-testid=peer-tile]").nth(2).waitFor(); await p.waitForTimeout(500); }],
+  ["group-incoming", "/?mock=group-incoming", async (p) => { await p.getByText("group").first().waitFor(); }],
+  ["group-new", "/?mock=app&groupcalls=1", async (p) => {
+    await p.getByRole("button", { name: "Contacts" }).first().click(); await p.getByRole("button", { name: "New group call" }).click(); await p.getByText("Up to 4 people").waitFor(); await p.locator(".pick-list .row").first().click(); }],
   ["call", "/?mock=call", async (p) => { await p.locator(".sub-main").waitFor(); }],
 ];
+
+// Onboarding tour: one screenshot per step (7 with group calls on), plus Arabic (RTL).
+for (let k = 0; k < 7; k++) {
+  shots.push([`tour-${k + 1}`, "/?mock=app&tour&groupcalls=1", async (p) => {
+    await p.locator(".tour-tip").waitFor();
+    for (let j = 0; j < k; j++) { await p.keyboard.press("ArrowRight"); await p.waitForTimeout(120); }
+    await p.waitForTimeout(300);
+  }]);
+}
+shots.push(["tour-arabic", "/?mock=app&tour&groupcalls=1", async (p) => {
+  await p.evaluate(() => localStorage.setItem("lettalk.prefs.v1", JSON.stringify({ language: "ar" })));
+  await p.reload(); await p.locator(".tour-tip").waitFor();
+  await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(300);
+}]);
+shots.push(["tour-replay", "/?mock=app", async (p) => {
+  await p.getByRole("button", { name: "Settings" }).first().click();
+  await p.getByRole("button", { name: /^Help$/ }).click();
+  await p.getByRole("button", { name: "Show me around" }).click();
+  await p.locator(".tour-tip").waitFor();
+  await p.keyboard.press("Escape");
+  if (await p.locator(".tour-tip").count()) throw new Error("Esc did not close the tour");
+}]);
 
 const browser = await chromium.launch();
 let failures = 0;

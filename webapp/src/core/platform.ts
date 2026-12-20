@@ -35,6 +35,8 @@ export interface CoreConfig {
   openAuthUrl?: (url: string) => Promise<void> | void;
   enterprise?: EnterpriseOptions;
   plans?: PlanOptions;
+  /** Group calls (needs server-changes/NOT_APPLIED_09_group_calls.sql). Off by default. */
+  groupCalls?: boolean;
 }
 
 export const browserStorage: KeyValueStore = {

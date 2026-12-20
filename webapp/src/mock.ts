@@ -81,6 +81,8 @@ export function applyMock(core: LetTalkCore, mode: string) {
     setVoice: async (v: string) => { me.voiceId = v; ready(); },
   });
   core.calls.listenForIncoming = () => {};
+  core.group.listenForInvites = () => {};
+  (core as unknown as { groupSupported: (ids: string[]) => Promise<string[]> }).groupSupported = async (ids) => ids.filter((i) => i !== "u-marc");
   void core.translator.giveConsent(true);
   core.translator.translateIncoming = async (list) => {
     core.translator.entries.set((e) => {
@@ -94,7 +96,8 @@ export function applyMock(core: LetTalkCore, mode: string) {
   };
   // Let the real (empty) Supabase session event land first, then show the requested screen.
   setTimeout(() => {
-    if (mode === "paywall") { (core.config as { plans?: { enforce?: boolean } }).plans = { enforce: true }; ready(); }
+    if (mode === "group" || mode === "group-incoming") { ready(); mockGroup(core, mode === "group-incoming"); }
+    else if (mode === "paywall") { (core.config as { plans?: { enforce?: boolean } }).plans = { enforce: true }; ready(); }
     else if (mode === "sso") { (core.config as { enterprise?: object }).enterprise = { ssoOnly: true }; core.auth.session.set({ status: "signedOut" }); }
     else if (mode === "app" || mode === "call") ready();
     else if (mode === "number") core.auth.session.set({ status: "needsNumber", profile: { ...me, phone: "" } });
@@ -104,4 +107,44 @@ export function applyMock(core: LetTalkCore, mode: string) {
       core.live.state.set((s) => ({ ...s, active: true, peerLanguage: { code: "es", locale: "es-ES", name: "Spanish", native: "Español" }, subtitle: "I'll send you the address — it's right next to the Plaza Mayor.", mySpeech: "Perfect, see you at eight" }));
     }
   }, 150);
+}
+
+/** A fake camera: a colored canvas with the person's initials, animated. */
+function fakeCamera(label: string, hue: number): MediaStream {
+  const c = document.createElement("canvas");
+  c.width = 640; c.height = 360;
+  const g = c.getContext("2d")!;
+  let t = 0;
+  const draw = () => {
+    t += 0.03;
+    const grd = g.createLinearGradient(0, 0, 640, 360);
+    grd.addColorStop(0, `hsl(${hue} 60% ${30 + Math.sin(t) * 5}%)`);
+    grd.addColorStop(1, `hsl(${hue + 40} 70% 18%)`);
+    g.fillStyle = grd; g.fillRect(0, 0, 640, 360);
+    g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.arc(320, 170 + Math.sin(t * 2) * 4, 70, 0, Math.PI * 2); g.fill();
+    g.fillStyle = `hsl(${hue} 50% 30%)`; g.font = "bold 56px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(label, 320, 172 + Math.sin(t * 2) * 4);
+    requestAnimationFrame(draw);
+  };
+  draw();
+  return c.captureStream(15);
+}
+
+function mockGroup(core: LetTalkCore, incoming: boolean) {
+  const ids = ["u-lucia", "u-kenji", "u-amira"];
+  const members = [
+    { userId: "me", state: "joined" as const, language: "en", invitedAt: ago(2), joinedAt: ago(2) },
+    ...ids.map((id) => ({ userId: id, state: "joined" as const, language: null, invitedAt: ago(2), joinedAt: ago(1) })),
+  ];
+  if (incoming) {
+    core.group.state.set((s) => ({ ...s, status: "incoming", callId: "G1", kind: "video", hostId: "u-lucia", members: members.map((m) => m.userId === "me" ? { ...m, state: "ringing" } : m) }));
+    return;
+  }
+  const peers = Object.fromEntries(ids.map((id, i) => [id, { userId: id, status: "connected" as const, stream: fakeCamera(["LF", "KW", "AH"][i], [280, 200, 20][i]), videoOn: i !== 2, level: 0 }]));
+  core.group.state.set((s) => ({ ...s, status: "active", callId: "G1", kind: "video", hostId: "me", members, peers, localStream: fakeCamera("SR", 45), cameraOn: true, activeSpeaker: "u-lucia" }));
+  core.groupLive.state.set((s) => ({ ...s, active: true, speaking: "u-lucia",
+    peerLanguages: { "u-lucia": "es", "u-kenji": "ja", "u-amira": "ar" },
+    lines: { "u-lucia": { text: "Let's meet at the station at eight.", original: "Nos vemos en la estación a las ocho.", at: Date.now() },
+             "u-kenji": { text: "I'll bring the tickets.", original: "チケットを持っていきます。", at: Date.now() } },
+    mySpeech: "Perfect, see you all there" }));
 }

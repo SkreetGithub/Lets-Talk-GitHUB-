@@ -56,7 +56,7 @@ export function Shell({ me }: { me: Profile }) {
         <nav className="rail" aria-label="Main">
           <div className="rail-brand"><BrandMark size={40} /></div>
           {nav.map((n) => (
-            <button key={n.id} className={"rail-btn" + (section === n.id ? " on" : "")} onClick={() => go(n.id)} aria-label={n.label} title={n.label}>
+            <button key={n.id} data-tour={n.id} className={"rail-btn" + (section === n.id ? " on" : "")} onClick={() => go(n.id)} aria-label={n.label} title={n.label}>
               <Icon name={n.icon} size={22} /><span>{n.label}</span>
             </button>
           ))}
@@ -92,7 +92,7 @@ export function Shell({ me }: { me: Profile }) {
       {narrow && !detailOpen && (
         <nav className="tabbar" aria-label="Main">
           {nav.map((n) => (
-            <button key={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}>
+            <button key={n.id} data-tour={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}>
               <Icon name={n.icon} size={22} /><span>{n.label}</span>
             </button>
           ))}
@@ -111,7 +111,7 @@ function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
       <BrandMark size={96} />
       <h2>{t("Your Voice, Their Language")}</h2>
       <p>{t("Start a conversation with someone.")}</p>
-      <div className="welcome-number"><span>{t("My Let Talk Number")}</span><strong>{me.phone}</strong></div>
+      <div className="welcome-number" data-tour="invite"><span>{t("My Let Talk Number")}</span><strong>{me.phone}</strong></div>
       <button className="btn primary" onClick={onNew}><Icon name="plus" /> {t("New Message")}</button>
       <ProBanner />
     </div>
