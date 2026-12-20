@@ -33,3 +33,43 @@ jobs:
         with:
           name: LetTalk-android-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  # Prototype test run: boots an Android emulator, installs the app and walks through it in DEMO
+  # MODE (no server, no key), saving a screenshot of every screen.
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build app and UI tests
+        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
+      - name: Run the demo walkthrough on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          working-directory: android
+          script: bash tools/emulator-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LetTalk-android-screenshots
+          path: android/build/emulator-screens

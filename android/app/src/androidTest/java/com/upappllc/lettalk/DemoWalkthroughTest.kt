@@ -1,0 +1,177 @@
+package com.upappllc.lettalk
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import com.upappllc.lettalk.data.AppState
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.Locale
+
+/**
+ * Walks through the app in DEMO MODE (no server, no key) on an emulator, the way a person would,
+ * and saves a screenshot of each screen to <app files>/screenshots (pulled by CI as an artifact).
+ *
+ * Covers: sign-in → chats → chat with an incoming message translated (+ Show Original) → sending →
+ * voice call (ringing, then connected with a translated subtitle) → contacts → add contact →
+ * settings → switching the app to Arabic (right-to-left) and back.
+ */
+@RunWith(AndroidJUnit4::class)
+class DemoWalkthroughTest {
+    @get:Rule
+    val permissions: GrantPermissionRule =
+        GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.READ_CONTACTS)
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val context: Context = instrumentation.targetContext
+    private val shots = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+    private var step = 0
+
+    @Before
+    fun setUp() {
+        instrumentation.runOnMainSync { AppState.changeLanguage("en") }
+        device.pressHome()
+    }
+
+    @After
+    fun tearDown() {
+        instrumentation.runOnMainSync { AppState.changeLanguage("en") }
+    }
+
+    private fun shot(name: String) {
+        device.waitForIdle()
+        Thread.sleep(600)
+        device.takeScreenshot(File(shots, "%02d_%s.png".format(++step, name)))
+    }
+
+    private fun waitFor(selector: BySelector, what: String, timeout: Long = 20_000): UiObject2 =
+        device.wait(Until.findObject(selector), timeout) ?: run {
+            shot("FAILED_waiting_for_" + what.replace(Regex("[^A-Za-z0-9]"), "_").take(40))
+            fail("Timed out waiting for: $what"); throw IllegalStateException()
+        }
+
+    private fun text(t: String) = waitFor(By.text(t), t)
+    private fun textContains(t: String) = waitFor(By.textContains(t), t)
+    private fun desc(d: String) = waitFor(By.desc(d), d)
+
+    // Compose merges a clickable row's texts into one accessibility node ("Maria Lopez, 3:05 PM, …"),
+    // so rows are found with textContains; single labels with text.
+
+    private fun arabic(id: Int): String {
+        val config = Configuration(context.resources.configuration).apply { setLocale(Locale("ar")) }
+        return context.createConfigurationContext(config).getString(id)
+    }
+
+    private fun editTexts(count: Int): List<UiObject2> {
+        device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 10_000)
+        val fields = device.findObjects(By.clazz("android.widget.EditText"))
+        assertTrue("expected $count text fields, found ${fields.size}", fields.size >= count)
+        return fields
+    }
+
+    @Test
+    fun demoWalkthrough() {
+        // Launch in demo mode.
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("lettalk_demo", true)
+        )
+
+        // 1. Sign in
+        text("Sign In")
+        text("Sign in with Google")
+        shot("sign_in")
+        val fields = editTexts(2)
+        fields[0].text = "demo@lettalk.app"
+        fields[1].text = "demo1234"
+        text("Sign In").click()
+
+        // 2. Chats (last message already translated into English)
+        textContains("Maria Lopez")
+        textContains("Are you going to be at the store")
+        shot("chats")
+
+        // 3. Chat with translation + Show Original
+        textContains("Maria Lopez").click()
+        textContains("Are you going to be at the store at 3pm?")
+        textContains("Show Original")
+        shot("chat_translated")
+        device.findObjects(By.textContains("Show Original")).last().click()
+        textContains("¿Vas a estar en la tienda a las 3 p.m.?")
+        shot("chat_show_original")
+
+        // Send a message
+        val composer = editTexts(1).last()
+        composer.text = "See you there!"
+        desc("Send").click()
+        textContains("See you there!")
+        shot("chat_sent")
+
+        // 4. Voice call: ringing, then connected with a translated subtitle
+        desc("Voice Call").click()
+        textContains("Calling")
+        shot("call_ringing")
+        waitFor(By.textContains("Connected"), "Connected", 15_000)
+        text("Hi, can you hear me well?")
+        shot("call_connected_subtitle")
+        desc("End call").click()
+        device.wait(Until.gone(By.text("Hi, can you hear me well?")), 10_000)
+        Thread.sleep(2500)   // "Call ended" stays on screen for a moment
+        device.pressBack()
+
+        // 5. Contacts + Add Contact
+        text("Contacts").click()
+        textContains("Kenji Sato")
+        shot("contacts")
+        desc("Add Contact").click()
+        textContains("Scan QR Code")
+        textContains("From My")
+        shot("add_contact")
+        val form = editTexts(3)
+        form[0].text = "Test Friend"
+        form[1].text = "(404) 555-0123"
+        text("Save").click()
+        textContains("Test Friend")
+        shot("contact_added")
+
+        // 6. Settings
+        text("More").click()
+        textContains("My Let Talk Number")
+        shot("settings")
+
+        // 7. Language switch to Arabic (right-to-left) and back
+        textContains("Language & Translation").click()
+        textContains("العربية").click()
+        val settingsAr = text(arabic(R.string.s_settings))
+        val chatsTab = text(arabic(R.string.s_chats))
+        val width = device.displayWidth
+        assertTrue(
+            "Arabic should lay out right-to-left: the first tab (Chats) must be on the right " +
+                "(x=${chatsTab.visibleCenter.x}, width=$width)",
+            chatsTab.visibleCenter.x > width / 2
+        )
+        assertTrue(settingsAr.text == arabic(R.string.s_settings))
+        shot("settings_arabic_rtl")
+        textContains(arabic(R.string.s_language_translation)).click()
+        textContains("English").click()
+        textContains("My Let Talk Number")
+        shot("settings_english_again")
+    }
+}

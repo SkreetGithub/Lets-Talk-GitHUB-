@@ -340,7 +340,7 @@ fun CallScreen() {
                         Spacer(Modifier.width(70.dp))
                         BigButton(Icons.Filled.Call, LT.Green, t("Answer")) { answer() }
                     } else {
-                        BigButton(Icons.Filled.CallEnd, LT.Red, t("Call")) { CallManager.hangUp() }
+                        BigButton(Icons.Filled.CallEnd, LT.Red, "End call") { CallManager.hangUp() }
                     }
                 }
             }
