@@ -87,3 +87,36 @@ details p{color:var(--muted);margin-top:10px;font-size:16px}
 .gf .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px}
 .gf nav{display:flex;flex-wrap:wrap;gap:14px}
 .gf a{text-decoration:none}.gf a:hover{color:var(--ink)}
+/* desktop button + business page */
+.gh-cta{display:flex;gap:8px;align-items:center}
+.btn-ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn-ghost:hover{border-color:var(--yellow)}
+.soon{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--ink);color:var(--yellow);border-radius:999px;padding:3px 9px;vertical-align:middle;margin-left:6px}
+@media (max-width:420px){.gh .desk-btn{display:none}}
+.biz-ico{font-size:28px;display:block;margin-bottom:10px}
+.biz-sub{color:var(--muted);font-size:17px;max-width:62ch}
+.biz-note{color:var(--muted);font-size:14px;margin-top:18px}
+.card a{color:var(--ink)}
+.price-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px;margin-top:26px}
+.price{background:#fff;border:1px solid var(--line);border-radius:24px;padding:26px 22px;box-shadow:var(--shadow);position:relative}
+.price.featured{border:2px solid var(--yellow);box-shadow:0 18px 44px rgba(255,183,0,.22)}
+.price h3{font-size:22px}
+.price-who{color:var(--muted);font-size:15px}
+.price-num{margin:14px 0 16px;display:flex;align-items:baseline;gap:6px}
+.price-num strong{font-size:40px;letter-spacing:-.03em;line-height:1}
+.price-num span{color:var(--muted);font-size:15px}
+.price ul{list-style:none;display:grid;gap:8px;font-size:15px}
+.price li{padding-left:24px;position:relative}
+.price li::before{content:"✓";position:absolute;left:0;color:#16a34a;font-weight:800}
+.sales{margin-top:22px}
+.hp{position:absolute;left:-9999px}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px}
+.fgrid label{display:grid;gap:6px;font-size:14px;font-weight:700}
+.fgrid .full{grid-column:1/-1}
+.fgrid input,.fgrid select,.fgrid textarea{font:inherit;font-weight:400;font-size:16px;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);width:100%}
+.fgrid input:focus,.fgrid select:focus,.fgrid textarea:focus{outline:none;border-color:var(--yellow);box-shadow:0 0 0 4px rgba(255,183,0,.2)}
+.sales-msg{margin-top:12px;font-weight:600}
+.sales.is-done .fgrid,.sales.is-done button{display:none}
+.compliance{margin-top:28px}
+@media (max-width:600px){.fgrid{grid-template-columns:1fr}}
+.sales button{border:0;cursor:pointer;font:inherit;font-weight:700}

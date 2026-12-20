@@ -10,6 +10,11 @@ import json, os, html
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SITE = "https://lettalkapp.com"
 APP = "https://apps.apple.com/us/app/let-talk-translate-calls/id6835005338"
+# Desktop web app. Flip DESKTOP_LIVE to True once app.lettalkapp.com is hosted; the buttons then
+# drop the "Coming soon" label. (Also update DESKTOP_LIVE in index.html's two desktop buttons.)
+DESKTOP = "https://app.lettalkapp.com"
+DESKTOP_LIVE = False
+DESKTOP_LABEL = "Use on your computer" + ("" if DESKTOP_LIVE else ' <span class="soon">Coming soon</span>')
 TODAY = "2026-11-23"
 
 LANGS = ["English","Spanish","French","German","Italian","Portuguese","Russian","Japanese","Korean","Chinese","Arabic",
@@ -43,7 +48,7 @@ HEAD_COMMON = """    <meta name="apple-itunes-app" content="app-id=6835005338">
     <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1687391939764616&ev=PageView&noscript=1" alt=""/></noscript>"""
 
 NAV = [("/translate-phone-calls/","Phone calls"),("/video-call-translator/","Video calls"),
-       ("/translate-text-messages/","Messages"),("/languages/","Languages"),("/support/","Support")]
+       ("/translate-text-messages/","Messages"),("/languages/","Languages"),("/business/","Business"),("/support/","Support")]
 
 def header(path):
     links = "".join(f'<a href="{h}"{" aria-current=\"page\"" if h==path else ""}>{t}</a>' for h,t in NAV)
@@ -51,12 +56,12 @@ def header(path):
 <header class="gh"><div class="wrap">
 <a class="logo" href="/" aria-label="Let Talk home"><span aria-hidden="true">🍌</span><span>Let Talk</span></a>
 <nav class="gnav" aria-label="Main">{links}</nav>
-<a class="btn btn-primary btn-small" href="{APP}">Get the app</a>
+<div class="gh-cta"><a class="btn btn-ghost btn-small desk-btn" href="{DESKTOP}" title="Use on your computer">Desktop{"" if DESKTOP_LIVE else ' <span class="soon">Soon</span>'}</a><a class="btn btn-primary btn-small" href="{APP}">Get the app</a></div>
 </div></header>"""
 
 FOOTER = f"""<footer class="gf"><div class="wrap">
 <span>© 2026 Let Talk App LLC · Let Talk is an iPhone app for translated calls and messages.</span>
-<nav aria-label="Footer"><a href="/">Home</a><a href="/translate-phone-calls/">Translate phone calls</a><a href="/video-call-translator/">Video call translator</a><a href="/translate-text-messages/">Translate messages</a><a href="/languages/">Languages</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav>
+<nav aria-label="Footer"><a href="/">Home</a><a href="/translate-phone-calls/">Translate phone calls</a><a href="/video-call-translator/">Video call translator</a><a href="/translate-text-messages/">Translate messages</a><a href="/languages/">Languages</a><a href="/business/">Business</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav>
 </div></footer>"""
 
 def band(title="Talk to anyone in their language", sub="Let Talk is free to download on the App Store for iPhone."):
@@ -118,7 +123,7 @@ def page(path, title, desc, h1, eyebrow, lede, body, faqs, crumb):
 <p class="eyebrow">{eyebrow}</p>
 <h1>{h1}</h1>
 <p class="lede">{lede}</p>
-<div class="cta-row"><a class="btn btn-primary" href="{APP}">Get Let Talk on the App Store →</a><span class="cta-note">iPhone · free download</span></div>
+<div class="cta-row"><a class="btn btn-primary" href="{APP}">Get Let Talk on the App Store →</a><a class="btn btn-ghost desk-btn" href="{DESKTOP}">{DESKTOP_LABEL}</a><span class="cta-note">iPhone · free download</span></div>
 </div></section>
 {body}
 {faq_sec}
@@ -352,8 +357,56 @@ for p in pages:
         f.write(page(p["path"], p["title"], p["desc"], p["h1"], p["eyebrow"], p["lede"], p["body"], p["faqs"], p["crumb"]))
     print("wrote", p["path"])
 
+# business page (hand-written HTML in _business_body.html, wrapped in the shared head/header/footer)
+BUSINESS_DATE = "2026-12-20"
+def business_page():
+    body = open(os.path.join(ROOT, "_business_body.html"), encoding="utf-8").read()
+    body = body.replace("{DESKTOP}", DESKTOP).replace("{DESKTOP_LABEL}", DESKTOP_LABEL).replace("{APP}", APP)
+    url = SITE + "/business/"
+    title = "Let Talk for Business — Translated calls for teams"
+    desc = "Let Talk for Business: translated voice and video calls and messages for support teams, front desks, hotels, logistics and crews. Desktop app, Okta single sign-on (coming soon) and team plans."
+    ld = json.dumps({"@context":"https://schema.org","@graph":[
+      {"@type":"WebPage","@id":url,"url":url,"name":title,"description":desc,"inLanguage":"en",
+       "isPartOf":{"@type":"WebSite","name":"Let Talk","url":SITE+"/"}},
+      {"@type":"BreadcrumbList","itemListElement":[
+        {"@type":"ListItem","position":1,"name":"Let Talk","item":SITE+"/"},
+        {"@type":"ListItem","position":2,"name":"Business","item":url}]}]}, ensure_ascii=False, indent=1)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{html.escape(title)}</title>
+    <meta name="description" content="{html.escape(desc)}">
+    <link rel="canonical" href="{url}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Let Talk">
+    <meta property="og:url" content="{url}">
+    <meta property="og:title" content="{html.escape(title)}">
+    <meta property="og:description" content="{html.escape(desc)}">
+    <meta property="og:image" content="{SITE}/assets/icon-512.png">
+    <meta name="twitter:card" content="summary">
+{HEAD_COMMON}
+    <script type="application/ld+json">
+{ld}
+    </script>
+</head>
+<body>
+{header("/business/")}
+<main id="main">
+{body}
+</main>
+{FOOTER}
+</body>
+</html>
+"""
+os.makedirs(os.path.join(ROOT, "business"), exist_ok=True)
+with open(os.path.join(ROOT, "business", "index.html"), "w", encoding="utf-8") as f:
+    f.write(business_page())
+print("wrote /business/")
+
 # sitemap
-urls = [("/", TODAY), ("/privacy/", "2026-11-13"), ("/terms/", "2026-11-13"), ("/support/", "2026-11-14")] + [(p["path"], TODAY) for p in pages]
+urls = [("/", TODAY), ("/business/", BUSINESS_DATE), ("/privacy/", "2026-11-13"), ("/terms/", "2026-11-13"), ("/support/", "2026-11-14")] + [(p["path"], TODAY) for p in pages]
 sm = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + \
      "".join(f"  <url>\n    <loc>{SITE}{u}</loc>\n    <lastmod>{d}</lastmod>\n  </url>\n" for u,d in urls) + "</urlset>\n"
 open(os.path.join(ROOT, "sitemap.xml"), "w").write(sm)

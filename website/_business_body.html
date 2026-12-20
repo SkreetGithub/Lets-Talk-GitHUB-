@@ -1,0 +1,72 @@
+<section class="ghero"><div class="wrap">
+<p class="crumbs"><a href="/">Let Talk</a> › Business</p>
+<p class="eyebrow">Let Talk for Business</p>
+<h1>Talk to every customer <span class="grad">in their language.</span></h1>
+<p class="lede">Let Talk translates voice calls, video calls and messages as people speak. For Business, we're bringing it to your team's computers, with company sign-in and team plans.</p>
+<div class="cta-row"><a class="btn btn-primary" href="#contact">Talk to sales →</a><a class="btn btn-ghost desk-btn" href="{DESKTOP}">{DESKTOP_LABEL}</a><span class="cta-note">Business plans are coming soon. Join early access below.</span></div>
+</div></section>
+
+<section class="s"><div class="wrap">
+<h2>Where teams use it</h2>
+<div class="grid g3">
+<div class="card"><span class="biz-ico" aria-hidden="true">🎧</span><h3>Customer support</h3><p>Answer calls and chats from customers who don't speak your agents' language, with subtitles and a translated voice.</p></div>
+<div class="card"><span class="biz-ico" aria-hidden="true">🩺</span><h3>Healthcare front desks</h3><p>Help patients check in, book and ask questions in their own language. For clinical conversations, use a qualified interpreter.</p></div>
+<div class="card"><span class="biz-ico" aria-hidden="true">🏨</span><h3>Hotels</h3><p>Front desk, concierge and housekeeping can talk with guests from anywhere, by phone, video or message.</p></div>
+<div class="card"><span class="biz-ico" aria-hidden="true">🚚</span><h3>Logistics</h3><p>Dispatchers, drivers and warehouse teams can sort out pickups and deliveries without a shared language.</p></div>
+<div class="card"><span class="biz-ico" aria-hidden="true">🦺</span><h3>Construction crews</h3><p>Supervisors and crews can walk through the day's work and safety notes, each in their own language.</p></div>
+<div class="card"><span class="biz-ico" aria-hidden="true">🌍</span><h3>44 languages</h3><p>The same language list as the Let Talk app, from Spanish and Chinese to Arabic, Hindi and Vietnamese. <a href="/languages/">See all languages</a>.</p></div>
+</div>
+</div></section>
+
+<section class="s alt" id="desktop"><div class="wrap">
+<h2>What's in Let Talk for Business</h2>
+<div class="grid g2">
+<div class="card"><h3>Desktop app <span class="soon">Coming soon</span></h3><p>Let Talk on Mac and Windows, in the browser or installed as an app: translated calls, video, live subtitles and messages from your computer. It works with the same accounts as the iPhone app.</p></div>
+<div class="card"><h3>Chrome extension <span class="soon">Coming soon</span></h3><p>Open Let Talk in a side panel next to the tools you already use.</p></div>
+<div class="card"><h3>Okta single sign-on <span class="soon">Coming soon</span></h3><p>Your team signs in with your company account (Okta and other SAML providers). Your admin controls who has access.</p></div>
+<div class="card"><h3>Admin <span class="soon">Coming soon</span></h3><p>Add and remove team members, manage seats and billing in one place.</p></div>
+</div>
+</div></section>
+
+<section class="s" id="pricing"><div class="wrap">
+<h2>Pricing</h2>
+<p class="biz-sub">Paid plans aren't open yet. Prices are what we plan to charge at launch. Talk to sales to get early access.</p>
+<div class="price-grid">
+<div class="price"><h3>Pro</h3><p class="price-who">For one person on a computer</p><p class="price-num"><strong>$9.99</strong><span>/month</span></p>
+<ul><li>Let Talk desktop app</li><li>Translated calls, video and messages</li><li>Same account as the iPhone app</li></ul></div>
+<div class="price featured"><h3>Teams</h3><p class="price-who">For small teams</p><p class="price-num"><strong>$14.99</strong><span>/user/month</span></p>
+<ul><li>Everything in Pro</li><li>Group calls on desktop (coming soon)</li><li>Shared team contacts (coming soon)</li></ul></div>
+<div class="price"><h3>Business</h3><p class="price-who">For companies</p><p class="price-num"><strong>$49.99</strong><span>/user/month</span></p>
+<ul><li>Everything in Teams</li><li>Okta single sign-on (coming soon)</li><li>Admin and seat management (coming soon)</li><li>Business translation settings (coming soon)</li></ul></div>
+</div>
+<p class="biz-note">The iPhone app is on the App Store. These plans are for desktop and teams. Prices in US dollars, before tax.</p>
+</div></section>
+
+<section class="s alt" id="contact"><div class="wrap narrow">
+<h2>Talk to sales</h2>
+<p class="biz-sub">Tell us about your team and the languages you need. We'll reply by email, usually within 1–2 business days.</p>
+<form class="sales" name="sales" method="POST" action="/business/?sent=1#contact" data-netlify="true" netlify-honeypot="bot-field">
+<input type="hidden" name="form-name" value="sales">
+<p class="hp"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+<div class="fgrid">
+<label>Your name<input name="name" required autocomplete="name"></label>
+<label>Company<input name="company" required autocomplete="organization"></label>
+<label>Work email<input type="email" name="email" required autocomplete="email"></label>
+<label>Team size
+<select name="team_size" required><option value="">Choose…</option><option>1–10</option><option>11–50</option><option>51–200</option><option>201–1,000</option><option>1,000+</option></select></label>
+<label class="full">Languages you need<input name="languages" placeholder="e.g. English, Spanish, Vietnamese" required></label>
+<label class="full">Anything else? (optional)<textarea name="message" rows="3"></textarea></label>
+</div>
+<button class="btn btn-primary" type="submit">Send</button>
+<p class="sales-msg" role="status" aria-live="polite"></p>
+</form>
+<div class="card compliance"><h3>Compliance</h3><p>Have security, privacy or industry requirements? <a href="mailto:lettalksupport@gmail.com?subject=Let%20Talk%20for%20Business%20compliance">Contact us about compliance</a> and tell us what you need. Translations are automatic and can make mistakes; don't rely on Let Talk for emergencies.</p></div>
+</div></section>
+<script>
+(function(){var f=document.querySelector('form.sales');if(!f)return;var m=f.querySelector('.sales-msg');
+if(/[?&]sent=1/.test(location.search)){m.textContent="Thanks! We got your message and will reply by email.";}
+f.addEventListener('submit',function(e){e.preventDefault();var b=f.querySelector('button[type=submit]');b.disabled=true;m.textContent='Sending…';
+fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(f)).toString()})
+.then(function(r){if(!r.ok)throw 0;f.classList.add('is-done');m.textContent="Thanks! We got your message and will reply by email.";if(window.fbq)fbq('track','Contact',{content_name:'Business sales'});})
+.catch(function(){b.disabled=false;m.textContent="Couldn't send. Please email lettalksupport@gmail.com.";});});})();
+</script>
