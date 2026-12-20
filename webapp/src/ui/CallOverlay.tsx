@@ -25,7 +25,9 @@ export function CallOverlay() {
   useEffect(() => { if (remoteRef.current) remoteRef.current.srcObject = s.remoteStream; }, [s.remoteStream, s.remoteVideoOn]);
   useEffect(() => {
     if (!s.connectedAt) { setElapsed(0); return; }
-    const id = setInterval(() => setElapsed(Math.floor((Date.now() - s.connectedAt!) / 1000)), 1000);
+    const tick = () => setElapsed(Math.floor((Date.now() - s.connectedAt!) / 1000));
+    tick();
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [s.connectedAt]);
 

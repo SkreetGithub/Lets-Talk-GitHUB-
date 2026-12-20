@@ -141,11 +141,18 @@ function ChatRow({ chat, filter, on, onClick }: { chat: Chat; filter: string; on
   const core = useCore();
   const other = core.data.otherParticipant(chat);
   const p = useProfile(other);
+  const prefs = useStore(core.prefs);
+  useStore(core.translator.entries);
+  const lm0 = chat.lastMessage;
+  const incomingText = lm0 && lm0.type === "text" && lm0.senderId === other ? lm0.content : null;
+  useEffect(() => {
+    if (incomingText && prefs.autoTranslate) void core.translator.translatePreview(incomingText, prefs.language);
+  }, [core, incomingText, prefs.autoTranslate, prefs.language]);
   const name = p?.name ?? t("Let Talk User");
   if (filter && !name.toLowerCase().includes(filter.toLowerCase())) return null;
   const lm = chat.lastMessage;
   const unread = lm && lm.senderId === other && !lm.isRead;
-  const preview = !lm ? t("No messages yet") : lm.type === "image" ? "📷 " + t("Photo") : lm.type === "file" ? "📄 " + t("Document") : lm.type === "audio" ? "🎤 " + t("Voice Message") : lm.content;
+  const preview = !lm ? t("No messages yet") : lm.type === "image" ? "📷 " + t("Photo") : lm.type === "file" ? "📄 " + t("Document") : lm.type === "audio" ? "🎤 " + t("Voice Message") : (incomingText && prefs.autoTranslate && core.translator.previewFor(incomingText, prefs.language)) || lm.content;
   return (
     <button role="listitem" className={"row" + (on ? " on" : "") + (unread ? " unread" : "")} onClick={onClick}>
       <Avatar name={name} photo={p?.photoUrl} online={p?.isOnline} />

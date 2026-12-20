@@ -3,7 +3,7 @@ import type { Chat, Message } from "../core";
 import { languageByCode } from "../core";
 import { useCore, useMediaUrl, useProfile, useStore } from "./hooks";
 import { Icon } from "./icons";
-import { Avatar, Modal, Spinner, errText, toast } from "./components";
+import { Avatar, Modal, Spinner, errText, toast, clockTime, appLocale } from "./components";
 import { t } from "../i18n";
 
 export function ChatView({ chat, onBack, onCall, onClosed }: {
@@ -118,7 +118,7 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
           const srcName = languageByCode(tr?.source ?? m.metadata.lang)?.name;
           return (
             <div key={m.id}>
-              {newDay && <div className="day">{new Date(m.timestamp).toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" })}</div>}
+              {newDay && <div className="day">{new Date(m.timestamp).toLocaleDateString(appLocale(), { weekday: "long", month: "short", day: "numeric" })}</div>}
               <div className={"msg " + (mine ? "out" : "in") + (m.status === "failed" ? " failed" : "")}>
                 <div className="bubble">
                   {m.type === "image" ? <ImageAttachment refUrl={m.attachments[0]?.url} />
@@ -131,12 +131,12 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
                     </button>
                   )}
                   <span className="meta">
-                    {new Date(m.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                    {clockTime(m.timestamp)}
                     {mine && (m.status === "sending" ? <Spinner size={10} /> : m.status === "failed" ? " !" : <Icon name={m.readAt ? "checks" : "check"} size={14} className={m.readAt ? "read" : ""} />)}
                   </span>
                 </div>
               </div>
-              {lastOutgoingRead?.id === m.id && <div className="receipt">{t("Read %@", new Date(m.readAt!).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}</div>}
+              {lastOutgoingRead?.id === m.id && <div className="receipt">{t("Read %@", clockTime(m.readAt!))}</div>}
             </div>
           );
         })}

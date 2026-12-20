@@ -70,7 +70,28 @@ export class MessageTranslator {
     this.save();
   }
 
-  /** One-off translation (e.g. a chat list preview). */
+  /** Chat list previews have no message id, so they're cached by text ("preview:<text>"), like iOS. */
+  previewFor(text: string, target: string): string | null {
+    const e = this.entries.get()["preview:" + text];
+    return e && e.language === target ? e.text : null;
+  }
+
+  async translatePreview(text: string, target: string) {
+    const key = "preview:" + text;
+    const trimmed = text.trim();
+    if (!this.consent.get() || !trimmed || this.entries.get()[key]?.language === target || this.inFlight.has(key)) return;
+    this.inFlight.add(key);
+    try {
+      const r = await this.backend.translate(text, null, target);
+      const tr = decodeEntities((r.translatedText ?? "").trim());
+      const same = !tr || tr === trimmed || Boolean(r.detectedLanguage?.startsWith(target));
+      this.entries.set((e) => ({ ...e, [key]: { language: target, text: same ? null : tr, source: r.detectedLanguage } }));
+      this.save();
+    } catch { /* shown as sent */ }
+    this.inFlight.delete(key);
+  }
+
+  /** One-off translation. */
   async translateText(text: string, target: string, source?: string | null) {
     return (await this.backend.translate(text, source ?? null, target)).translatedText;
   }

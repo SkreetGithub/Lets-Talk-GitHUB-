@@ -135,7 +135,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 .number-card > p { margin: 0 0 22px; }
 .number-card .field { text-align: start; }
 .numbers { text-align: start; margin: 6px 0 14px; }
-.numbers-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.numbers-head { display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
 .number-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .number-option { height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-variant-numeric: tabular-nums; font-weight: 600; transition: all .15s; }
 .number-option:hover { border-color: var(--yellow); }
@@ -373,3 +373,8 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
   .contact-detail { padding-top: 56px; }
   .auth-panel { padding: 20px 16px; }
 }
+
+/* Mixed-language content: let each message, name and preview pick its own direction. */
+.bubble .text, .row-sub, .row-top strong, .chat-title strong, .sub-main, .sub-me, .contact-hero h2, .call-top h2, .me-card strong { unicode-bidi: plaintext; }
+.row-top time, .meta, .receipt, .selected-number, .number-option, .welcome-number strong, .kv strong { unicode-bidi: isolate; }
+.selected-number, .number-option, .welcome-number strong { direction: ltr; }

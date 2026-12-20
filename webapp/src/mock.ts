@@ -89,6 +89,9 @@ export function applyMock(core: LetTalkCore, mode: string) {
       return n;
     });
   };
+  core.translator.translatePreview = async (text, target) => {
+    if (fakeTr[text]) core.translator.entries.set((e) => ({ ...e, ["preview:" + text]: { language: target, text: fakeTr[text], source: null } }));
+  };
   // Let the real (empty) Supabase session event land first, then show the requested screen.
   setTimeout(() => {
     if (mode === "app" || mode === "call") ready();

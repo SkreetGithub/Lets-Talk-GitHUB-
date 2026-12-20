@@ -132,7 +132,6 @@ export class CallEngine {
   async hangUp() {
     const s = this.state.get();
     if (!s.call) { this.finish("ended"); return; }
-    if (s.status === "calling") await this.signaling.markMissed(s.call.id);
     await this.signaling.end(s.call.id);
     this.finish("ended");
   }

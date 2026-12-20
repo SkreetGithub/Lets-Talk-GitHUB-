@@ -138,7 +138,7 @@ export function AuthScreen() {
             <a href="https://lettalkapp.com/privacy/" target="_blank" rel="noreferrer">{t("Privacy Policy")}</a>
           </p>
         </form>
-        <p className="auth-foot"><Icon name="shield" size={14} /> Free to use. Your calls are peer-to-peer and encrypted by WebRTC.</p>
+        <p className="auth-foot"><Icon name="shield" size={14} /> Calls and video run right in your browser, encrypted by WebRTC.</p>
       </section>
     </div>
   );

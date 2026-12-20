@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useMediaUrl, useCore, useStore } from "./hooks";
 import { Icon } from "./icons";
-import { t } from "../i18n";
+import { t, currentLanguage } from "../i18n";
 import { Store } from "../core";
 
 const hues = [38, 265, 205, 15, 150, 320];
@@ -93,11 +93,19 @@ export function ConsentGate() {
   );
 }
 
+/** BCP-47 locale of the app language, for dates and times. */
+export const appLocale = () => (currentLanguage() === "zh" ? "zh-Hans" : currentLanguage());
+
+export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString(appLocale(), { hour: "numeric", minute: "2-digit" });
+
 export function formatTime(iso: string): string {
   const d = new Date(iso);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return clockTime(iso);
   const y = new Date(now); y.setDate(now.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (d.toDateString() === y.toDateString()) {
+    const word = new Intl.RelativeTimeFormat(appLocale(), { numeric: "auto" }).format(-1, "day");
+    return word.charAt(0).toLocaleUpperCase(appLocale()) + word.slice(1);
+  }
+  return d.toLocaleDateString(appLocale(), { month: "short", day: "numeric" });
 }
