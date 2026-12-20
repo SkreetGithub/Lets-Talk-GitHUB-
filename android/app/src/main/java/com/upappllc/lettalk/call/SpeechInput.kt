@@ -43,6 +43,8 @@ class SpeechInput(private val context: Context) {
     @Volatile private var pipeOut: OutputStream? = null
     private val audioQueue = ArrayBlockingQueue<ByteArray>(64)
     private var writer: Thread? = null
+    /** Our copy of the pipe's read end; closed once startListening has handed it to the recognizer. */
+    private var pendingReadEnd: ParcelFileDescriptor? = null
 
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -64,7 +66,11 @@ class SpeechInput(private val context: Context) {
         if (feedFromCall && Build.VERSION.SDK_INT >= 33) attachCallAudio(intent)
 
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                // The recognition service has its own copy of the read end by now.
+                runCatching { pendingReadEnd?.close() }
+                pendingReadEnd = null
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
@@ -125,7 +131,7 @@ class SpeechInput(private val context: Context) {
             }
             runCatching { out.close() }
         }.apply { name = "LetTalkSpeechFeed"; isDaemon = true; start() }
-        runCatching { pipe[0].close() }  // the recognizer process got its own copy in the Intent
+        pendingReadEnd = pipe[0]
     }
 
     private fun downmix(data: ByteArray, channels: Int): ByteArray {
@@ -146,6 +152,8 @@ class SpeechInput(private val context: Context) {
 
     private fun detachCallAudio() {
         CallManager.micListener = null
+        runCatching { pendingReadEnd?.close() }
+        pendingReadEnd = null
         val out = pipeOut
         pipeOut = null
         writer?.interrupt()

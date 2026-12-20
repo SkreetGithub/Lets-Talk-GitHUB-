@@ -2,8 +2,10 @@
 
 The Android version of Let Talk, built with Kotlin + Jetpack Compose.
 
-**Status:** every screen built with sample data. It is NOT connected to the Let Talk server yet,
-so nothing here can affect the live iPhone app or the backend.
+**Status:** connected to the Let Talk server (same Supabase project, tables and functions as the
+iPhone app): sign-in, number picker, chats with translation, contacts/QR, calls (WebRTC, same
+signaling as iOS) with live translation, 12 languages. See **[STATUS.md](STATUS.md)** for what works,
+what is stubbed, and the server items waiting for approval (`server-NOT-APPLIED/`).
 
 Screens: Sign In, Sign Up (name, translated voice, email, password), Get Your Let Talk Number
 (state → area code → 5 numbers → hold to lock in), Chats, Chat (translated bubbles with Show
@@ -17,7 +19,8 @@ connecting).
   (Actions → "Android build" → artifact `LetTalk-android-test` → `app-debug.apk`).
 - Or open this `android/` folder in Android Studio (JDK 17) and press Run.
 
-## Next
-1. Supabase sign-in / profiles / chats / contacts (same backend as iPhone, additive changes only).
-2. Calls: WebRTC + ConnectionService + Firebase push for ringing when the app is closed.
-3. Live translation (speech recognition → translate → speak) and the 12 app languages.
+The app needs the public Supabase anon key: GitHub secret `LETTALK_SUPABASE_ANON_KEY`, or
+`LETTALK_SUPABASE_ANON_KEY=…` in `android/local.properties` (git-ignored). Never a service-role key.
+
+UI strings: `python3 android/tools/gen_strings.py` regenerates `res/values*/strings_ios.xml` from the
+iPhone's `Localizable.strings`.

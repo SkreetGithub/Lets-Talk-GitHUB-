@@ -133,6 +133,9 @@ fun CallScreen() {
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         ) CallManager.answer() else CallManager.decline()
     }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) CallManager.setVideo(true)
+    }
     fun answer() {
         val needed = buildList {
             add(Manifest.permission.RECORD_AUDIO)
@@ -324,6 +327,7 @@ fun CallScreen() {
                             if (CallManager.videoOn ||
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                             ) CallManager.toggleVideo()
+                            else cameraPermission.launch(Manifest.permission.CAMERA)
                         }
                         RoundControl(Icons.AutoMirrored.Filled.VolumeUp, CallManager.speakerOn, t("Speaker Mode")) { CallManager.toggleSpeaker() }
                         if (CallManager.videoOn) RoundControl(Icons.Filled.Cameraswitch, false, "Flip") { CallManager.switchCamera() }
