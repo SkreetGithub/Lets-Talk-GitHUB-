@@ -13,6 +13,8 @@ import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Supa
 import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.group.GroupFlag
 import com.upappllc.lettalk.demo.DemoBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +136,7 @@ object CallManager {
         appContext = context.applicationContext
     }
 
-    private fun factory(): PeerConnectionFactory {
+    internal fun factory(): PeerConnectionFactory {
         factory?.let { return it }
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions.builder(appContext).createInitializationOptions()
@@ -164,7 +166,7 @@ object CallManager {
         if (incomingJob?.isActive == true) return
         incomingJob = scope.launch {
             while (isActive) {
-                if (Supa.userId != null && !isBusy) {
+                if (Supa.userId != null && !isBusy && !GroupCallManager.isBusy) {
                     runCatching { Signaling.incomingCalls() }.getOrNull()?.forEach { row ->
                         if (row.id in handledIncoming) return@forEach
                         handledIncoming += row.id
@@ -512,6 +514,11 @@ object CallManager {
 
     private fun onData(text: String) {
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
+        // "Add person": the other phone moved us into a group call (group builds only; spec §6).
+        if (o.optString("type") == "group") {
+            if (GroupFlag.enabled) o.optString("call_id").ifEmpty { null }?.let { GroupCallManager.joinFromUpgrade(it) }
+            return
+        }
         if (o.optString("type") == "video") {
             val on = o.optString("on") == "1"
             remoteVideoOn = on

@@ -40,6 +40,8 @@ android {
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
         buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
+        // Group calls (up to 4) need docs/NOT_APPLIED_09_group_calls.sql on the server: off by default.
+        buildConfigField("boolean", "GROUP_CALLS", clientValue("LETTALK_GROUP_CALLS", "false").equals("true", true).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.DropdownMenu
@@ -69,6 +70,8 @@ import com.upappllc.lettalk.call.CallStatus
 import com.upappllc.lettalk.call.LiveTranslation
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Languages
+import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.group.GroupFlag
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
@@ -117,6 +120,7 @@ fun CallScreen() {
     var elapsed by remember { mutableLongStateOf(0L) }
     var chipMenu by remember { mutableStateOf(false) }
     var needsConsent by remember { mutableStateOf(!AppState.aiConsent) }
+    var addingPerson by remember { mutableStateOf(false) }
 
     BackHandler(enabled = true) { /* stay on the call screen; End closes it */ }
 
@@ -331,6 +335,7 @@ fun CallScreen() {
                         }
                         RoundControl(Icons.AutoMirrored.Filled.VolumeUp, CallManager.speakerOn, t("Speaker Mode")) { CallManager.toggleSpeaker() }
                         if (CallManager.videoOn) RoundControl(Icons.Filled.Cameraswitch, false, "Flip") { CallManager.switchCamera() }
+                        if (GroupFlag.enabled && connected) RoundControl(Icons.Filled.PersonAdd, false, "Add person") { addingPerson = true }
                     }
                     Spacer(Modifier.height(26.dp))
                 }
@@ -345,6 +350,12 @@ fun CallScreen() {
                 }
             }
         }
+    }
+    if (addingPerson) {
+        GroupPeoplePicker("Add person", 1, setOf(call.otherId), { people ->
+            addingPerson = false
+            people.firstOrNull()?.let { p -> p.userId?.let { GroupCallManager.upgradeFromOneToOne(it, p.name) } }
+        }, { addingPerson = false })
     }
 }
 

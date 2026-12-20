@@ -81,6 +81,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.ready.ReadyService
+import com.upappllc.lettalk.group.GroupSignaling
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
@@ -132,6 +133,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit) {
     var resetOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
+    val context = LocalContext.current
     val profile = AppState.profile
 
     when (page) {
@@ -199,7 +201,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    scope.launch { Db.signOut(); onSignedOut() }
+                    scope.launch { GroupSignaling.unregisterDevice(context); Db.signOut(); onSignedOut() }
                 }) { Text(t("Sign Out"), color = LT.Red) }
             },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(t("Cancel")) } }

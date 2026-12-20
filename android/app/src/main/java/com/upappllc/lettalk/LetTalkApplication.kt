@@ -5,6 +5,8 @@ import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.call.IncomingCallNotifier
 import com.upappllc.lettalk.call.LiveTranslation
 import com.upappllc.lettalk.call.Telecom
+import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.group.GroupTranslation
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.data.AppState
@@ -22,6 +24,8 @@ class LetTalkApplication : Application() {
         VoicePlayer.init(this)
         IncomingCallNotifier.init(this)
         Telecom.init(this)
+        GroupCallManager.init(this)
+        GroupTranslation.init(this)
         ReadyService.start(this)
     }
 }

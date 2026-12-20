@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Videocam
@@ -171,7 +172,8 @@ fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: StartCall) {
+fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: StartCall, onGroupCall: ((List<String>) -> Unit)? = null) {
+    var pickGroup by remember { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<Contact>?>(null) }
     var query by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -200,6 +202,9 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
     }
     Column(Modifier.fillMaxSize()) {
         LargeTitle(t("Contacts")) {
+            if (onGroupCall != null) {
+                IconButton(onClick = { pickGroup = true }) { Icon(Icons.Filled.Groups, "New group call", tint = LT.Green) }
+            }
             IconButton(onClick = onAdd) { Icon(Icons.Filled.PersonAdd, t("Add Contact"), tint = LT.Green) }
         }
         SearchField(query, { query = it }, t("Search contacts"))
@@ -257,6 +262,12 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
             }
         }
     }
+    GroupPickerHost(pickGroup, { ids -> pickGroup = false; onGroupCall?.invoke(ids) }, { pickGroup = false })
+}
+
+@Composable
+private fun GroupPickerHost(show: Boolean, onDone: (List<String>) -> Unit, onCancel: () -> Unit) {
+    if (show) com.upappllc.lettalk.ui.call.GroupPeoplePicker("New group call", 3, emptySet(), { people -> onDone(people.mapNotNull { it.userId }) }, onCancel)
 }
 
 /** Translator tab: two languages, one conversation (server `translate` function, like iOS). */

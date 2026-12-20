@@ -68,6 +68,11 @@ import com.upappllc.lettalk.ui.auth.SignInScreen
 import com.upappllc.lettalk.ui.auth.SignUpScreen
 import com.upappllc.lettalk.ui.auth.authMessage
 import com.upappllc.lettalk.ui.call.CallScreen
+import com.upappllc.lettalk.ui.call.GroupCallScreen
+import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.group.GroupFlag
+import com.upappllc.lettalk.group.GroupSignaling
+import com.upappllc.lettalk.group.GroupStatus
 import com.upappllc.lettalk.ui.main.AddContactScreen
 import com.upappllc.lettalk.ui.main.ChatDetailScreen
 import com.upappllc.lettalk.ui.main.ChatsScreen
@@ -116,12 +121,13 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("open_chat")?.let { AuthCallback.openChat = it }
         val data = intent?.data
         if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data
-        intent?.getStringExtra("call_id")?.let { CallManager.onIncomingPush(it) }
+        intent?.getStringExtra("call_id")?.let { if (!it.startsWith("group:")) CallManager.onIncomingPush(it) }
     }
 
     override fun onResume() {
         super.onResume()
         CallManager.startWatchingIncoming()
+        GroupCallManager.startWatchingIncoming()
     }
 
     /** Show the call screen over the lock screen while a call rings or runs. */
@@ -282,6 +288,7 @@ fun LetTalkApp() {
         }
 
         if (CallManager.call != null && CallManager.status != CallStatus.Idle) CallScreen()
+        if (GroupCallManager.status != GroupStatus.Idle) GroupCallScreen()
 
         val callError = CallManager.errorMessage
         if (callError != null && !CallManager.isBusy) {
@@ -313,6 +320,8 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
     LaunchedEffect(Unit) {
         ReadyService.start(context)
         PushWakeUp.register()
+        GroupCallManager.startWatchingIncoming()
+        GroupSignaling.registerDevice(context)
         if (!Demo.on && AppState.alwaysReady && !AppState.batteryAsked && !ReadyService.isIgnoringBatteryOptimizations(context)) askBattery = true
         CallManager.startWatchingIncoming()
         Db.refreshBlocks()
@@ -367,6 +376,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                 )
                 1 -> RecentsScreen(onCall = startCall, onMessage = { nav.navigate(Routes.chat(it)) })
                 2 -> ContactsScreen(
+                    onGroupCall = if (GroupFlag.enabled) { people -> GroupCallManager.startNew(people, video = true) } else null,
                     onAdd = { nav.navigate(Routes.ADD_CONTACT) },
                     onMessage = { nav.navigate(Routes.chat(it)) },
                     onCall = startCall

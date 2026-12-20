@@ -191,4 +191,48 @@ class DemoWalkthroughTest {
         textContains("My Let Talk Number")
         shot("settings_english_again")
     }
+
+    /** Group calls (demo mode): New group call from Contacts → 2×2 grid; "Add person" during a 1-on-1 call. */
+    @Test
+    fun groupCallGrid() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("lettalk_demo", true)
+        )
+        // Signed in already if the other test ran first in this process.
+        if (device.wait(Until.hasObject(By.text("Sign In")), 6_000)) {
+            val fields = editTexts(2)
+            fields[0].text = "demo@lettalk.app"
+            fields[1].text = "demo1234"
+            text("Sign In").click()
+        }
+        text("Contacts").click()
+        desc("New group call").click()
+        textContains("Maria Lopez").click()
+        textContains("Kenji Sato").click()
+        textContains("Amira Haddad").click()
+        shot("group_pick_people")
+        text("Call").click()
+        textContains("Group call")
+        textContains("Hi everyone, can you all hear me?")
+        shot("group_grid_2x2_subtitles")
+        desc("Leave call").click()
+        device.wait(Until.gone(By.textContains("Group call")), 10_000)
+        Thread.sleep(1500)
+
+        // "Add person" during a 1-on-1 call moves both people into a group call.
+        text("Chats").click()
+        textContains("Maria Lopez").click()
+        desc("Voice Call").click()
+        waitFor(By.textContains("Connected"), "Connected", 15_000)
+        desc("Add person").click()
+        textContains("Kenji Sato").click()
+        shot("one_to_one_add_person")
+        text("Call").click()
+        textContains("Group call")
+        shot("group_after_add_person")
+        desc("Leave call").click()
+        device.wait(Until.gone(By.textContains("Group call")), 10_000)
+    }
 }

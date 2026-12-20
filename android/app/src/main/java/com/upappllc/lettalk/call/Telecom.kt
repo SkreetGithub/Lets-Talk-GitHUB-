@@ -16,6 +16,7 @@ import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import android.util.Log
 import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.group.GroupCallManager
 
 /**
  * Android's own call system (Telecom, "self-managed" ConnectionService): Let Talk calls are real
@@ -118,6 +119,7 @@ class LetTalkConnection(val callId: String) : Connection() {
 
     /** Self-managed apps show their own ringing UI: our full-screen call notification. */
     override fun onShowIncomingCallUi() {
+        if (group) { IncomingCallNotifier.show(GroupCallManager.hostName, GroupCallManager.kind == "video", callId); return }
         val c = CallManager.call ?: return
         IncomingCallNotifier.show(c.otherName, c.isVideo, c.id)
     }
@@ -127,11 +129,15 @@ class LetTalkConnection(val callId: String) : Connection() {
         // Self-managed connections report mute through their audio state; nothing else to do here.
     }
 
-    override fun onAnswer() { CallManager.answer() }
-    override fun onAnswer(videoState: Int) { CallManager.answer() }
-    override fun onReject() { CallManager.decline() }
-    override fun onDisconnect() { CallManager.hangUp() }
-    override fun onAbort() { CallManager.hangUp() }
+    private val group get() = callId.startsWith("group:")
+
+    override fun onAnswer() { if (group) GroupCallManager.accept(false) else CallManager.answer() }
+    override fun onAnswer(videoState: Int) {
+        if (group) GroupCallManager.accept(videoState != VideoProfile.STATE_AUDIO_ONLY) else CallManager.answer()
+    }
+    override fun onReject() { if (group) GroupCallManager.decline() else CallManager.decline() }
+    override fun onDisconnect() { if (group) GroupCallManager.leave() else CallManager.hangUp() }
+    override fun onAbort() { if (group) GroupCallManager.leave() else CallManager.hangUp() }
 
     @Deprecated("Deprecated in Java")
     override fun onCallAudioStateChanged(state: CallAudioState?) {
@@ -145,10 +151,11 @@ class LetTalkConnectionService : ConnectionService() {
     private fun create(request: ConnectionRequest?, incoming: Boolean): Connection {
         val callId = Telecom.callIdOf(request) ?: return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
         // The call may already have ended before Telecom got here.
-        if (CallManager.status in setOf(CallStatus.Idle, CallStatus.Ended, CallStatus.Failed)) {
+        val isGroup = callId.startsWith("group:")
+        if (if (isGroup) !GroupCallManager.isBusy else CallManager.status in setOf(CallStatus.Idle, CallStatus.Ended, CallStatus.Failed)) {
             return Connection.createCanceledConnection()
         }
-        val name = request?.extras?.getString("name") ?: CallManager.call?.otherName ?: "Let Talk"
+        val name = request?.extras?.getString("name") ?: (if (isGroup) GroupCallManager.hostName else CallManager.call?.otherName) ?: "Let Talk"
         val c = LetTalkConnection(callId)
         c.setAddress(request?.address, TelecomManager.PRESENTATION_ALLOWED)
         c.setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
