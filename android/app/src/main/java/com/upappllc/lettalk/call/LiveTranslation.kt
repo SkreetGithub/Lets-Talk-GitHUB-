@@ -235,6 +235,12 @@ object LiveTranslation {
         }
     }
 
+    /** Demo mode only: show a subtitle as if the other phone had sent it. */
+    fun demoSubtitle(text: String, from: String) {
+        detectedLanguageName = from
+        subtitle = text
+    }
+
     private fun duck(seconds: Double) {
         CallManager.setRemoteVoiceVolume(0.25)
         unduck?.cancel()

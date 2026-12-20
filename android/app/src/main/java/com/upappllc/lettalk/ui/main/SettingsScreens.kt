@@ -80,6 +80,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.upappllc.lettalk.call.VoicePlayer
+import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
@@ -315,9 +316,30 @@ private fun LanguagePage(onBack: () -> Unit) {
 
 @Composable
 private fun AudioPage(onBack: () -> Unit) {
+    val context = LocalContext.current
     SubPage(t("Audio & Video"), onBack) {
         SettingsGroup {
             ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.changeSpeakerMode(it) }
+        }
+        SettingsGroup(t("Calls")) {
+            ToggleRow("Always ready for calls", AppState.alwaysReady) { on ->
+                AppState.changeAlwaysReady(on)
+                if (on) ReadyService.start(context) else ReadyService.stop(context)
+            }
+        }
+        Footnote(
+            "Keeps a small \"Ready for calls\" notification so your phone rings even when Let Talk is closed. " +
+                "Uses a little battery. Some phones (for example Xiaomi or Samsung) may still stop it: allow Let Talk " +
+                "to run in the background in the phone's battery settings."
+        )
+        if (AppState.alwaysReady && !ReadyService.isIgnoringBatteryOptimizations(context)) {
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
+                    )
+                }
+            }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Allow background use") }
         }
     }
 }
@@ -523,9 +545,9 @@ private fun BlockedPage(onBack: () -> Unit) {
     }
 }
 
-/** Add Contact: Scan QR Code, or Enter Manually. */
+/** Add Contact: Scan QR Code, From My Phone Contacts, or Enter Manually. */
 @Composable
-fun AddContactScreen(onBack: () -> Unit) {
+fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
     var name by remember { mutableStateOf("") }
     var number by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -567,6 +589,21 @@ fun AddContactScreen(onBack: () -> Unit) {
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(t("Scan QR Code"), fontWeight = FontWeight.SemiBold, color = LT.Blue)
                     Text(t("Adds their photo, Let Talk number and email in one step"), fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                }
+            }
+        }
+        SettingsGroup {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onPhoneContacts).padding(14.dp)
+            ) {
+                Box(Modifier.size(40.dp).background(LT.Green, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Contacts, null, tint = Color.White)
+                }
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(t("From My iPhone Contacts"), fontWeight = FontWeight.SemiBold, color = LT.Green)
+                    Text(t("See which of your contacts use Let Talk, add them with one tap"), fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                 }
             }

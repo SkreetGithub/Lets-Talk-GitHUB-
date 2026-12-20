@@ -59,6 +59,10 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.NotSignedInException
 import com.upappllc.lettalk.data.Supa
 import com.upappllc.lettalk.ui.L10n
+import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.ready.ReadyService
+import com.upappllc.lettalk.ready.PushWakeUp
+import android.provider.Settings
 import com.upappllc.lettalk.ui.auth.NumberPickerScreen
 import com.upappllc.lettalk.ui.auth.SignInScreen
 import com.upappllc.lettalk.ui.auth.SignUpScreen
@@ -68,6 +72,7 @@ import com.upappllc.lettalk.ui.main.AddContactScreen
 import com.upappllc.lettalk.ui.main.ChatDetailScreen
 import com.upappllc.lettalk.ui.main.ChatsScreen
 import com.upappllc.lettalk.ui.main.ContactsScreen
+import com.upappllc.lettalk.ui.main.ContactSyncScreen
 import com.upappllc.lettalk.ui.main.NewMessageScreen
 import com.upappllc.lettalk.ui.main.RecentsScreen
 import com.upappllc.lettalk.ui.main.SettingsScreen
@@ -80,6 +85,8 @@ import kotlinx.coroutines.launch
 /** Deep links waiting for the UI: the Google sign-in callback. */
 object AuthCallback {
     var pending by mutableStateOf<Uri?>(null)
+    /** A message notification was tapped: open the chat with this user. */
+    var openChat by mutableStateOf<String?>(null)
 }
 
 class MainActivity : ComponentActivity() {
@@ -104,6 +111,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // Demo mode (emulator tests / showing the app without a server): only with this launch extra.
+        if (intent?.getBooleanExtra("lettalk_demo", false) == true) Demo.enable(applicationContext)
+        intent?.getStringExtra("open_chat")?.let { AuthCallback.openChat = it }
         val data = intent?.data
         if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data
         intent?.getStringExtra("call_id")?.let { CallManager.onIncomingPush(it) }
@@ -133,6 +143,7 @@ private object Routes {
     const val CHAT = "chat/{otherId}"
     const val ADD_CONTACT = "addContact"
     const val NEW_MESSAGE = "newMessage"
+    const val CONTACT_SYNC = "contactSync"
 
     fun chat(otherId: String) = "chat/$otherId"
 }
@@ -179,6 +190,7 @@ fun LetTalkApp() {
     fun routeAfterSignIn() {
         scope.launch {
             val profile = runCatching { Db.loadProfile() }.getOrNull()
+            ReadyService.start(context)
             nav.goTo(if (profile != null && profile.phone.isBlank()) Routes.NUMBER else Routes.MAIN)
         }
     }
@@ -196,6 +208,13 @@ fun LetTalkApp() {
         runCatching { Supa.completeGoogleSignIn(uri) }
             .onSuccess { routeAfterSignIn() }
             .onFailure { googleError = authMessage(it) }
+    }
+
+    LaunchedEffect(AuthCallback.openChat) {
+        val other = AuthCallback.openChat ?: return@LaunchedEffect
+        if (Supa.session == null) return@LaunchedEffect
+        AuthCallback.openChat = null
+        nav.navigate(Routes.chat(other))
     }
 
     // Calls ring over the lock screen.
@@ -249,7 +268,10 @@ fun LetTalkApp() {
                 ChatDetailScreen(otherId = otherId, onBack = { nav.popBackStack() }, onCall = startCall)
             }
             composable(Routes.ADD_CONTACT) {
-                AddContactScreen(onBack = { nav.popBackStack() })
+                AddContactScreen(onBack = { nav.popBackStack() }, onPhoneContacts = { nav.navigate(Routes.CONTACT_SYNC) })
+            }
+            composable(Routes.CONTACT_SYNC) {
+                ContactSyncScreen(onBack = { nav.popBackStack() })
             }
             composable(Routes.NEW_MESSAGE) {
                 NewMessageScreen(
@@ -286,12 +308,36 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
         Tab(t("More"), Icons.Filled.MoreHoriz),
     )
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val context = LocalContext.current
+    var askBattery by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        ReadyService.start(context)
+        PushWakeUp.register()
+        if (!Demo.on && AppState.alwaysReady && !AppState.batteryAsked && !ReadyService.isIgnoringBatteryOptimizations(context)) askBattery = true
         CallManager.startWatchingIncoming()
         Db.refreshBlocks()
         Db.syncLanguage(AppState.language)
         Db.setOnline(true)
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    if (askBattery) {
+        AlertDialog(
+            onDismissRequest = { askBattery = false; AppState.markBatteryAsked() },
+            title = { Text("Always ready for calls") },
+            text = { Text("So your phone rings even when Let Talk is closed, allow Let Talk to run in the background (Android will ask to stop optimising its battery use). You can turn this off in Settings.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askBattery = false
+                    AppState.markBatteryAsked()
+                    runCatching {
+                        @Suppress("BatteryLife")
+                        val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + context.packageName))
+                        context.startActivity(i)
+                    }
+                }) { Text(t("Continue")) }
+            },
+            dismissButton = { TextButton(onClick = { askBattery = false; AppState.markBatteryAsked() }) { Text(t("Cancel")) } }
+        )
     }
     Scaffold(
         bottomBar = {
@@ -329,6 +375,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                 else -> SettingsScreen(
                     onSignedOut = {
                         CallManager.stopWatchingIncoming()
+                        ReadyService.stop(context)
                         nav.goTo(Routes.SIGN_IN)
                     },
                     onChangeNumber = { nav.navigate(Routes.CHANGE_NUMBER) }

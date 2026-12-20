@@ -4,6 +4,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.upappllc.lettalk.ui.components.readPickedFile
+import com.upappllc.lettalk.ui.components.VoiceRecorder
+import com.upappllc.lettalk.ui.components.VoiceNotePlayer
+import androidx.core.content.ContextCompat
+import android.net.Uri
+import android.content.pm.PackageManager
+import android.content.Intent
+import android.Manifest
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -309,6 +323,30 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         }
     }
 
+    val recorder = remember { VoiceRecorder(context) }
+    var attachMenu by remember { mutableStateOf(false) }
+    var uploading by remember { mutableStateOf(false) }
+
+    /** Uploads a voice note or file in the background and adds it to the chat. */
+    fun upload(failText: String, block: suspend () -> ChatMessage) {
+        uploading = true
+        scope.launch {
+            runCatching { block() }.onSuccess { messages.add(it) }.onFailure { error = failText }
+            uploading = false
+        }
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) error = "Microphone access is off for Let Talk. Turn it on in Settings to send voice messages."
+        else if (!recorder.start()) error = "Couldn't start recording. Please try again."
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val picked = readPickedFile(context, uri)
+        if (picked == null) { error = "That file is too big (25 MB at most) or can't be read."; return@rememberLauncherForActivityResult }
+        upload("Couldn't send the file. Please try again.") { Db.sendFile(otherId, picked.bytes, picked.name, picked.mimeType) }
+    }
+
     fun send(text: String, id: String = UUID.randomUUID().toString().uppercase()) {
         val local = ChatMessage(id, chatId, me, otherId, text, "text", "sending", Instant.now(), mapOf("lang" to AppState.language))
         pending.add(local)
@@ -378,25 +416,50 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                     .imePadding()
                     .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                IconButton(onClick = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, enabled = !blocked && !sendingPhoto) {
-                    if (sendingPhoto) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Filled.Photo, t("Photo"), tint = MaterialTheme.colorScheme.primary)
+                Box {
+                    IconButton(onClick = { attachMenu = true }, enabled = !blocked && !sendingPhoto && !uploading) {
+                        if (sendingPhoto || uploading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Filled.Add, t("Add"), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenuItem(text = { Text(t("Photo")) }, leadingIcon = { Icon(Icons.Filled.Photo, null) }, onClick = {
+                            attachMenu = false
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        DropdownMenuItem(text = { Text(t("Document")) }, leadingIcon = { Icon(Icons.Filled.AttachFile, null) }, onClick = {
+                            attachMenu = false
+                            filePicker.launch(arrayOf("*/*"))
+                        })
+                    }
                 }
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
-                    placeholder = { Text(t("Type a message...")) },
+                    placeholder = { Text(if (recorder.isRecording) t("Recording… tap ■ to send") else t("Type a message...")) },
                     shape = RoundedCornerShape(22.dp),
                     enabled = !blocked,
                     maxLines = 5,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = {
-                    val text = draft.trim()
-                    if (text.isNotEmpty()) { draft = ""; send(text) }
-                }, enabled = draft.isNotBlank() && !blocked) {
-                    Icon(Icons.AutoMirrored.Filled.Send, t("Send"), tint = MaterialTheme.colorScheme.primary)
+                if (draft.isBlank()) {
+                    // Mic: first tap records, second tap sends the voice message (like iOS).
+                    IconButton(onClick = {
+                        if (recorder.isRecording) {
+                            val audio = recorder.stop()
+                            if (audio != null) upload("Couldn't send the voice message. Please try again.") { Db.sendVoice(otherId, audio) }
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            if (!recorder.start()) error = "Couldn't start recording. Please try again."
+                        } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }, enabled = !blocked && !uploading) {
+                        if (recorder.isRecording) Icon(Icons.Filled.Stop, t("Send"), tint = LT.Red)
+                        else Icon(Icons.Filled.Mic, t("Voice Message"), tint = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    IconButton(onClick = {
+                        val text = draft.trim()
+                        if (text.isNotEmpty()) { draft = ""; send(text) }
+                    }, enabled = !blocked) {
+                        Icon(Icons.AutoMirrored.Filled.Send, t("Send"), tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -512,7 +575,34 @@ private fun MessageBubble(
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                 val image = m.attachments.firstOrNull { it.type == "image" }
-                if (m.type == "image" && image != null) {
+                val audio = m.attachments.firstOrNull { it.type == "audio" }
+                val doc = m.attachments.firstOrNull { it.type == "document" }
+                val textColor = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface
+                if (m.type == "audio") {
+                    val url = rememberMediaUrl(audio?.url)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = url != null) { if (url != null) VoiceNotePlayer.toggle(m.id, url) }
+                    ) {
+                        Icon(if (VoiceNotePlayer.playingId == m.id) Icons.Filled.Stop else Icons.Filled.PlayArrow, null, tint = textColor)
+                        Text(" " + t("Voice Message"), color = textColor, fontSize = 16.sp)
+                    }
+                } else if (m.type == "file" && doc != null) {
+                    val context = LocalContext.current
+                    val url = rememberMediaUrl(doc.url)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = url != null) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        }
+                    ) {
+                        Icon(Icons.Filled.InsertDriveFile, null, tint = textColor)
+                        Column(Modifier.padding(start = 6.dp)) {
+                            Text(doc.name.ifBlank { t("Document") }, color = textColor, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (doc.size > 0) Text("%.1f MB".format(doc.size / 1_048_576.0), color = textColor.copy(alpha = 0.7f), fontSize = 11.sp)
+                        }
+                    }
+                } else if (m.type == "image" && image != null) {
                     val url = rememberMediaUrl(image.url)
                     if (url != null) {
                         AsyncImage(

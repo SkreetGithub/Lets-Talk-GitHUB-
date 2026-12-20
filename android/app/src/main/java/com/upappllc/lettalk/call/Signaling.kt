@@ -83,7 +83,7 @@ object Signaling {
             .put("participants", JSONArray(listOf(me, calleeId.lowercase())))
         Supa.insert("calls", row)
         // Best effort, exactly like iOS. Rings an iPhone callee when its app is closed.
-        // (Android callees need FCM support in this function: see android/server-NOT-APPLIED.)
+        // Android callees are reached by their own ReadyService (Supabase Realtime / polling), no push needed.
         runCatching {
             Supa.function(
                 "send-voip-push",

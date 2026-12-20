@@ -35,6 +35,13 @@ object AppState {
     var speakerMode by mutableStateOf(false)
         private set
 
+    /** Settings › Always ready for calls: the ReadyService keeps a Realtime connection so calls ring when Let Talk is closed. */
+    var alwaysReady by mutableStateOf(true)
+        private set
+    /** We asked once to exempt Let Talk from battery optimisation. */
+    var batteryAsked by mutableStateOf(false)
+        private set
+
     /** People I've blocked (blocks table). */
     var blocked by mutableStateOf<Set<String>>(emptySet())
 
@@ -50,6 +57,9 @@ object AppState {
         provider = prefs.getString("provider", null)
         aiConsent = prefs.getBoolean("aiConsent", false)
         speakerMode = prefs.getBoolean("speakerMode", false)
+        // On by default; when Google push wake-ups are built in, off by default (can be turned back on).
+        alwaysReady = prefs.getBoolean("alwaysReady", !com.upappllc.lettalk.BuildConfig.FCM_ENABLED)
+        batteryAsked = prefs.getBoolean("batteryAsked", false)
     }
 
     /** The saved language for a Context that isn't created yet (MainActivity.attachBaseContext). */
@@ -68,6 +78,8 @@ object AppState {
     fun changeSpeakTranslations(on: Boolean) { speakTranslations = on; prefs.edit().putBoolean("speakTranslations", on).apply() }
     fun changeProvider(value: String?) { provider = value; prefs.edit().putString("provider", value).apply() }
     fun changeAiConsent(on: Boolean) { aiConsent = on; prefs.edit().putBoolean("aiConsent", on).apply() }
+    fun changeAlwaysReady(on: Boolean) { alwaysReady = on; prefs.edit().putBoolean("alwaysReady", on).apply() }
+    fun markBatteryAsked() { batteryAsked = true; prefs.edit().putBoolean("batteryAsked", true).apply() }
     fun changeSpeakerMode(on: Boolean) { speakerMode = on; prefs.edit().putBoolean("speakerMode", on).apply() }
 
     fun signedOut() {

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Base64
 import com.upappllc.lettalk.BuildConfig
+import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.demo.DemoBackend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,7 +53,7 @@ object Supa {
     /** Where Supabase sends the user back after Google (already allowed for the iPhone app). */
     const val AUTH_CALLBACK = "lettalk://auth-callback"
 
-    val isConfigured: Boolean get() = anonKey.isNotBlank()
+    val isConfigured: Boolean get() = anonKey.isNotBlank() || Demo.on
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -150,6 +152,7 @@ object Supa {
     // ---------------------------------------------------------------- Auth
 
     suspend fun signIn(email: String, password: String): Session {
+        if (Demo.on) return demoSignIn()
         val body = JSONObject().put("email", email.trim()).put("password", password)
         val text = execute(base("/auth/v1/token?grant_type=password", null).post(body.json()).build())
         return parseSession(JSONObject(text)).also { saveSession(it) }
@@ -186,8 +189,14 @@ object Supa {
         }
     }
 
+    /** Demo mode only: a pretend session kept in memory (never saved, never sent anywhere). */
+    fun demoSignIn(): Session {
+        check(Demo.on)
+        return Session("demo", "demo", Long.MAX_VALUE / 2, DemoBackend.ME, DemoBackend.me.email).also { session = it }
+    }
+
     /** Forget the session locally (e.g. after the account was deleted on the server). */
-    fun clearSession() = saveSession(null)
+    fun clearSession() { if (Demo.on) session = null else saveSession(null) }
 
     // Sign in with Google: OAuth + PKCE in a Custom Tab, back through lettalk://auth-callback.
     private var pkceVerifier: String?

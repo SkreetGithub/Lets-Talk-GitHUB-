@@ -19,7 +19,7 @@ import com.upappllc.lettalk.R
 /**
  * Rings on screen when a call comes in while Let Talk is in the background (but still running):
  * a full-screen "Incoming call" notification that opens the call screen.
- * When the app has been closed, only a push can wake it (FCM: see android/STATUS.md).
+ * When the app has been closed, the "Always ready for calls" service (ReadyService) keeps it listening.
  */
 object IncomingCallNotifier {
     private const val CHANNEL = "lettalk_incoming"

@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.demo.DemoBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -193,11 +195,12 @@ object CallManager {
         status = CallStatus.Incoming
         startRinging()
         IncomingCallNotifier.show(call?.otherName ?: "Let Talk", row.isVideo, row.id)
+        Telecom.reportIncoming(row.id, call?.otherName ?: "Let Talk", row.isVideo)
         watchCall(row.id)
         startTimeout(row.id) { finish(CallStatus.Ended) }
     }
 
-    /** Incoming call from a push (FCM, when the server supports it): ring now. */
+    /** Incoming call reported by ReadyService (Realtime) or a notification tap: ring now. */
     fun onIncomingPush(callId: String) {
         scope.launch {
             if (call?.id == callId || isBusy || callId in handledIncoming) return@launch
@@ -213,6 +216,7 @@ object CallManager {
     fun startCall(otherUserId: String, otherName: String, otherPhoto: String?, isVideo: Boolean) {
         if (isBusy) { errorMessage = "You're already in a call."; return }
         if (otherUserId.lowercase() == Supa.userId) { errorMessage = "You can't call your own number."; return }
+        if (Demo.on) { demoCall(otherUserId, otherName, otherPhoto, isVideo); return }
         scope.launch {
             resetState()
             status = CallStatus.Initiating
@@ -227,6 +231,7 @@ object CallManager {
                 activeCallId = callId
                 call = call?.copy(id = callId)
                 CallService.start(appContext, otherName)
+                Telecom.placeOutgoing(callId, otherName, isVideo)
                 createPeer(config)
                 createTracks(isVideo)
                 createDataChannel()
@@ -282,6 +287,7 @@ object CallManager {
     }
 
     fun hangUp() {
+        if (Demo.on) { scope.launch { finish(CallStatus.Ended) }; return }
         val id = activeCallId ?: call?.id
         if (!isBusy || id.isNullOrEmpty()) { scope.launch { finish(CallStatus.Ended) }; return }
         status = CallStatus.Ending
@@ -297,7 +303,9 @@ object CallManager {
 
     /** Mute silences me completely: the mic track AND live translation (iOS setMuted). */
     fun mute(value: Boolean) {
+        if (muted == value) return
         muted = value
+        runCatching { Telecom.connection?.onMuteFromApp(value) }
         localAudio?.setEnabled(!value)
         LiveTranslation.applyMute(value)
     }
@@ -323,9 +331,42 @@ object CallManager {
     @Suppress("DEPRECATION")
     fun setSpeaker(on: Boolean) {
         speakerOn = on
+        if (Demo.on) return
+        // While Android's call system owns the call, it routes the audio (incl. Bluetooth).
+        if (Telecom.setSpeaker(on)) return
         val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.mode = AudioManager.MODE_IN_COMMUNICATION
         am.isSpeakerphoneOn = on
+    }
+
+    /** Android's call system switched speaker/earpiece/Bluetooth (e.g. from a headset). */
+    fun onSystemAudioRoute(speaker: Boolean) { speakerOn = speaker }
+
+    /** Muted from a headset or the car. */
+    fun onSystemMute(value: Boolean) {
+        if (value == muted) return
+        muted = value
+        localAudio?.setEnabled(!value)
+        LiveTranslation.applyMute(value)
+    }
+
+    // ------------------------------------------------------------------ Demo mode (no server)
+
+    /** Demo only: rings for a moment, "connects", and shows a translated subtitle from the other person. */
+    private fun demoCall(otherUserId: String, otherName: String, otherPhoto: String?, isVideo: Boolean) {
+        scope.launch {
+            resetState()
+            activeCallId = "demo-call"
+            call = ActiveCall("demo-call", otherUserId.lowercase(), otherName, otherPhoto, isVideo, incoming = false)
+            videoOn = false
+            status = CallStatus.Initiating
+            delay(2500)
+            if (activeCallId != "demo-call" || status != CallStatus.Initiating) return@launch
+            connectedAt = System.currentTimeMillis()
+            status = CallStatus.Connected
+            delay(1200)
+            LiveTranslation.demoSubtitle(DemoBackend.CALL_SUBTITLE, "Spanish")
+        }
     }
 
     fun switchCamera() {
@@ -524,6 +565,7 @@ object CallManager {
                 if (status != CallStatus.Ending) {
                     if (connectedAt == null) connectedAt = System.currentTimeMillis()
                     status = CallStatus.Connected
+                    Telecom.setActive()
                     cancelTimeout()
                     LiveTranslation.start()
                 }
@@ -661,6 +703,7 @@ object CallManager {
         signalJob?.cancel(); signalJob = null
         watchJob?.cancel(); watchJob = null
         LiveTranslation.stop()
+        Telecom.ended(missedOrRejected = final == CallStatus.Ended && connectedAt == null && call?.incoming == true)
         withContext(Dispatchers.Default) { cleanupMedia() }
         CallService.stop(appContext)
         @Suppress("DEPRECATION")

@@ -18,6 +18,12 @@ val localProps = Properties().apply {
 fun clientValue(name: String, default: String = ""): String =
     (localProps.getProperty(name) ?: (project.findProperty(name) as String?) ?: System.getenv(name) ?: default).trim()
 
+// Google push (FCM) is OPTIONAL and only a wake-up signal: it is switched on only when
+// android/app/google-services.json exists (see android/server-NOT-APPLIED/SETUP_FCM.md).
+// Without the file the app builds normally and relies on the "Always ready for calls" service.
+val fcmEnabled = file("google-services.json").exists()
+if (fcmEnabled) apply(plugin = "com.google.gms.google-services")
+
 val supabaseUrl = clientValue("LETTALK_SUPABASE_URL", "https://tbjsaubpwyloyjpiibbr.supabase.co")
 val supabaseAnonKey = clientValue("LETTALK_SUPABASE_ANON_KEY")
 
@@ -33,6 +39,8 @@ android {
         versionName = "1.0"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -87,4 +95,13 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // Calls (same WebRTC as the iPhone app, Google's libwebrtc).
     implementation("io.getstream:stream-webrtc-android:1.1.1")
+    // Optional Google push wake-up (inactive unless google-services.json is added). Nothing is stored in Firebase.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
+
+    // Emulator UI tests (demo mode, no server).
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

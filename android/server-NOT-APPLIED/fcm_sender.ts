@@ -11,7 +11,8 @@
 // Android expects DATA-ONLY messages (no "notification" block) so the app's
 // FirebaseMessagingService always runs and can ring with a full-screen call screen:
 //   call:    { type: "call", call_id, caller_id, caller_name, video: "1"|"0" }  priority HIGH, ttl 0
-//   message: { type: "message", message_id, chat_id, sender_id, title, body }   priority HIGH
+//   message: { type: "message", message_id, chat_id }                             priority HIGH
+// Only IDs travel through Google; the app reads the call/message itself from Supabase.
 import { SignJWT, importPKCS8 } from "https://esm.sh/jose@5";
 
 let cached: { token: string; exp: number; project: string } | null = null;
