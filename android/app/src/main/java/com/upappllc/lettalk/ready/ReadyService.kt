@@ -74,6 +74,8 @@ class ReadyService : Service() {
         startInForeground()
         if (socket == null) connect()
         if (pollJob?.isActive != true) startPolling()
+        // Group invites (flag on): polled by GroupCallManager while this service keeps Let Talk alive.
+        com.upappllc.lettalk.group.GroupCallManager.startWatchingIncoming()
         return START_STICKY
     }
 

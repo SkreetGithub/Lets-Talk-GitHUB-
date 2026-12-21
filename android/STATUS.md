@@ -45,6 +45,31 @@ database, storage, function or secret was changed.
 - **Realtime needs a server change** to be instant (`server-NOT-APPLIED/supabase_migration_v11_realtime_calls_messages.sql`); until then it rings via the 15 s poll.
 - **Firebase-free alternative for later:** UnifiedPush (e.g. with an ntfy server) — open protocol, works on phones without Google services; would need a small sender in the push functions.
 
+## Group calls (branch `android/group-calls`) — OFF by default
+
+Up to 4 people, mesh WebRTC, following **docs/GROUP_CALLS_SPEC.md** exactly (shared with iPhone and
+desktop; on `feat/group-calls-spec`). Turned on only by building with `LETTALK_GROUP_CALLS=true`
+(Gradle property / env / local.properties), because it needs the server migration
+`docs/NOT_APPLIED_09_group_calls.sql` (+ optional `docs/NOT_APPLIED_10_send-group-call-push`) —
+**not applied**; Android reuses those files and adds no server changes of its own.
+1-on-1 calls are untouched (the only hooks: a `{"type":"group"}` packet on the 1-on-1 channel and
+"busy" checks).
+
+- "New group call" in Contacts (pick up to 3) and "Add person" during a 1-on-1 call (both people
+  move into a new group call; the 1-on-1 ends when the group link is up, 15 s fallback).
+- Incoming group ringing (poll 1.5 s, also kept alive by the always-ready service), roster poll,
+  per-recipient signals, newest joiner offers, polite/impolite glare rule, ICE restart, `bye`.
+- Grid 1 / 2 / 2×2 with my camera as a tile, yellow ring on the active speaker (audio levels),
+  per-speaker translated subtitles ("send once, translate on receive"), translated voice for the
+  active speaker only (queue ≤ 3, 8 s), that speaker ducked to 25 %.
+- Adaptive video: 720p/30/1.5 Mbps for 2 people, 360p/15/500 kbps for 3–4, audio priority,
+  automatic audio-only fallback (< 300 kbps for 10 s, back after 30 s ≥ 800 kbps), manual "Audio only".
+- Android call system: group calls appear as one Telecom call (answer/decline/hang up from
+  Bluetooth/car).
+- `group_call_devices` row registered after sign-in (removed on sign-out).
+- Emulator screenshots (demo mode): `g01_group_pick_people`, `g02_group_grid_2x2_subtitles`,
+  `g03_one_to_one_add_person`, `g04_group_after_add_person`.
+
 ## Build
 
 - GitHub Actions builds `app-debug.apk` on every push to `android/*` (Actions → "Android build" → artifact `LetTalk-android-test`).

@@ -57,6 +57,8 @@ object PushWakeUp {
         if (!available || Supa.session == null) return
         when (data["type"]) {
             "call" -> data["call_id"]?.let { CallManager.onIncomingPush(it) }
+            // Group invite wake-up: never treated as a 1-on-1 call; the group poll finds the invite.
+            "group_call" -> com.upappllc.lettalk.group.GroupCallManager.startWatchingIncoming()
             "message" -> scope.launch {
                 val id = data["message_id"] ?: return@launch
                 val row = runCatching {

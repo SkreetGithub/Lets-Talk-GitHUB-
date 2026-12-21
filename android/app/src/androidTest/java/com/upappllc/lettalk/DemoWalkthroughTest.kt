@@ -43,6 +43,7 @@ class DemoWalkthroughTest {
     private val context: Context = instrumentation.targetContext
     private val shots = File(context.filesDir, "screenshots").apply { mkdirs() }
     private var step = 0
+    private var prefix = "a"   // a = main walkthrough, g = group calls, t = tour
 
     @Before
     fun setUp() {
@@ -58,7 +59,7 @@ class DemoWalkthroughTest {
     private fun shot(name: String) {
         device.waitForIdle()
         Thread.sleep(600)
-        device.takeScreenshot(File(shots, "%02d_%s.png".format(++step, name)))
+        device.takeScreenshot(File(shots, String.format(Locale.US, "%s%02d_%s.png", prefix, ++step, name)))
     }
 
     private fun waitFor(selector: BySelector, what: String, timeout: Long = 20_000): UiObject2 =
@@ -195,6 +196,7 @@ class DemoWalkthroughTest {
     /** Group calls (demo mode): New group call from Contacts → 2×2 grid; "Add person" during a 1-on-1 call. */
     @Test
     fun groupCallGrid() {
+        prefix = "g"
         context.startActivity(
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
