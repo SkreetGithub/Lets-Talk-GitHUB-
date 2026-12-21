@@ -186,7 +186,7 @@ fun TourOverlay(userId: String?) {
         }
         val gap = if (target == null) 0.dp else with(density) {
             (if (below) target.bottom + 16.dp.toPx() else (size.height - target.top) + 16.dp.toPx()).toDp()
-        }
+        }.coerceAtLeast(0.dp)
         val title = s(titleRes(step))
         val body = s(bodyRes(step))
         val counter = s(R.string.tour_counter, n, total)
@@ -196,7 +196,7 @@ fun TourOverlay(userId: String?) {
             shadowElevation = 8.dp,
             modifier = Modifier
                 .align(align)
-                .systemBarsPadding()
+                .then(if (target == null) Modifier.systemBarsPadding() else Modifier)
                 .padding(start = 20.dp, end = 20.dp, top = if (below) gap else 0.dp, bottom = if (!below && target != null) gap else 0.dp)
                 .widthIn(max = 420.dp)
                 // Announced as a dialog: "Step 2 of 7, Calls, …".
