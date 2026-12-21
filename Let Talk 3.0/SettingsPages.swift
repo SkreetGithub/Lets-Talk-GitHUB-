@@ -391,6 +391,7 @@ struct HelpLegalSettingsPage: View {
     var body: some View {
         List {
             Section {
+                if ProductTour.isEnabled { TourReplayRow() }
                 Link(destination: LegalURLs.support) {
                     Label("Help & Support", systemImage: "questionmark.circle")
                 }

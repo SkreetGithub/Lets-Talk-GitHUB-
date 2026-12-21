@@ -148,6 +148,9 @@ extension CallKitManager: PKPushRegistryDelegate {
                       completion: @escaping () -> Void) {
         // iOS requires every VoIP push to be reported to CallKit right away.
         let dict = payload.dictionaryPayload
+        // Group-call pushes ("type": "group_call") are reported by their own handler, which always
+        // reports to CallKit and calls completion. Returns false for every 1-on-1 push.
+        if GroupCallPushRouter.shared.handleIfGroupPush(dict, completion: completion) { return }
         let callId = (dict["call_id"] as? String) ?? UUID().uuidString
         let name = (dict["caller_name"] as? String) ?? "Let Talk"
         let video = (dict["video"] as? Bool) ?? false

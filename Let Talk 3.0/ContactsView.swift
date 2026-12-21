@@ -28,6 +28,11 @@ struct ContactsView: View {
                         placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search contacts")
             .toolbar {
+                if GroupCallsFeature.isEnabled {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NewGroupCallButton()
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { showAddContact = true }) {
                         Image(systemName: "person.badge.plus")

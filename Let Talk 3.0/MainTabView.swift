@@ -114,6 +114,7 @@ struct MainTabView: View {
         .onDisappear {
             tabViewModel.cleanupUserPresence()
         }
+        .letTalkAddOns(showSettings: $showSettings)   // product tour + group calls (Onboarding/, GroupCalls/)
         .sheet(isPresented: $showNewChat) {
             NewChatView()
                 .environmentObject(authManager)
@@ -222,6 +223,7 @@ struct CustomTabBar: View {
                     TabButton(tab: tab,
                              selectedTab: $selectedTab,
                              namespace: namespace)
+                    .tourTarget(tab.tourTarget)
                 }
                 
                 // Quick Actions Button
@@ -244,6 +246,7 @@ struct CustomTabBar: View {
                     .frame(height: 50)
                 }
                 .buttonStyle(PlainButtonStyle())
+                .tourTarget(.settings)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)

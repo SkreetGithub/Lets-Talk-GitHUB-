@@ -191,6 +191,11 @@ struct CallInterfaceView: View {
                     )
                     .frame(maxWidth: .infinity)   // equal share of the row: evenly spaced
                     
+                    if GroupCallsFeature.isEnabled && callManager.callStatus == .connected {
+                        AddPersonCallButton()
+                            .frame(maxWidth: .infinity)
+                    }
+                    
                     if callManager.isVideoEnabled {
                         CallControlButton(
                             icon: "camera.rotate.fill",

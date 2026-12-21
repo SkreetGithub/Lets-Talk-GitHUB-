@@ -224,6 +224,7 @@ final class AuthManager: ObservableObject {
     }
 
     func signOut() async throws {
+        await GroupCallCoordinator.shared.stopForSignOut()   // no-op unless group calls are on
         do {
             try await client.auth.signOut()
             await MainActor.run {

@@ -646,6 +646,7 @@ extension WebRTCCallManager: RTCDataChannelDelegate {
     func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
         let data = buffer.data
         if handleVideoPacket(data) { return }
+        if GroupCallUpgrade.handleOneToOnePacket(data) { return }   // false unless group calls are on
         Task { @MainActor in
             LiveTranslationSession.shared.handleIncoming(data)
         }
