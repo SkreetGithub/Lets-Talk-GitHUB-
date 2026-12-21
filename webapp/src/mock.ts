@@ -110,7 +110,7 @@ export function applyMock(core: LetTalkCore, mode: string) {
 }
 
 /** A fake camera: a colored canvas with the person's initials, animated. */
-function fakeCamera(label: string, hue: number): MediaStream {
+function fakeCamera(label: string, hue: number, selfView = false): MediaStream {
   const c = document.createElement("canvas");
   c.width = 640; c.height = 360;
   const g = c.getContext("2d")!;
@@ -123,7 +123,10 @@ function fakeCamera(label: string, hue: number): MediaStream {
     g.fillStyle = grd; g.fillRect(0, 0, 640, 360);
     g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.arc(320, 170 + Math.sin(t * 2) * 4, 70, 0, Math.PI * 2); g.fill();
     g.fillStyle = `hsl(${hue} 50% 30%)`; g.font = "bold 56px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+    // The self view is shown mirrored (like a selfie camera), so draw the label pre-flipped to read correctly.
+    if (selfView) { g.save(); g.translate(640, 0); g.scale(-1, 1); }
     g.fillText(label, 320, 172 + Math.sin(t * 2) * 4);
+    if (selfView) g.restore();
     requestAnimationFrame(draw);
   };
   draw();
@@ -141,7 +144,7 @@ function mockGroup(core: LetTalkCore, incoming: boolean) {
     return;
   }
   const peers = Object.fromEntries(ids.map((id, i) => [id, { userId: id, status: "connected" as const, stream: fakeCamera(["LF", "KW", "AH"][i], [280, 200, 20][i]), videoOn: i !== 2, level: 0 }]));
-  core.group.state.set((s) => ({ ...s, status: "active", callId: "G1", kind: "video", hostId: "me", members, peers, localStream: fakeCamera("SR", 45), cameraOn: true, activeSpeaker: "u-lucia" }));
+  core.group.state.set((s) => ({ ...s, status: "active", callId: "G1", kind: "video", hostId: "me", members, peers, localStream: fakeCamera("SR", 45, true), cameraOn: true, activeSpeaker: "u-lucia" }));
   core.groupLive.state.set((s) => ({ ...s, active: true, speaking: "u-lucia",
     peerLanguages: { "u-lucia": "es", "u-kenji": "ja", "u-amira": "ar" },
     lines: { "u-lucia": { text: "Let's meet at the station at eight.", original: "Nos vemos en la estación a las ocho.", at: Date.now() },

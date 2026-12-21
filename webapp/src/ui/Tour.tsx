@@ -110,7 +110,7 @@ export function Tour() {
       ) : <div className="tour-dim" aria-hidden="true" />}
       <div ref={box} className={"tour-tip" + (arrow ? " arrow-" + arrow : "")} style={style} role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
         <div className="tour-count">{s.of.replace("{0}", String(i + 1)).replace("{1}", String(steps.length))}</div>
-        {step.key === "subtitles" && <div className="tour-demo" aria-hidden="true"><span>¿Dónde nos vemos?</span><b>Where should we meet?</b></div>}
+        {step.key === "subtitles" && <div className="tour-demo" aria-hidden="true" dir="ltr"><span>¿Dónde nos vemos?</span><b>Where should we meet?</b></div>}
         <h3 id="tour-title">{title}</h3>
         <p id="tour-body">{body}</p>
         <div className="tour-dots" aria-hidden="true">{steps.map((_, k) => <i key={k} className={k === i ? "on" : ""} />)}</div>
