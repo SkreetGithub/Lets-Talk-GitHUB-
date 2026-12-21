@@ -33,6 +33,10 @@ object L10n {
 
     fun use(context: Context) { res = context.resources }
 
+    /** A string resource in the app's language (tour strings, strings_tour.xml). */
+    fun string(id: Int, vararg args: Any): String =
+        runCatching { res?.let { r -> if (args.isEmpty()) r.getString(id) else r.getString(id, *args) } }.getOrNull() ?: ""
+
     fun get(key: String, vararg args: Any): String {
         val r = res
         val id = L10N_KEYS[key]

@@ -96,6 +96,9 @@ import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.SettingsRow
 import com.upappllc.lettalk.ui.components.loadJpeg
 import com.upappllc.lettalk.ui.t
+import com.upappllc.lettalk.ui.L10n
+import com.upappllc.lettalk.R
+import androidx.compose.material.icons.filled.Explore
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -125,7 +128,7 @@ object LetTalkQR {
 
 /** Settings: a menu with arrows into each page, same layout as the iPhone app. */
 @Composable
-fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit) {
+fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTour: () -> Unit = {}) {
     var page by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -171,6 +174,9 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit) {
             SettingsRow(Icons.Filled.RecordVoiceOver, LT.Purple, t("Translated Voice"), voiceLabel(profile?.effectiveVoiceId)) { page = "voice" }
             SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, t("Audio & Video")) { page = "audio" }
             SettingsRow(Icons.Filled.Block, Color(0xFF5856D6), t("Blocked Users"), showDivider = false) { page = "blocked" }
+        }
+        SettingsGroup(L10n.string(R.string.tour_help)) {
+            SettingsRow(Icons.Filled.Explore, LT.Orange, L10n.string(R.string.tour_show_me), showDivider = false) { onShowTour() }
         }
         SettingsGroup {
             SettingsRow(Icons.Filled.PrivacyTip, Color.Gray, t("Privacy Policy")) { uri.openUri(PRIVACY_URL) }

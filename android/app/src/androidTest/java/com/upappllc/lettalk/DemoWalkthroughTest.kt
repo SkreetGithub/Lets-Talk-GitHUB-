@@ -14,6 +14,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.demo.DemoBackend
+import com.upappllc.lettalk.ui.tour.Tour
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -104,6 +106,8 @@ class DemoWalkthroughTest {
 
     @Test
     fun demoWalkthrough() {
+        // The first-run tour shows once per user: make sure it shows in this run.
+        Tour.resetSeen(context, DemoBackend.ME)
         // Launch in demo mode.
         context.startActivity(
             Intent(context, MainActivity::class.java)
@@ -119,6 +123,18 @@ class DemoWalkthroughTest {
         fields[0].text = "demo@lettalk.app"
         fields[1].text = "demo1234"
         text("Sign In").click()
+
+        // 1b. First-run product tour: one screenshot per step, then "Got it".
+        text("Next")
+        val steps = Tour.steps
+        steps.forEachIndexed { i, id ->
+            textContains("${i + 1} of ${steps.size}")
+            prefix = "t"
+            shot("tour_${i + 1}_$id")
+            prefix = "a"
+            text(if (i == steps.lastIndex) "Got it" else "Next").click()
+        }
+        device.wait(Until.gone(By.text("Got it")), 5_000)
 
         // 2. Chats (last message already translated into English)
         textContains("Maria Lopez")
@@ -209,6 +225,7 @@ class DemoWalkthroughTest {
             fields[1].text = "demo1234"
             text("Sign In").click()
         }
+        device.wait(Until.findObject(By.text("Skip")), 4_000)?.click()
         text("Contacts").click()
         desc("New group call").click()
         textContains("Maria Lopez").click()

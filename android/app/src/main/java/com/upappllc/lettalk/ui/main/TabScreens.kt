@@ -74,6 +74,7 @@ import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatDuration
 import com.upappllc.lettalk.ui.components.formatTime
 import com.upappllc.lettalk.ui.t
+import com.upappllc.lettalk.ui.tour.tourTarget
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -203,7 +204,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
     Column(Modifier.fillMaxSize()) {
         LargeTitle(t("Contacts")) {
             if (onGroupCall != null) {
-                IconButton(onClick = { pickGroup = true }) { Icon(Icons.Filled.Groups, "New group call", tint = LT.Green) }
+                IconButton(onClick = { pickGroup = true }, modifier = Modifier.tourTarget("group")) { Icon(Icons.Filled.Groups, "New group call", tint = LT.Green) }
             }
             IconButton(onClick = onAdd) { Icon(Icons.Filled.PersonAdd, t("Add Contact"), tint = LT.Green) }
         }

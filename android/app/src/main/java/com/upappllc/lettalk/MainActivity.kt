@@ -59,6 +59,11 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.NotSignedInException
 import com.upappllc.lettalk.data.Supa
 import com.upappllc.lettalk.ui.L10n
+import com.upappllc.lettalk.ui.tour.Tour
+import com.upappllc.lettalk.ui.tour.TourOverlay
+import com.upappllc.lettalk.ui.tour.tourTarget
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.delay
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.ready.PushWakeUp
@@ -229,6 +234,8 @@ fun LetTalkApp() {
     }
 
     Box(Modifier.fillMaxSize()) {
+        // While the tour runs, TalkBack only sees the tour's tooltip.
+        Box(Modifier.fillMaxSize().then(if (Tour.active) Modifier.clearAndSetSemantics { } else Modifier)) {
         NavHost(navController = nav, startDestination = Routes.SPLASH) {
             composable(Routes.SPLASH) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -287,6 +294,8 @@ fun LetTalkApp() {
             }
         }
 
+        }
+        TourOverlay(Supa.userId)
         if (CallManager.call != null && CallManager.status != CallStatus.Idle) CallScreen()
         if (GroupCallManager.status != GroupStatus.Idle) GroupCallScreen()
 
@@ -321,6 +330,11 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
         ReadyService.start(context)
         PushWakeUp.register()
         GroupCallManager.startWatchingIncoming()
+        // First-run product tour, once per user on this phone, never over a call.
+        Supa.userId?.let { me ->
+            delay(600)
+            if (!Tour.seen(context, me) && !CallManager.isBusy && !GroupCallManager.isBusy) { selected = 0; Tour.start() }
+        }
         GroupSignaling.registerDevice(context)
         if (!Demo.on && AppState.alwaysReady && !AppState.batteryAsked && !ReadyService.isIgnoringBatteryOptimizations(context)) askBattery = true
         CallManager.startWatchingIncoming()
@@ -353,6 +367,13 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
             NavigationBar {
                 tabs.forEachIndexed { i, tab ->
                     NavigationBarItem(
+                        modifier = when (i) {
+                            0 -> Modifier.tourTarget("chats")
+                            1 -> Modifier.tourTarget("call")
+                            2 -> Modifier.tourTarget("contacts")
+                            4 -> Modifier.tourTarget("settings")
+                            else -> Modifier
+                        },
                         selected = selected == i,
                         onClick = { selected = i },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
@@ -388,7 +409,8 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                         ReadyService.stop(context)
                         nav.goTo(Routes.SIGN_IN)
                     },
-                    onChangeNumber = { nav.navigate(Routes.CHANGE_NUMBER) }
+                    onChangeNumber = { nav.navigate(Routes.CHANGE_NUMBER) },
+                    onShowTour = { selected = 0; Tour.start() }
                 )
             }
         }
