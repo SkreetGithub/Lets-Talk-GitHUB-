@@ -134,20 +134,21 @@ anyone: Leave ──► 'bye' signal to each peer ──► set_group_call_state
 - **In-app (all platforms):** the incoming poll in §2. Ring 45 s, then
   `set_group_call_state('missed')`.
 - **App closed / phone locked:** NEW Edge Function `send-group-call-push`
-  (NOT APPLIED; to be written with this spec's server work):
+  (NOT APPLIED; source in `docs/NOT_APPLIED_10_send-group-call-push/`):
   POST `{ call_id }` with the host's JWT. For each participant in `invited` state, after the
   same checks as `send-voip-push` (not blocked; callee settings `allowCalls`,
   `notifications.calls`, `notifications.push` not false), push to **each row of
   `group_call_devices`** for that user:
   - iOS: APNs VoIP (`apns-push-type: voip`, topic `<bundle>.voip`) to `voip_token`, payload
     ```json
-    { "kind": "group", "group_call_id": "<id>", "caller_name": "<host name>",
-      "video": true, "participants": ["Ana", "Ben"] }
+    { "type": "group_call", "kind": "group", "group_call_id": "<id>", "caller_id": "<inviter id>",
+      "caller_name": "<inviter name>", "video": true, "participants": ["Ana", "Ben"] }
     ```
     **No `call_id` key** (so even a mis-routed old build can't find a 1-on-1 call with it).
-    New iOS builds must branch on `kind == "group"` in PushKit **before** anything else, report
+    New iOS builds must branch on `type == "group_call"` in PushKit **before** anything else, report
     to CallKit with a new UUID, and on Answer join the group call (not `answerCall`).
-  - Android: the same JSON to `push_token` via the Android app's wake-up channel.
+  - Android: no push yet (no FCM); the Android app's always-ready service polls and rings.
+    The function has a marked spot for an optional FCM data-message wake-up later.
   - Web: none (rings only while open; see web-push proposal).
 - The host's app calls `send-group-call-push` right after `create_group_call` /
   `invite_to_group_call` (best effort, like 1-on-1).
@@ -248,7 +249,7 @@ there's no silence. Reasons: one code path for all group calls, no renegotiation
 |---|---|---|---|
 | Register `group_call_devices` row | ✓ (no token) | ✓ + `push_token` | ✓ + **this install's** PushKit token |
 | Incoming poll + roster + per-recipient signal poll | ✓ | ✓ | ✓ |
-| PushKit `kind == "group"` branch **before** 1-on-1 handling | – | – | ✓ (CallKit: `supportsGrouping` stays false; one CallKit call per group call) |
+| PushKit `type == "group_call"` branch **before** 1-on-1 handling | – | – | ✓ (CallKit: `supportsGrouping` stays false; one CallKit call per group call) |
 | Newest-joiner offers; polite/impolite tie-break | ✓ | ✓ | ✓ |
 | `"group"` data channel; packets in §5 | ✓ | ✓ | ✓ |
 | Adaptive video + audio-only fallback | ✓ | ✓ | ✓ |
@@ -265,6 +266,5 @@ exist (feature off → no polling of them).
 ## 10. Server work to approve (NOT APPLIED)
 
 1. `docs/NOT_APPLIED_09_group_calls.sql` (tables, RLS, functions).
-2. New Edge Function `send-group-call-push` (§4). Not written yet; it copies the APNs code
-   from `send-voip-push` but reads tokens from `group_call_devices`.
+2. New Edge Function `send-group-call-push` (§4): `docs/NOT_APPLIED_10_send-group-call-push/`.
 3. Optional: Realtime publication for the two tables.
