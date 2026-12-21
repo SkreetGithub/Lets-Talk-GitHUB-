@@ -20,7 +20,8 @@ const INVITE_MAX_AGE_MS = 45_000;
 type Device = { device_id: string; user_id: string; platform: "ios" | "android" | "web"; voip_token: string | null; push_token: string | null };
 type Result = { user_id: string; device_id: string; platform: string; sent: boolean; reason?: string; status?: number };
 type Member = { user_id: string; state: string; invited_at: string };
-type ProfileRow = { id: string; name: string; settings: Record<string, any> | null };
+type CalleeSettings = { privacy?: { allowCalls?: boolean }; notifications?: { calls?: boolean; push?: boolean } };
+type ProfileRow = { id: string; name: string; settings: CalleeSettings | null };
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -66,7 +67,7 @@ Deno.serve(async (req: Request) => {
       const { data: blocked } = await admin.from("blocks").select("blocker_id")
         .or(`and(blocker_id.eq.${target},blocked_id.eq.${me}),and(blocker_id.eq.${me},blocked_id.eq.${target})`).limit(1);
       if (blocked?.length) { results.push({ user_id: target, device_id: "-", platform: "-", sent: false, reason: "blocked" }); continue; }
-      const s = byId.get(target)?.settings ?? {};
+      const s: CalleeSettings = byId.get(target)?.settings ?? {};
       if (s.privacy?.allowCalls === false || s.notifications?.calls === false || s.notifications?.push === false) {
         results.push({ user_id: target, device_id: "-", platform: "-", sent: false, reason: "calls muted by callee" });
         continue;
