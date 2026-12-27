@@ -5,18 +5,18 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.call.CallService
-import com.upappllc.lettalk.call.IceServers
 import com.upappllc.lettalk.call.IncomingCallNotifier
 import com.upappllc.lettalk.call.Telecom
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
-import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.data.Profile
 import com.upappllc.lettalk.demo.Demo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +24,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONObject
@@ -70,6 +71,14 @@ data class GroupTile(
 object GroupCallManager {
     private const val TAG = "LetTalkGroup"
     const val MAX = 4
+    /** An invite nobody answered (phone off, app never saw it) stops counting after this. */
+    private const val RING_MS = 50_000L
+    /** Someone who dropped out without leaving (battery, crash) stops counting after this. */
+    private const val GONE_MS = 45_000L
+
+    /** Supabase in the app; an in-memory server in the emulator tests. */
+    @VisibleForTesting
+    internal var server: GroupServer = GroupSignaling
 
     var status by mutableStateOf(GroupStatus.Idle)
         private set
@@ -91,7 +100,10 @@ object GroupCallManager {
         private set
     var videoPausedForBandwidth by mutableStateOf(false)
         private set
+    /** A line on the call screen. */
     var message by mutableStateOf<String?>(null)
+    /** Why a group call couldn't start: shown as an alert once the call screen is gone. */
+    var problem by mutableStateOf<String?>(null)
     var tracksVersion by mutableStateOf(0)
         private set
 
@@ -107,8 +119,18 @@ object GroupCallManager {
         var hasRemote = false
         val pending = mutableListOf<IceCandidate>()
         var connected = false
+        /** The other side's SDP session: a different one means they started over with a new connection. */
+        var remoteSession: String? = null
+        /** My candidates wait here until my offer/answer is on the server (they'd be lost if they got there first). */
+        var sdpSent = false
+        val outbox = mutableListOf<IceCandidate>()
+        val createdAt = System.currentTimeMillis()
         var disconnectedSince = 0L
+        var failed = false
         var restarts = 0
+        var lastTry = createdAt
+        var videoOn = false
+        var muted = false
         val senders = mutableListOf<RtpSender>()
     }
 
@@ -116,8 +138,17 @@ object GroupCallManager {
     private val processed = mutableSetOf<String>()
     private val announced = mutableSetOf<String>()
     private val roster = mutableMapOf<String, GroupParticipant>()
-    private val waitingSince = mutableMapOf<String, Long>()
-    private var myJoinedAt: Instant? = null
+    private val names = mutableMapOf<String, Profile>()
+    /** Since when each joined person hasn't been connected to me. */
+    private val downSince = mutableMapOf<String, Long>()
+    private val ringingSince = mutableMapOf<String, Pair<Instant?, Long>>()
+    /** They said "bye" for this stay in the call (the roster can lag behind for a second). */
+    private val saidBye = mutableMapOf<String, Instant?>()
+    private val earlyCandidates = mutableMapOf<String, MutableList<IceCandidate>>()
+    private var lastSignalAt: Instant? = null
+    private var lastServerOk = 0L
+    /** Goes up whenever a call starts or ends, so slow answers for an old call are ignored. */
+    private var session = 0
     private var config: PeerConnection.RTCConfiguration? = null
     private var localAudio: AudioTrack? = null
     var localVideo: VideoTrack? = null
@@ -136,7 +167,7 @@ object GroupCallManager {
 
     fun init(context: Context) { appContext = context.applicationContext }
 
-    private val me: String get() = Supa.userId ?: ""
+    private val me: String get() = server.myId ?: ""
 
     // =============================================================== Incoming
 
@@ -144,11 +175,19 @@ object GroupCallManager {
         if (!GroupFlag.enabled || Demo.on || incomingJob?.isActive == true) return
         incomingJob = scope.launch {
             while (isActive) {
-                if (Supa.userId != null && !isBusy && !CallManager.isBusy) {
-                    runCatching { GroupSignaling.incoming() }.getOrNull()?.forEach { (id, host, k) ->
-                        if (id in announced || isBusy || CallManager.isBusy) return@forEach
-                        announced += id
-                        showIncoming(id, host, k)
+                if (server.myId != null && !Demo.on && !isBusy && !CallManager.isBusy) {
+                    runCatching { server.incoming() }.getOrNull()?.forEach { invite ->
+                        val key = "${invite.callId}@${invite.invitedAt}"
+                        if (key in announced || isBusy || CallManager.isBusy) return@forEach
+                        announced += key
+                        if (server.isBlocked(invite.inviterId)) {
+                            runCatching { server.setState(invite.callId, "declined") }
+                            return@forEach
+                        }
+                        val name = profile(invite.hostId)?.name ?: "Let Talk"
+                        // Another call may have started while we asked for the name: ring later.
+                        if (isBusy || CallManager.isBusy) { announced -= key; return@forEach }
+                        showIncoming(invite.callId, name, invite.kind)
                     }
                 }
                 delay(1500)
@@ -156,14 +195,20 @@ object GroupCallManager {
         }
     }
 
-    private suspend fun showIncoming(id: String, host: String, k: String) {
+    fun stopWatchingIncoming() { incomingJob?.cancel(); incomingJob = null }
+
+    private suspend fun profile(id: String): Profile? {
+        names[id]?.let { return it }
+        runCatching { server.profiles(listOf(id)) }.getOrNull()?.let { names.putAll(it) }
+        return names[id]
+    }
+
+    private fun showIncoming(id: String, host: String, k: String) {
         reset()
         callId = id
         kind = k
-        hostName = Db.profiles(listOf(host))[host]?.name ?: "Let Talk"
+        hostName = host
         status = GroupStatus.Incoming
-        runCatching { GroupSignaling.setState(id, "ringing") }
-        refreshRoster()
         runCatching {
             ringtone = RingtoneManager.getRingtone(appContext, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.also { it.play() }
         }
@@ -172,72 +217,89 @@ object GroupCallManager {
         jobs += scope.launch {
             delay(45_000)
             if (status == GroupStatus.Incoming && callId == id) {
-                runCatching { GroupSignaling.setState(id, "missed") }
+                scope.launch { runCatching { server.setState(id, "missed") } }
                 finish()
             }
         }
-        jobs += scope.launch { while (isActive && status == GroupStatus.Incoming) { refreshRoster(); delay(1500) } }
+        jobs += scope.launch {
+            runCatching { server.setState(id, "ringing") }
+            while (isActive && status == GroupStatus.Incoming) { refreshRoster(); delay(1500) }
+        }
     }
 
     fun accept(video: Boolean) {
         val id = callId ?: return
         if (status != GroupStatus.Incoming) return
         stopRinging()
-        scope.launch { join(id, video, ringing = true) }
+        status = GroupStatus.Joining     // at once: a second tap must not join twice
+        val s = session
+        scope.launch { join(id, video, s) }
     }
 
     fun decline() {
         val id = callId ?: return
-        stopRinging()
-        scope.launch {
-            runCatching { GroupSignaling.setState(id, "declined") }
-            finish()
-        }
+        if (status != GroupStatus.Incoming) return
+        scope.launch { runCatching { server.setState(id, "declined") } }
+        finish()
     }
 
     // =============================================================== Start / join
 
     /** "New group call" from Contacts: me + 1–3 people. */
     fun startNew(invitees: List<String>, video: Boolean, fromCallId: String? = null) {
-        if (isBusy) { message = "You're already in a call."; return }
+        if (isBusy || CallManager.isBusy) { problem = "You're already in a call."; return }
         if (Demo.on) { demoStart(invitees, video); return }
-        scope.launch {
-            reset()
-            status = GroupStatus.Joining
-            kind = if (video) "video" else "audio"
-            try {
-                val id = GroupSignaling.create(invitees.take(MAX - 1), kind, fromCallId)
-                callId = id
-                hostName = AppState.profile?.name ?: ""
-                startMedia(video)
-                myJoinedAt = Instant.now()     // the host is joined on create
-                status = GroupStatus.InCall
-                startLoops(id)
-            } catch (e: Exception) {
-                Log.w(TAG, "create failed", e)
-                message = groupError(e)
-                finish()
-            }
+        reset()
+        status = GroupStatus.Joining
+        kind = if (video) "video" else "audio"
+        hostName = AppState.profile?.name ?: ""
+        val s = session
+        scope.launch { host(invitees, video, fromCallId, s) { groupError(it) } }
+    }
+
+    /** Creates the call on the server and goes in (the host is joined on create). */
+    private suspend fun host(invitees: List<String>, video: Boolean, fromCallId: String?, s: Int, onCreated: (String) -> Unit = {}, explain: (Throwable) -> String) {
+        try {
+            val id = server.create(invitees.take(MAX - 1), kind, fromCallId)
+            if (s != session) { tellServerILeft(id, emptyList()); return }    // hung up meanwhile
+            callId = id
+            onCreated(id)
+            goIn(id, video, s)
+        } catch (e: Exception) {
+            Log.w(TAG, "create failed", e)
+            if (s != session) return
+            callId?.let { tellServerILeft(it, emptyList()) }
+            problem = explain(e)
+            finish()
         }
     }
 
-    private suspend fun join(id: String, video: Boolean, ringing: Boolean) {
+    private suspend fun join(id: String, video: Boolean, s: Int) {
         status = GroupStatus.Joining
+        var joined = false
         try {
-            val result = GroupSignaling.setState(id, "joined")
-            if (result == "ended") { message = "Everyone left"; finish(); return }
-            myJoinedAt = Instant.now()
-            startMedia(video)
-            status = GroupStatus.InCall
-            startLoops(id)
-            // Newest joiner offers to everyone already joined (spec §3).
-            refreshRoster()
-            roster.values.filter { it.state == "joined" && it.userId != me }.forEach { offerTo(it.userId) }
+            val result = server.setState(id, "joined")
+            joined = true
+            if (s != session) { tellServerILeft(id, emptyList()); return }
+            if (result == "ended") { problem = "That group call has ended."; finish(); return }
+            goIn(id, video, s)
         } catch (e: Exception) {
             Log.w(TAG, "join failed", e)
-            message = groupError(e)
+            if (joined) tellServerILeft(id, emptyList())     // never stay behind as a ghost
+            if (s != session) return
+            problem = groupError(e)
             finish()
         }
+    }
+
+    /** I'm joined on the server: microphone, camera, then connect to people (newest joiner offers, spec §3). */
+    private suspend fun goIn(id: String, video: Boolean, s: Int) {
+        val ice = server.iceConfiguration()
+        if (s != session) return      // leave() already told the server
+        config = ice
+        startMedia(video)
+        status = GroupStatus.InCall
+        startLoops(id)
     }
 
     /** Invite one more person (max 4 in the call). */
@@ -245,7 +307,7 @@ object GroupCallManager {
         val id = callId ?: return
         if (Demo.on) { demoAdd(userId); return }
         scope.launch {
-            runCatching { GroupSignaling.invite(id, userId) }.onFailure { message = groupError(it) }
+            runCatching { server.invite(id, userId) }.onFailure { say(groupError(it)) }
             refreshRoster()
         }
     }
@@ -263,28 +325,21 @@ object GroupCallManager {
             return
         }
         scope.launch {
-            val supported = GroupSignaling.supported(listOf(one.otherId, newPersonId))
+            val supported = server.supported(listOf(one.otherId, newPersonId))
             val missing = listOf(one.otherId to one.otherName, newPersonId to newPersonName).firstOrNull { it.first.lowercase() !in supported }
             if (missing != null) {
-                message = "${missing.second} needs the latest Let Talk to join group calls."
+                problem = "${missing.second} needs the latest Let Talk to join group calls."
                 return@launch
             }
-            try {
-                reset()
-                kind = if (CallManager.videoOn) "video" else "audio"
-                val id = GroupSignaling.create(listOf(one.otherId, newPersonId), kind, one.id)
-                callId = id
-                hostName = AppState.profile?.name ?: ""
+            if (isBusy || CallManager.call?.id != one.id) return@launch
+            reset()
+            status = GroupStatus.Joining
+            kind = if (CallManager.videoOn) "video" else "audio"
+            hostName = AppState.profile?.name ?: ""
+            host(listOf(one.otherId, newPersonId), CallManager.videoOn, one.id, session, onCreated = { id ->
                 upgrade = UpgradeState(one.id, one.otherId.lowercase(), adder = true, startedAt = System.currentTimeMillis())
                 CallManager.sendData(JSONObject().put("type", "group").put("call_id", id).toString())
-                startMedia(CallManager.videoOn)
-                myJoinedAt = Instant.now()
-                status = GroupStatus.InCall
-                startLoops(id)
-            } catch (e: Exception) {
-                message = "Couldn't add people right now"
-                finish()
-            }
+            }) { "Couldn't add people right now" }
         }
     }
 
@@ -292,24 +347,37 @@ object GroupCallManager {
     fun joinFromUpgrade(groupCallId: String) {
         if (isBusy) return
         val one = CallManager.call ?: return
-        scope.launch {
-            reset()
-            callId = groupCallId
-            upgrade = UpgradeState(one.id, one.otherId.lowercase(), adder = false, startedAt = System.currentTimeMillis())
-            join(groupCallId, CallManager.videoOn, ringing = false)
-        }
+        reset()
+        callId = groupCallId
+        status = GroupStatus.Joining
+        upgrade = UpgradeState(one.id, one.otherId.lowercase(), adder = false, startedAt = System.currentTimeMillis())
+        val s = session
+        scope.launch { join(groupCallId, CallManager.videoOn, s) }
     }
 
     // =============================================================== Leave
 
+    /** Hangs up at once; the others are told in the background, even if the internet is slow or gone. */
     fun leave() {
         val id = callId
-        if (Demo.on || id == null) { scope.launch { finish() }; return }
+        if (!Demo.on && id != null && isBusy) tellServerILeft(id, peers.keys.toList())
+        finish()
+    }
+
+    private fun tellServerILeft(id: String, to: List<String>) {
         scope.launch {
-            peers.keys.toList().forEach { to -> runCatching { GroupSignaling.send(id, to, "bye") } }
-            runCatching { GroupSignaling.setState(id, "left") }
-            finish()
+            to.map { launch { runCatching { server.send(id, it, "bye") } } }.joinAll()
+            repeat(6) {
+                if (callId == id && isBusy) return@launch     // I'm back in the same call
+                if (runCatching { server.setState(id, "left") }.isSuccess) return@launch
+                delay(3000)
+            }
         }
+    }
+
+    private fun say(text: String) {
+        message = text
+        scope.launch { delay(6000); if (message == text && isBusy) message = null }
     }
 
     // =============================================================== Loops (roster, signals, stats)
@@ -318,12 +386,22 @@ object GroupCallManager {
         CallService.start(appContext, "Let Talk")
         setSpeaker(kind == "video" || AppState.speakerMode)
         GroupTranslation.start()
-        jobs += scope.launch { while (isActive && callId == id && isBusy) { refreshRoster(); syncPeers(id); delay(1500) } }
+        lastServerOk = System.currentTimeMillis()
+        jobs += scope.launch { while (isActive && callId == id && isBusy) { if (refreshRoster()) syncPeers(); delay(1500) } }
         jobs += scope.launch {
             while (isActive && callId == id && isBusy) {
-                val fresh = runCatching { GroupSignaling.signals(id) }.getOrDefault(emptyList()).filter { processed.add(it.id) }
-                (fresh.filter { it.type != "iceCandidate" } + fresh.filter { it.type == "iceCandidate" }).forEach { handleSignal(id, it) }
-                delay(500)
+                // Only signals from this stay in the call: after leaving and coming back, old ones must not run again.
+                val since = lastSignalAt?.minusSeconds(10)?.let { maxOf(it, roster[me]?.joinedAt ?: it) } ?: roster[me]?.joinedAt
+                if (since != null) {
+                    val fresh = runCatching { server.signals(id, since) }.getOrDefault(emptyList()).filter { processed.add(it.id) }
+                    fresh.mapNotNull { it.createdAt }.maxOrNull()?.let { lastSignalAt = it }
+                    val main = fresh.filter { it.type != "iceCandidate" }
+                    // After a gap several offers can wait here: only the last one from each person still counts.
+                    val lastOffer = main.filter { it.type == "offer" }.associate { it.fromId to it.id }
+                    (main.filter { it.type != "offer" || lastOffer[it.fromId] == it.id } + fresh.filter { it.type == "iceCandidate" })
+                        .forEach { handleSignal(id, it) }
+                }
+                delay(if (since == null) 100 else 500)
             }
         }
         jobs += scope.launch { while (isActive && callId == id && isBusy) { delay(1000); checkHealth(id) } }
@@ -331,45 +409,84 @@ object GroupCallManager {
         jobs += scope.launch { while (isActive && callId == id && isBusy) { delay(2000); adaptVideo() } }
     }
 
-    private suspend fun refreshRoster() {
-        val id = callId ?: return
-        val (people, ended) = runCatching { GroupSignaling.roster(id) }.getOrNull() ?: return
-        roster.clear()
-        people.forEach { roster[it.userId] = it }
-        val names = Db.profiles(people.map { it.userId })
-        people.filter { it.userId != me && it.state in setOf("invited", "ringing", "joined") }.forEach { p ->
-            val prof = names[p.userId]
-            val old = tiles[p.userId]
-            tiles[p.userId] = (old ?: GroupTile(p.userId, prof?.name ?: "Let Talk User", prof?.photoUrl, false, false, false, null))
-                .copy(name = prof?.name ?: old?.name ?: "Let Talk User")
+    /** Does this person still count: in the call, or being rung for less than 50 s. */
+    private fun counts(p: GroupParticipant): Boolean = when (p.state) {
+        "joined" -> !(saidBye.containsKey(p.userId) && saidBye[p.userId] == p.joinedAt) &&
+            System.currentTimeMillis() - (downSince[p.userId] ?: Long.MAX_VALUE) < GONE_MS
+        "invited", "ringing" -> {
+            val seen = ringingSince[p.userId]?.takeIf { it.first == p.invitedAt }
+                ?: (p.invitedAt to System.currentTimeMillis()).also { ringingSince[p.userId] = it }
+            System.currentTimeMillis() - seen.second < RING_MS
         }
-        tiles.keys.toList().filter { k -> roster[k]?.state !in setOf("invited", "ringing", "joined") }.forEach { tiles.remove(it); closePeer(it) }
-        if (ended && status == GroupStatus.InCall) { message = "Everyone left"; finish() }
-        if (status == GroupStatus.Incoming && ended) finish()
+        else -> false
     }
 
-    /** Roster-driven connections (spec §3). */
-    private suspend fun syncPeers(id: String) {
-        val mine = myJoinedAt ?: return
-        val joined = roster.values.filter { it.state == "joined" && it.userId != me }
-        for (p in joined) {
-            if (peers.containsKey(p.userId)) continue
-            val theirs = p.joinedAt ?: Instant.EPOCH
-            if (mine.isAfter(theirs)) {
-                offerTo(p.userId)
-            } else {
-                val since = waitingSince.getOrPut(p.userId) { System.currentTimeMillis() }
-                if (System.currentTimeMillis() - since > 20_000) {
-                    message = "Couldn't connect to ${tiles[p.userId]?.name ?: ""}"
-                    waitingSince[p.userId] = System.currentTimeMillis()
-                }
+    /** False when the server couldn't be reached (or the call is over). */
+    private suspend fun refreshRoster(): Boolean {
+        val id = callId ?: return false
+        val s = session
+        val (people, ended) = runCatching { server.roster(id) }.getOrNull() ?: return false
+        if (s != session) return false
+        val unknown = people.map { it.userId }.filter { it !in names }
+        if (unknown.isNotEmpty()) runCatching { server.profiles(unknown) }.getOrNull()?.let { names.putAll(it) }
+        if (s != session) return false
+        val now = System.currentTimeMillis()
+        if (now - lastServerOk > 6_000) {
+            // My own internet was gone: that wasn't the others' fault, so their clocks start again.
+            downSince.keys.toList().forEach { downSince[it] = now }
+            peers.values.forEach { it.restarts = 0; it.lastTry = 0 }
+        }
+        lastServerOk = now
+        roster.clear()
+        people.forEach { roster[it.userId] = it }
+        for (p in people) {
+            if (p.userId == me) continue
+            if (p.state == "joined" && peers[p.userId]?.connected != true) downSince.getOrPut(p.userId) { now }
+            if (p.state != "joined") {
+                downSince.remove(p.userId)
+                // A link younger than this list can be from someone who joined while the list was on its way.
+                if (now - (peers[p.userId]?.createdAt ?: now) > 4_000) closePeer(p.userId)
             }
+            if (counts(p)) updateTile(p.userId) else tiles.remove(p.userId)
+        }
+        if (status == GroupStatus.Incoming && !ended && people.none { it.state == "joined" }) {
+            // The caller gave up: don't ring for an empty call.
+            scope.launch { runCatching { server.setState(id, "missed") } }
+            finish()
+            return false
+        }
+        if (status == GroupStatus.Incoming && (ended || roster[me]?.state == "joined")) { finish(); return false }   // over, or answered on another device
+        if (ended && status == GroupStatus.InCall) { message = "Everyone left"; finish(); return false }
+        return true
+    }
+
+    /** One tile from what we know: name, connection, their camera and mute. */
+    private fun updateTile(userId: String) {
+        val prof = names[userId]
+        val p = peers[userId]
+        val old = tiles[userId]
+        val joined = roster[userId]?.state == "joined"
+        tiles[userId] = GroupTile(
+            userId, prof?.name ?: old?.name ?: "Let Talk User", prof?.photoUrl, connected = p?.connected == true,
+            videoOn = p?.videoOn == true, muted = p?.muted == true, subtitle = old?.subtitle,
+            reconnecting = (joined || p != null) && (p?.connected != true || p.disconnectedSince != 0L),
+        )
+    }
+
+    /** Roster-driven connections (spec §3). Server times only: the phone's own clock can be wrong. */
+    private suspend fun syncPeers() {
+        val mine = roster[me]?.joinedAt ?: return
+        for (p in roster.values.toList()) {
+            if (p.userId == me || p.state != "joined" || peers.containsKey(p.userId)) continue
+            if (saidBye.containsKey(p.userId) && saidBye[p.userId] == p.joinedAt) continue
+            val theirs = p.joinedAt ?: Instant.EPOCH
+            if (mine.isAfter(theirs) || (mine == theirs && me < p.userId)) offerTo(p.userId)
+            else if (System.currentTimeMillis() - (downSince[p.userId] ?: Long.MAX_VALUE) in 20_000..22_000) say("Couldn't connect to ${names[p.userId]?.name ?: ""}")
         }
         // Alone with nobody ringing → the call is over.
-        val active = roster.values.count { it.userId != me && it.state in setOf("invited", "ringing", "joined") }
-        if (active == 0 && roster.isNotEmpty() && status == GroupStatus.InCall) {
-            runCatching { GroupSignaling.setState(id, "left") }
+        if (status == GroupStatus.InCall && roster.isNotEmpty() && roster.values.none { it.userId != me && counts(it) }) {
             message = "Everyone left"
+            callId?.let { tellServerILeft(it, emptyList()) }
             finish()
         }
     }
@@ -379,60 +496,99 @@ object GroupCallManager {
             when (s.type) {
                 "offer" -> {
                     val sdp = s.sdp ?: return
+                    val theirSession = sdpSession(sdp)
                     var peer = peers[s.fromId]
-                    if (peer != null && peer.pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+                    if (peer != null && !peer.hasRemote && peer.pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
                         // Glare: the smaller user id is "impolite" and keeps its own offer.
                         if (me < s.fromId) return
                         closePeer(s.fromId)
                         peer = null
+                    } else if (peer != null && peer.hasRemote && (peer.remoteSession != theirSession || peer.pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER)) {
+                        // They started over (app restarted, or gave up on the old link): so do we.
+                        closePeer(s.fromId)
+                        peer = null
                     }
                     val p = peer ?: createPeer(s.fromId, iOffered = false)
+                    p.sdpSent = false
                     setDescription(p.pc, SessionDescription(SessionDescription.Type.OFFER, sdp), local = false)
-                    onRemoteSet(p)
+                    onRemoteSet(p, theirSession)
                     val answer = createSdp(p.pc, offer = false)
                     setDescription(p.pc, answer, local = true)
-                    GroupSignaling.send(id, s.fromId, "answer", sdp = answer.description)
+                    if (sendReliably(id, s.fromId, "answer", sdp = answer.description)) flushCandidates(id, p)
                 }
                 "answer" -> {
                     val p = peers[s.fromId] ?: return
                     val sdp = s.sdp ?: return
                     if (p.pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
                     setDescription(p.pc, SessionDescription(SessionDescription.Type.ANSWER, sdp), local = false)
-                    onRemoteSet(p)
+                    onRemoteSet(p, sdpSession(sdp))
                 }
                 "iceCandidate" -> {
-                    val p = peers[s.fromId] ?: return
                     val c = s.candidate ?: return
                     val idx = s.sdpMLineIndex ?: return
                     val ice = IceCandidate(s.sdpMid?.ifEmpty { null } ?: idx.toString(), idx, c)
-                    if (p.hasRemote) p.pc.addIceCandidate(ice) else p.pending += ice
+                    val p = peers[s.fromId]
+                    if (p == null) earlyCandidates.getOrPut(s.fromId) { mutableListOf() } += ice    // their offer is still on its way
+                    else if (p.hasRemote) p.pc.addIceCandidate(ice) else p.pending += ice
                 }
-                "bye" -> { closePeer(s.fromId); tiles.remove(s.fromId) }
+                "bye" -> {
+                    saidBye[s.fromId] = roster[s.fromId]?.joinedAt
+                    closePeer(s.fromId)
+                    tiles.remove(s.fromId)
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "signal ${s.type} from ${s.fromId} failed", e)
         }
     }
 
-    private fun onRemoteSet(p: Peer) {
+    /** The number in "o=- 4611731400430051336 2 IN IP4 …": stays the same for the life of one connection. */
+    private fun sdpSession(sdp: String): String? = Regex("(?m)^o=\\S+ (\\S+)").find(sdp)?.groupValues?.get(1)
+
+    private fun onRemoteSet(p: Peer, theirSession: String?) {
         p.hasRemote = true
-        p.pending.forEach { p.pc.addIceCandidate(it) }
+        p.remoteSession = theirSession
+        (p.pending + earlyCandidates.remove(p.userId).orEmpty()).forEach { p.pc.addIceCandidate(it) }
         p.pending.clear()
     }
 
-    private suspend fun offerTo(userId: String, iceRestart: Boolean = false) {
-        val id = callId ?: return
-        val p = if (iceRestart) peers[userId] ?: return else (peers[userId] ?: createPeer(userId, iOffered = true))
-        if (!iceRestart && p.hasRemote) return
-        val offer = createSdp(p.pc, offer = true, iceRestart = iceRestart)
-        setDescription(p.pc, offer, local = true)
-        GroupSignaling.send(id, userId, "offer", sdp = offer.description)
+    /** A dropped request must not cost the connection: up to 3 tries. */
+    private suspend fun sendReliably(id: String, to: String, type: String, sdp: String? = null, ice: IceCandidate? = null): Boolean {
+        repeat(3) {
+            if (runCatching { server.send(id, to, type, sdp, ice?.sdp, ice?.sdpMLineIndex, ice?.sdpMid) }.isSuccess) return true
+            delay(700L * (it + 1))
+            if (callId != id || !isBusy) return false
+        }
+        return false
+    }
+
+    private fun flushCandidates(id: String, p: Peer) {
+        p.sdpSent = true
+        val waiting = p.outbox.toList()
+        p.outbox.clear()
+        waiting.forEach { c -> scope.launch { sendReliably(id, p.userId, "iceCandidate", ice = c) } }
+    }
+
+    /** True when the offer reached the server. */
+    private suspend fun offerTo(userId: String, iceRestart: Boolean = false): Boolean {
+        val id = callId ?: return false
+        return try {
+            val p = if (iceRestart) peers[userId] ?: return false else peers[userId] ?: createPeer(userId, iOffered = true)
+            if (!iceRestart && p.hasRemote) return false
+            p.sdpSent = false
+            p.lastTry = System.currentTimeMillis()
+            val offer = createSdp(p.pc, offer = true, iceRestart = iceRestart)
+            setDescription(p.pc, offer, local = true)
+            sendReliably(id, userId, "offer", sdp = offer.description).also { if (it) flushCandidates(id, p) }
+        } catch (e: Exception) {
+            Log.w(TAG, "offer to $userId failed", e)
+            false
+        }
     }
 
     // =============================================================== Media
 
-    private suspend fun startMedia(video: Boolean) {
-        config = IceServers.configuration()
+    private fun startMedia(video: Boolean) {
         val f = CallManager.factory()
         localAudio = f.createAudioTrack("group-audio", f.createAudioSource(MediaConstraints()))
         val source = f.createVideoSource(false)
@@ -449,14 +605,17 @@ object GroupCallManager {
         val pc = f.createPeerConnection(config ?: PeerConnection.RTCConfiguration(emptyList()), object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
-                scope.launch { onIce(userId, state) }
+                scope.launch { onIce(peer, state) }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
             override fun onIceCandidate(c: IceCandidate?) {
                 val ice = c ?: return
-                val id = callId ?: return
-                scope.launch { runCatching { GroupSignaling.send(id, userId, "iceCandidate", candidate = ice.sdp, mLine = ice.sdpMLineIndex, mid = ice.sdpMid) } }
+                scope.launch {
+                    val id = callId ?: return@launch
+                    if (peers[userId] !== peer) return@launch
+                    if (peer.sdpSent) sendReliably(id, userId, "iceCandidate", ice = ice) else peer.outbox += ice
+                }
             }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
             override fun onAddStream(stream: MediaStream?) {}
@@ -482,6 +641,8 @@ object GroupCallManager {
         }
         peers[userId] = peer
         applyEncodings()
+        // "Audio only" and a camera that is off also count for someone who joins later.
+        if (!sendingVideo) runCatching { peer.senders.getOrNull(1)?.setTrack(null, false) }
         return peer
     }
 
@@ -495,14 +656,15 @@ object GroupCallManager {
             override fun onMessage(buffer: DataChannel.Buffer) {
                 val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
                 val text = String(bytes, Charsets.UTF_8)
-                scope.launch { onPacket(peer.userId, text) }
+                scope.launch { if (peers[peer.userId] === peer) onPacket(peer, text) }
             }
         })
         if (channel.state() == DataChannel.State.OPEN) scope.launch { onChannelOpen(peer) }
     }
 
     private fun onChannelOpen(peer: Peer) {
-        sendTo(peer, JSONObject().put("type", "video").put("on", if (cameraOn && !audioOnly && !videoPausedForBandwidth) "1" else "0"))
+        sendTo(peer, JSONObject().put("type", "video").put("on", if (sendingVideo) "1" else "0"))
+        sendTo(peer, mutePacket())
         GroupTranslation.sendLang { sendTo(peer, it) }
     }
 
@@ -515,23 +677,31 @@ object GroupCallManager {
     /** Sends a packet to every peer ("send once, translate on receive"). */
     fun broadcast(o: JSONObject) { peers.values.forEach { sendTo(it, o) } }
 
-    private fun onPacket(from: String, text: String) {
+    /** Lets the others show the "muted" icon. Not in the shared spec yet; other apps ignore types they don't know. */
+    private fun mutePacket() = JSONObject().put("type", "mute").put("on", if (muted) "1" else "0")
+
+    private fun onPacket(peer: Peer, text: String) {
+        val from = peer.userId
         val o = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (o.optString("type")) {
-            "video" -> tiles[from]?.let { tiles[from] = it.copy(videoOn = o.optString("on") == "1") }
+            "video" -> { peer.videoOn = o.optString("on") == "1"; updateTile(from) }
+            "mute" -> { peer.muted = o.optString("on") == "1"; updateTile(from) }
             "speaking" -> if (o.optString("on") == "1") activeSpeaker = from
             "lang", "subtitle" -> GroupTranslation.onPacket(from, o)
         }
     }
 
-    private fun onIce(userId: String, state: PeerConnection.IceConnectionState?) {
-        val p = peers[userId] ?: return
+    private fun onIce(p: Peer, state: PeerConnection.IceConnectionState?) {
+        val userId = p.userId
+        if (peers[userId] !== p) return      // a late word from a connection we already replaced
         when (state) {
             PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
                 p.connected = true
                 p.disconnectedSince = 0
+                p.failed = false
                 p.restarts = 0
-                tiles[userId]?.let { tiles[userId] = it.copy(connected = true, reconnecting = false) }
+                downSince.remove(userId)
+                updateTile(userId)
                 if (status == GroupStatus.InCall) Telecom.setActive()
                 // "Add person": once the group link to my 1-on-1 partner is up, end the 1-on-1 call.
                 val up = upgrade
@@ -541,37 +711,47 @@ object GroupCallManager {
                 }
             }
             PeerConnection.IceConnectionState.DISCONNECTED -> {
-                if (p.disconnectedSince == 0L) p.disconnectedSince = System.currentTimeMillis()
-                tiles[userId]?.let { tiles[userId] = it.copy(reconnecting = true) }
+                lost(p)
             }
             PeerConnection.IceConnectionState.FAILED -> {
-                p.disconnectedSince = 1L   // restart right away (checkHealth)
-                tiles[userId]?.let { tiles[userId] = it.copy(reconnecting = true) }
+                p.failed = true            // restart right away (checkHealth)
+                lost(p)
             }
             else -> {}
         }
     }
 
-    /** ICE restart (offerer side, 2 tries 5 s apart), "Add person" 15 s timeout. */
+    private fun lost(p: Peer) {
+        val now = System.currentTimeMillis()
+        if (p.disconnectedSince == 0L) p.disconnectedSince = now
+        downSince.getOrPut(p.userId) { now }
+        if (tiles.containsKey(p.userId)) updateTile(p.userId)
+    }
+
+    /**
+     * Lost links (offerer side): 2 ICE restarts 5 s apart, then a brand-new connection, again and again until
+     * the person counts as gone. The other side keeps its end and waits. Nothing is used up while my own
+     * internet is down. Also "Add person"'s 15 s timeout.
+     */
     private suspend fun checkHealth(id: String) {
         val now = System.currentTimeMillis()
-        for (p in peers.values.toList()) {
-            if (p.disconnectedSince == 0L) continue
-            val down = now - p.disconnectedSince
-            if (p.iOffered && down >= 5_000 && p.restarts < 2) {
-                p.restarts++
-                p.disconnectedSince = now
-                runCatching { offerTo(p.userId, iceRestart = true) }
-            } else if (down >= 20_000) {
+        val online = now - lastServerOk < 6_000
+        if (online) for (p in peers.values.toList()) {
+            if (!p.connected && p.disconnectedSince == 0L && now - p.createdAt > 15_000) lost(p)     // never came up
+            if (p.disconnectedSince == 0L || !p.iOffered || peers[p.userId] !== p) continue
+            if (now - p.lastTry < 5_000 || (!p.failed && now - p.disconnectedSince < 5_000)) continue
+            if (p.hasRemote && p.restarts < 2) {
+                if (offerTo(p.userId, iceRestart = true)) p.restarts++
+            } else if (now - p.lastTry >= 10_000) {
                 closePeer(p.userId)
-                if (roster[p.userId]?.state != "joined") tiles.remove(p.userId)
+                offerTo(p.userId)
             }
         }
         val up = upgrade
         if (up != null && up.adder && now - up.startedAt > 15_000) {
             upgrade = null
-            message = "Couldn't add people right now"
-            runCatching { GroupSignaling.setState(id, "left") }
+            problem = "Couldn't add people right now"
+            tellServerILeft(id, peers.keys.toList())
             finish()
         }
     }
@@ -614,12 +794,12 @@ object GroupCallManager {
                 if (bad) {
                     goodSince = 0
                     if (lowSince == 0L) lowSince = now
-                    if (!videoPausedForBandwidth && now - lowSince >= 10_000) setVideoSending(false, forBandwidth = true)
+                    if (!videoPausedForBandwidth && now - lowSince >= 10_000) { videoPausedForBandwidth = true; applyVideoSending() }
                 } else {
                     lowSince = 0
                     if (available >= 800_000) {
                         if (goodSince == 0L) goodSince = now
-                        if (videoPausedForBandwidth && now - goodSince >= 30_000) setVideoSending(true, forBandwidth = true)
+                        if (videoPausedForBandwidth && now - goodSince >= 30_000) { videoPausedForBandwidth = false; applyVideoSending() }
                     } else goodSince = 0
                 }
             }
@@ -648,9 +828,11 @@ object GroupCallManager {
         }
     }
 
-    private fun setVideoSending(on: Boolean, forBandwidth: Boolean) {
-        if (forBandwidth) videoPausedForBandwidth = !on
-        val track = if (on && cameraOn && !audioOnly) localVideo else null
+    /** My camera is on, I didn't choose "Audio only", and the network can carry it. */
+    private val sendingVideo: Boolean get() = cameraOn && !audioOnly && !videoPausedForBandwidth
+
+    private fun applyVideoSending() {
+        val track = if (sendingVideo) localVideo else null
         for (p in peers.values) {
             p.senders.getOrNull(1)?.setTrack(track, false)
         }
@@ -663,19 +845,31 @@ object GroupCallManager {
         muted = !muted
         localAudio?.setEnabled(!muted)
         GroupTranslation.applyMute(muted)
+        broadcast(mutePacket())
+    }
+
+    /** Muted or unmuted from a headset or the car. */
+    fun onSystemMute(value: Boolean) { if (value != muted) toggleMute() }
+    fun onSystemAudioRoute(speaker: Boolean) { speakerOn = speaker }
+
+    /** What really goes to one person right now: (microphone on, camera on). */
+    @VisibleForTesting
+    internal fun sendingTo(userId: String): Pair<Boolean, Boolean>? = peers[userId]?.let { p ->
+        Pair(p.senders.getOrNull(0)?.track()?.enabled() == true, p.senders.getOrNull(1)?.track()?.enabled() == true)
     }
 
     fun toggleCamera() {
         cameraOn = !cameraOn
         localVideo?.setEnabled(cameraOn)
         if (cameraOn) startCapture() else stopCapture()
-        setVideoSending(cameraOn, forBandwidth = false)
+        videoPausedForBandwidth = false
+        applyVideoSending()
         tracksVersion++
     }
 
     fun toggleAudioOnly() {
         audioOnly = !audioOnly
-        setVideoSending(!audioOnly, forBandwidth = false)
+        applyVideoSending()
     }
 
     var speakerOn by mutableStateOf(false)
@@ -758,6 +952,7 @@ object GroupCallManager {
 
     private fun closePeer(userId: String) {
         val p = peers.remove(userId) ?: return
+        if (tiles.containsKey(userId)) updateTile(userId)
         runCatching { p.channel?.unregisterObserver(); p.channel?.close() }
         runCatching { p.pc.close() }
         runCatching { p.pc.dispose() }
@@ -772,14 +967,21 @@ object GroupCallManager {
     }
 
     private fun reset() {
+        session++
         jobs.forEach { it.cancel() }; jobs.clear()
         peers.keys.toList().forEach { closePeer(it) }
-        tiles.clear(); roster.clear(); processed.clear(); waitingSince.clear()
+        tiles.clear(); roster.clear(); processed.clear()
+        downSince.clear(); ringingSince.clear(); saidBye.clear(); earlyCandidates.clear()
+        lastSignalAt = null
         activeSpeaker = null; muted = false; audioOnly = false; videoPausedForBandwidth = false
-        myJoinedAt = null; upgrade = null; message = null
+        upgrade = null; message = null; problem = null
     }
 
-    private suspend fun finish() {
+    /** Not a suspending function on purpose: it is also called from the loops it stops. */
+    private fun finish() {
+        if (!isBusy) return
+        session++
+        upgrade = null
         stopRinging()
         GroupTranslation.stop()
         jobs.forEach { it.cancel() }; jobs.clear()
@@ -790,13 +992,25 @@ object GroupCallManager {
         runCatching { videoSource?.dispose() }; videoSource = null
         localAudio = null; localVideo = null
         Telecom.ended()
-        if (!CallManager.isBusy) CallService.stop(appContext)
+        if (!CallManager.isBusy) {
+            CallService.stop(appContext)
+            // Give the phone's sound back (music apps stay quiet in call mode).
+            @Suppress("DEPRECATION")
+            if (!Demo.on) runCatching {
+                val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                am.isSpeakerphoneOn = false
+                am.mode = AudioManager.MODE_NORMAL
+            }
+        }
         status = GroupStatus.Ended
-        delay(1200)
-        if (status == GroupStatus.Ended) {
+        val s = session
+        scope.launch {
+            delay(1200)
+            if (s != session || status != GroupStatus.Ended) return@launch
             status = GroupStatus.Idle
             callId = null
             tiles.clear()
+            message = null
             cameraOn = false
         }
     }

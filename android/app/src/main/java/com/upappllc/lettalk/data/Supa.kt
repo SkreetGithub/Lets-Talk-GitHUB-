@@ -96,8 +96,16 @@ object Supa {
 
     // ---------------------------------------------------------------- HTTP
 
+    /** How far this phone's clock is from the server's (from the last answer). */
+    @Volatile
+    private var clockOffsetMs = 0L
+
+    /** The server's time: "invited less than 45 s ago" must work on a phone whose clock is wrong. */
+    fun serverNow(): java.time.Instant = java.time.Instant.now().plusMillis(clockOffsetMs)
+
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
         http.newCall(request).execute().use { response ->
+            response.headers.getDate("Date")?.let { clockOffsetMs = it.time - System.currentTimeMillis() }
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw ApiException(response.code, text)
             text

@@ -13,7 +13,7 @@ fun parseTime(raw: String?): Instant? {
         ?: runCatching { OffsetDateTime.parse(raw.replace(" ", "T")).toInstant() }.getOrNull()
 }
 
-fun nowIso(): String = Instant.now().toString()
+fun nowIso(): String = Supa.serverNow().toString()   // right even when the phone's clock is wrong
 
 fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).ifEmpty { null }
 

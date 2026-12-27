@@ -233,8 +233,8 @@ fun LetTalkApp() {
     }
 
     // Calls ring over the lock screen.
-    LaunchedEffect(CallManager.status) {
-        (context as? MainActivity)?.showOverLockScreen(CallManager.status != CallStatus.Idle)
+    LaunchedEffect(CallManager.status, GroupCallManager.status) {
+        (context as? MainActivity)?.showOverLockScreen(CallManager.status != CallStatus.Idle || GroupCallManager.status != GroupStatus.Idle)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -303,13 +303,14 @@ fun LetTalkApp() {
         if (CallManager.call != null && CallManager.status != CallStatus.Idle) CallScreen()
         if (GroupCallManager.status != GroupStatus.Idle) GroupCallScreen()
 
-        val callError = CallManager.errorMessage
-        if (callError != null && !CallManager.isBusy) {
+        val callError = CallManager.errorMessage ?: GroupCallManager.problem
+        if (callError != null && !CallManager.isBusy && (GroupCallManager.status == GroupStatus.Idle)) {
+            val close = { CallManager.errorMessage = null; GroupCallManager.problem = null }
             AlertDialog(
-                onDismissRequest = { CallManager.errorMessage = null },
+                onDismissRequest = close,
                 title = { Text(t("Can't Start Call")) },
                 text = { Text(callError) },
-                confirmButton = { TextButton(onClick = { CallManager.errorMessage = null }) { Text(t("OK")) } }
+                confirmButton = { TextButton(onClick = close) { Text(t("OK")) } }
             )
         }
     }
@@ -330,6 +331,19 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val context = LocalContext.current
     var askBattery by remember { mutableStateOf(false) }
+
+    // A group call needs the microphone; without the camera it starts as a voice call.
+    var groupPeople by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun has(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    fun goGroup(people: List<String>) {
+        if (has(Manifest.permission.RECORD_AUDIO)) GroupCallManager.startNew(people, video = has(Manifest.permission.CAMERA))
+        else GroupCallManager.problem = "Let Talk needs the microphone for calls."
+    }
+    val groupPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { goGroup(groupPeople) }
+    fun startGroup(people: List<String>) {
+        val missing = listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA).filter { !has(it) }
+        if (missing.isEmpty()) goGroup(people) else { groupPeople = people; groupPermissions.launch(missing.toTypedArray()) }
+    }
     LaunchedEffect(Unit) {
         ReadyService.start(context)
         PushWakeUp.register()
@@ -407,7 +421,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                 )
                 1 -> RecentsScreen(onCall = startCall, onMessage = { nav.navigate(Routes.chat(it)) })
                 2 -> ContactsScreen(
-                    onGroupCall = if (GroupFlag.enabled) { people -> GroupCallManager.startNew(people, video = true) } else null,
+                    onGroupCall = if (GroupFlag.enabled) { people -> startGroup(people) } else null,
                     onAdd = { nav.navigate(Routes.ADD_CONTACT) },
                     onMessage = { nav.navigate(Routes.chat(it)) },
                     onCall = startCall
@@ -416,6 +430,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                 else -> SettingsScreen(
                     onSignedOut = {
                         CallManager.stopWatchingIncoming()
+                        GroupCallManager.stopWatchingIncoming()
                         ReadyService.stop(context)
                         nav.goTo(Routes.SIGN_IN)
                     },

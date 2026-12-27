@@ -19,7 +19,7 @@ timeout 1500 adb shell am instrument -w com.upappllc.lettalk.test/androidx.test.
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
 adb logcat -d > "$OUT/logcat.txt" || true
 if ! grep -qE "^OK \([0-9]+ tests?\)" "$OUT/instrumentation.txt" || grep -q "FAILURES!!!" "$OUT/instrumentation.txt"; then
-  A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80
+  A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80; grep -E "LetTalkGroup|LetTalkTelecom" "$OUT/logcat.txt" | tail -60
 fi
 if [ "$3" = true ]; then python3 ci/store-code-check.py "$(find "$APKS" -name store-check.apk | head -1)" "$OUT" || B=1; fi
 bash ci/print-shots.sh "$OUT" "api$(adb shell getprop ro.build.version.sdk | tr -d '\r')"

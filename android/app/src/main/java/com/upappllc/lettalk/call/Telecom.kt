@@ -130,6 +130,7 @@ class LetTalkConnection(val callId: String) : Connection() {
     }
 
     private val group get() = callId.startsWith("group:")
+    private var systemMuted = false
 
     override fun onAnswer() { if (group) GroupCallManager.accept(false) else CallManager.answer() }
     override fun onAnswer(videoState: Int) {
@@ -142,8 +143,14 @@ class LetTalkConnection(val callId: String) : Connection() {
     @Deprecated("Deprecated in Java")
     override fun onCallAudioStateChanged(state: CallAudioState?) {
         state ?: return
-        CallManager.onSystemAudioRoute(state.route == CallAudioState.ROUTE_SPEAKER)
-        CallManager.onSystemMute(state.isMuted)
+        val speaker = state.route == CallAudioState.ROUTE_SPEAKER
+        if (group) GroupCallManager.onSystemAudioRoute(speaker) else CallManager.onSystemAudioRoute(speaker)
+        // Android also calls this when only the route changes (headset plugged in). Muting on the Let Talk
+        // screen isn't known to the system, so only a real change of the system's own mute counts;
+        // otherwise plugging in a headset would switch a muted microphone back on.
+        if (state.isMuted == systemMuted) return
+        systemMuted = state.isMuted
+        if (group) GroupCallManager.onSystemMute(state.isMuted) else CallManager.onSystemMute(state.isMuted)
     }
 }
 

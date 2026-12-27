@@ -10,6 +10,7 @@ import com.upappllc.lettalk.data.ChatSummary
 import com.upappllc.lettalk.data.Contact
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Profile
+import com.upappllc.lettalk.data.Supa
 import java.time.Instant
 import java.util.UUID
 
@@ -31,6 +32,16 @@ object Demo {
         on = true
         DemoBackend.reset()
         AppState.changeAiConsent(true)
+    }
+
+    /** Only for tests that need the real code after a sample-data test ran in the same process. */
+    @androidx.annotation.VisibleForTesting
+    internal fun disable() {
+        if (!on) return
+        Supa.clearSession()
+        AppState.signedOut()
+        AppState.changeAiConsent(false)
+        on = false
     }
 }
 

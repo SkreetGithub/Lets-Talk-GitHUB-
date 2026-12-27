@@ -172,13 +172,13 @@ private fun Tile(tile: GroupTile?, modifier: Modifier) {
             .semantics { contentDescription = name + if (speaking) ", speaking" else "" }
     ) {
         val showVideo = if (isMe) GroupCallManager.cameraOn && !GroupCallManager.audioOnly
-        else tile!!.videoOn && tile.connected && GroupCallManager.remoteVideo(tile.userId) != null
+        else tile!!.videoOn && tile.connected && !tile.reconnecting && GroupCallManager.remoteVideo(tile.userId) != null
         if (showVideo) {
             if (isMe) LocalVideo(Modifier.fillMaxSize()) else RemoteVideo(tile!!.userId, Modifier.fillMaxSize())
         } else {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 PersonAvatar(tile?.name ?: AppState.profile?.name ?: "?", tile?.photo ?: AppState.profile?.photoUrl, 64.dp)
-                if (tile != null && !tile.connected) {
+                if (tile != null && (!tile.connected || tile.reconnecting)) {
                     Text(t(if (tile.reconnecting) "Connecting..." else "Calling..."), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                 }
             }
@@ -193,7 +193,7 @@ private fun Tile(tile: GroupTile?, modifier: Modifier) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val mutedIcon = if (isMe) GroupCallManager.muted else tile!!.muted
-                if (mutedIcon) Icon(Icons.Filled.MicOff, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                if (mutedIcon) Icon(Icons.Filled.MicOff, "Muted", tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

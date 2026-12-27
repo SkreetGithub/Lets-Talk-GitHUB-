@@ -134,7 +134,7 @@ object Signaling {
 
     /** Calls ringing for me, created in the last 45 s (older rows are stale). */
     suspend fun incomingCalls(): List<CallRow> {
-        val cutoff = Instant.now().minusSeconds(45).toString()
+        val cutoff = Supa.serverNow().minusSeconds(45).toString()
         return Supa.select(
             "calls", "select" to "*",
             "callee_id" to "eq.${me()}", "status" to "eq.initiated",

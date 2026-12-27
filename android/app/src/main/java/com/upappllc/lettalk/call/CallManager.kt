@@ -712,9 +712,11 @@ object CallManager {
         LiveTranslation.stop()
         Telecom.ended(missedOrRejected = final == CallStatus.Ended && connectedAt == null && call?.incoming == true)
         withContext(Dispatchers.Default) { cleanupMedia() }
-        CallService.stop(appContext)
+        // "Add person": this call ends while the group call that replaces it goes on, and that one still
+        // needs the microphone service and the call sound mode.
+        if (!GroupCallManager.isBusy) CallService.stop(appContext)
         @Suppress("DEPRECATION")
-        runCatching {
+        if (!GroupCallManager.isBusy) runCatching {
             val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             am.isSpeakerphoneOn = false
             am.mode = AudioManager.MODE_NORMAL
