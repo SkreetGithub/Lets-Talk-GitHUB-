@@ -289,6 +289,20 @@ object Db {
     /** Chats this phone knows exist on the server (a chat first opened without internet isn't there yet). */
     private val opened: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** The chat's ID, once the server has the chat: it refuses messages' photos and files for a chat it doesn't know. */
+    private suspend fun ready(otherUserId: String): String =
+        chatId(me(), otherUserId).also { if (it !in opened) openChat(otherUserId) }
+
+    private var lastStamp = Instant.EPOCH
+
+    /** The time of a new message: always later than my message before it, also when the clock was just corrected a little. */
+    @Synchronized
+    private fun nextStamp(): Instant {
+        val now = Supa.serverNow()
+        val after = lastStamp.plusMillis(1)
+        return (if (now.isBefore(after) && after.isBefore(now.plusSeconds(3))) after else now).also { lastStamp = it }
+    }
+
     /** Opens (creating if needed) the 1:1 chat with a Let Talk user. Returns the chat ID. */
     suspend fun openChat(otherUserId: String): String {
         if (Demo.on) return chatId(DemoBackend.ME, otherUserId)
@@ -389,9 +403,8 @@ object Db {
         if (Demo.on) return DemoBackend.send(otherUserId, content, type, attachments, id)
         val me = me()
         val other = otherUserId.lowercase()
-        val chatId = chatId(me, other)
-        if (chatId !in opened) openChat(other)
-        val now = Supa.serverNow()
+        val chatId = ready(other)
+        val now = nextStamp()
         val metadata = JSONObject().put("lang", AppState.language)
         val row = JSONObject()
             .put("id", id)
@@ -437,7 +450,7 @@ object Db {
     /** Photo message: chat-files/<chat id>/<message id>.jpg, stored as a lettalk-media:// reference. */
     suspend fun sendImage(otherUserId: String, jpeg: ByteArray, id: String = newId()): ChatMessage {
         if (Demo.on) return DemoBackend.send(otherUserId, "Sent an image", "image", null, id)
-        val chatId = chatId(me(), otherUserId)
+        val chatId = ready(otherUserId)
         val path = "$chatId/$id.jpg"
         uploadOnce(CHAT_FILES, path, jpeg, "image/jpeg")
         val att = Attachment(id, MEDIA_SCHEME + CHAT_FILES + "/" + path, "image", jpeg.size, "Image")
@@ -448,7 +461,7 @@ object Db {
     suspend fun sendVoice(otherUserId: String, m4a: ByteArray, id: String = newId()): ChatMessage {
         val att = Attachment(id, "", "audio", m4a.size, "Voice Message")
         if (Demo.on) return DemoBackend.send(otherUserId, "Sent a voice message", "audio", listOf(att), id)
-        val chatId = chatId(me(), otherUserId)
+        val chatId = ready(otherUserId)
         val path = "$chatId/$id.m4a"
         uploadOnce(CHAT_AUDIO, path, m4a, "audio/mp4")
         return sendMessage(otherUserId, "Sent a voice message", "audio", listOf(att.copy(url = MEDIA_SCHEME + CHAT_AUDIO + "/" + path)), id)
@@ -459,7 +472,7 @@ object Db {
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "file" }
         val att = Attachment(id, "", "document", bytes.size, fileName)
         if (Demo.on) return DemoBackend.send(otherUserId, "Sent a document", "file", listOf(att), id)
-        val chatId = chatId(me(), otherUserId)
+        val chatId = ready(otherUserId)
         val path = "$chatId/${id}_$safeName"
         uploadOnce(CHAT_FILES, path, bytes, mimeType ?: "application/octet-stream")
         return sendMessage(otherUserId, "Sent a document", "file", listOf(att.copy(url = MEDIA_SCHEME + CHAT_FILES + "/" + path)), id)

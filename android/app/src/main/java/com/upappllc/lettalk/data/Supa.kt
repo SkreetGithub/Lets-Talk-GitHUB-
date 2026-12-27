@@ -123,12 +123,25 @@ object Supa {
     @Volatile
     private var clockOffsetMs = 0L
 
+    /**
+     * The server's answer says when it was made, but only in whole seconds. So it tells between which two values the difference
+     * lies, and ours only moves when it is outside them. (Taking the answer as exact made this clock jump up to a second with
+     * every request, and messages sent right after each other ended up in the wrong order.)
+     */
+    @Synchronized
+    private fun learnClock(serverSecondMs: Long, askedAt: Long, answeredAt: Long) {
+        val least = serverSecondMs - answeredAt
+        val most = serverSecondMs + 999 - askedAt
+        if (least <= most) clockOffsetMs = clockOffsetMs.coerceIn(least, most)
+    }
+
     /** The server's time: "invited less than 45 s ago" must work on a phone whose clock is wrong. */
     fun serverNow(): java.time.Instant = java.time.Instant.now().plusMillis(clockOffsetMs)
 
     private suspend fun execute(request: Request): String = withContext(Dispatchers.IO) {
+        val askedAt = System.currentTimeMillis()
         http.newCall(request).execute().use { response ->
-            response.headers.getDate("Date")?.let { clockOffsetMs = it.time - System.currentTimeMillis() }
+            response.headers.getDate("Date")?.let { learnClock(it.time, askedAt, System.currentTimeMillis()) }
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw ApiException(response.code, text)
             text

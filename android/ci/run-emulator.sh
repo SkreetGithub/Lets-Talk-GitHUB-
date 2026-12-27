@@ -25,7 +25,19 @@ put() {
 put "$(find "$APKS" -name app-debug.apk | head -1)"
 put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
 adb logcat -G 8M || true; adb logcat -b all -c || true
-timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+all_tests() {
+  timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+}
+all_tests
+# Android's own test tool ("UiAutomation" thread) sometimes crashes inside Android's code on the 16 KB image and takes the app along
+# (run 52187736193). Only for exactly that crash everything runs once more. A failed test, or a crash anywhere else, stays a failure.
+adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
+if grep -q "Process crashed" "$OUT/instrumentation.txt" && grep -q "name: UiAutomation  >>> com.upappllc.lettalk <<<" "$OUT/crash.txt" \
+   && ! grep -E "pid: .*>>> com.upappllc.lettalk <<<" "$OUT/crash.txt" | grep -qv "name: UiAutomation " && ! grep -q "Process: com.upappllc.lettalk," "$OUT/crash.txt"; then
+  echo "ANDROID'S TEST TOOL CRASHED (not Let Talk): running all tests once more"
+  mv "$OUT/instrumentation.txt" "$OUT/instrumentation-first.txt"; adb logcat -b all -c || true; sleep 10
+  all_tests
+fi
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.
 for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
   adb shell pm revoke com.upappllc.lettalk android.permission.$p

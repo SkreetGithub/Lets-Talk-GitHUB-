@@ -172,7 +172,7 @@ class DemoWalkthroughTest {
         textContains("Are you going to be at the store at 3pm?")
         textContains("Show Original")
         shot("chat_translated")
-        device.findObjects(By.textContains("Show Original")).last().click()
+        device.findObjects(By.textContains("Show Original")).maxByOrNull { it.visibleCenter.y }!!.click()   // the lowest one
         textContains("¿Vas a estar en la tienda a las 3 p.m.?")
         shot("chat_show_original")
 
