@@ -120,6 +120,28 @@ try {
     await nav(ana, 1); await ana.page.locator(".row", { hasText: /\d:\d\d/ }).first().waitFor(); const c = await row("select status, answered_at from calls order by created_at desc limit 1"); ok(c.status === "ended" && c.answered_at, JSON.stringify(c));
   });
   const callBen = () => ana.page.locator(".row", { hasText: "Ben Solano" }).first().locator(".row-actions button").first().click();
+  const connected = async (w) => until(() => w.page.locator(".call-status", { hasText: /^\d+:\d\d$/ }).count(), "never connected", 20000);
+  const lastCall = () => row("select status, ended_at from calls order by created_at desc limit 1");
+  const comeBack = async () => { await ana.page.goto(base); await ana.page.locator(".shell").waitFor(); await nav(ana, 1); await ana.page.locator(".row", { hasText: "Ben Solano" }).first().waitFor(); };
+  await step("Call: translation turned off stays off, and nothing I say is sent", async () => {
+    await callBen(); await ben.page.locator(".round.accept").last().click(); await connected(ana); await until(() => ana.page.evaluate(() => !!window.__rec), "translation never started");
+    await ana.page.locator(".call-controls .menu-wrap .round").click(); await ana.page.locator(".call-menu button").click(); await ana.page.waitForTimeout(2500);
+    const before = s.log.calls.filter((c) => c.name === "translate").length; await ana.page.evaluate(() => window.say("Just between us")); await ana.page.waitForTimeout(1500);
+    ok(await ana.page.locator(".call-controls .menu-wrap .round.on").count() === 0, "it switched itself back on"); ok(s.log.calls.filter((c) => c.name === "translate").length === before, "speech was still sent");
+  });
+  await step("Call: closing the window in the middle ends it for the other person within seconds", async () => {
+    await connected(ben); const t0 = Date.now(); await ana.page.goto("about:blank"); await ben.page.locator(".call").waitFor({ state: "detached", timeout: 8000 });
+    const c = await lastCall(); ok(c.status === "ended" && c.ended_at, "left open: " + c.status); ok(Date.now() - t0 < 8000, "too slow"); await comeBack();
+  });
+  await step("Call: closing the window while it rings stops the ringing and counts as missed", async () => {
+    await callBen(); await ben.page.locator(".call-controls.incoming").waitFor(); await ana.page.waitForTimeout(500); await ana.page.goto("about:blank"); await ben.page.locator(".call").waitFor({ state: "detached", timeout: 8000 });
+    ok((await lastCall()).status === "missed", "not marked missed"); await comeBack();
+  });
+  await step("Call: the other computer crashes, so I'm told it was cut off and the call is closed", async () => {
+    await callBen(); await ben.page.locator(".round.accept").last().click(); await connected(ben);
+    await ana.page.evaluate(() => { window.fetch = () => Promise.reject(new Error("crashed")); }); await ana.page.goto("about:blank");
+    await ben.page.locator(".call-error", { hasText: "se cortó" }).waitFor({ timeout: 60000 }); await until(async () => (await lastCall()).status === "ended", "left open"); await ben.page.locator(".call").waitFor({ state: "detached" }); await comeBack();
+  });
   await step("Call: declined says declined", async () => {
     await callBen(); await ben.page.locator(".round.decline").click(); await ana.page.locator(".call-status", { hasText: "Call declined" }).waitFor(); await ana.page.locator(".call").waitFor({ state: "detached" });
   });

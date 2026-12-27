@@ -42,7 +42,7 @@ function Menu({ page, onPage }: { page: string; onPage: (p: string) => void }) {
       )}
       <div className="list">
         {pages.map((p) => (
-          <button key={p.id} className={"row settings-row" + (page === p.id ? " on" : "")} onClick={() => onPage(p.id)}>
+          <button key={p.id} data-page={p.id} className={"row settings-row" + (page === p.id ? " on" : "")} onClick={() => onPage(p.id)}>
             <span className="row-icon"><Icon name={p.icon} size={18} /></span>
             <span className="row-main"><strong>{t(p.label)}</strong></span>
           </button>

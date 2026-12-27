@@ -42,6 +42,8 @@ const IDLE: CallState = {
 
 const FALLBACK_STUN: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
 const RING_TIMEOUT_MS = 45_000;
+/** A browser can wait for minutes before it calls a dead connection "failed". People shouldn't have to. */
+const RECONNECT_MS = 20_000;
 
 type Events = { data: string; channelOpen: void; ended: CallStatus };
 
@@ -59,6 +61,7 @@ export class CallEngine {
   private hasRemote = false;
   private subs: Unsubscribe[] = [];
   private ringTimer: ReturnType<typeof setTimeout> | null = null;
+  private lostTimer: ReturnType<typeof setTimeout> | null = null;
   private iceCache: { servers: RTCIceServer[]; expires: number } | null = null;
   private handled = new Set<string>();
   private stopIncoming: Unsubscribe | null = null;
@@ -130,7 +133,7 @@ export class CallEngine {
     if (this.busy) return;
     this.state.set({ ...IDLE, status: "incoming", call, otherUserId: call.callerId, direction: "incoming", cameraOn: call.isVideo, remoteVideoOn: call.isVideo });
     this.subs.push(this.signaling.watchCall(call.id, (c) => this.onCallUpdate(c)));
-    this.ringTimer = setTimeout(() => { if (this.state.get().status === "incoming") this.finish("ended"); }, RING_TIMEOUT_MS);
+    this.ringTimer = setTimeout(() => { if (this.state.get().status === "incoming") { void this.signaling.markMissed(call.id); this.finish("ended"); } }, RING_TIMEOUT_MS);
   }
 
   async answer(withVideo: boolean) {
@@ -167,6 +170,12 @@ export class CallEngine {
     if (!s.call) { this.finish("ended"); return; }
     await this.signaling.end(s.call.id);
     this.finish("ended");
+  }
+
+  /** The window is closing during a call. (While someone else's call only rings here, another device may still answer it.) */
+  leaveNow() {
+    const s = this.state.get();
+    if (s.call && this.busy && s.status !== "incoming") this.signaling.leaveNow(s.call.id, s.status === "calling");
   }
 
   // MARK: media controls
@@ -270,12 +279,14 @@ export class CallEngine {
     pc.oniceconnectionstatechange = () => {
       const st = pc.iceConnectionState;
       if (st === "connected" || st === "completed") {
-        this.clearRing();
+        this.clearRing(); this.clearLost();
         this.state.set((s) => ({ ...s, status: "connected", connectedAt: s.connectedAt ?? Date.now() }));
       } else if (st === "disconnected") {
         this.state.set((s) => (s.status === "connected" ? { ...s, status: "reconnecting" } : s));
+        this.clearLost();
+        this.lostTimer = setTimeout(() => this.connectionLost(), RECONNECT_MS);
       } else if (st === "failed") {
-        this.finish("failed", "The call couldn't connect on this network.");
+        this.connectionLost();
       }
     };
   }
@@ -375,11 +386,19 @@ export class CallEngine {
     }
   }
 
+  private connectionLost() {
+    const s = this.state.get();
+    if (!this.busy) return;
+    if (s.call) void this.signaling.endIfOpen(s.call.id); // or it stays "answered" forever, with no length in the history
+    this.finish("failed", s.connectedAt ? "The call was cut off." : "The call couldn't connect on this network.");
+  }
+
+  private clearLost() { if (this.lostTimer) clearTimeout(this.lostTimer); this.lostTimer = null; }
   private clearRing() { if (this.ringTimer) clearTimeout(this.ringTimer); this.ringTimer = null; }
 
   private finish(status: "ended" | "failed", error: string | null = null, outcome: CallState["outcome"] = null) {
     this.attempt++;
-    this.clearRing();
+    this.clearRing(); this.clearLost();
     this.subs.splice(0).forEach((u) => u());
     this.channel?.close();
     this.pc?.close();

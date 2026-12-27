@@ -1,6 +1,20 @@
 # Let Talk desktop: status
 
-Branch `web/desktop-ready`. Updated Dec 27, 2026, 9:25 AM ET (run 2). Nothing is live. No server, website or key was touched.
+Branch `web/desktop-ready`. Updated Dec 27, 2026, 3:35 PM ET (run 3). Nothing is live. No server, website or key was touched.
+
+## Run 3: every screen looked at, plan screens translated, calls that get cut off
+Pictures: 27 screens at 1280, 1440 and 1920, light and dark (162), plus all of them in the other 11 languages at 1280 light.
+`scripts/gallery.mjs` also checks for cut-off, faint and overflowing text and broken pictures. The first run found 189 problems (some were false alarms); now 0.
+1. Icon said "LET'S TALK". The corrected one isn't in the repo (it's on Skreet's Mac), so the same edit was made here: `docs/icon-1024-let-talk.png`.
+   The iPhone and Android folders still have the old icon. People who already opened the app get the new one (offline copy renamed to v2).
+2. Fixed: message previews chopped mid-letter, faint red text, invisible "Hold to Lock In" and "Coming soon" in the dark, huge online dot, Settings and
+   Translator stuck to the left on big screens, German menu name and plan text too wide, uneven plan cards.
+3. Plan and company sign-in screens: all 12 languages. Removed the wrong iPhone price line and "Desktop app for Mac and Windows" (it runs in the browser today).
+4. Closing the window during a one-to-one call left the other person on "Connecting...". Now it ends within seconds. While ringing: stops and counts as missed.
+5. After a crash or lost connection the other person waited over a minute. Now 20 seconds, then "The call was cut off.", and the call record is closed.
+6. Tests added: translation off stays off (one-to-one), and the three cases above. One-to-one 49 of 49, group 29 of 29, run at the same time on a busy machine.
+
+Known limit: the "I'm closing" message can get lost on a very slow computer (seen twice in tests before it was sent earlier). Then rule 5, or the 45 second ring limit, ends the call.
 
 ## Run 2: group calls finished and tested, switch still off
 First time on the real group call SQL, with five people in browser windows. Most steps failed at first. Fixed:
@@ -35,9 +49,10 @@ What the server part needs, and the known limits: `server-changes/GROUP_CALLS_WH
 ```
 npm ci && npm run build
 npm run e2e:group               # 29 steps, group calls, five people
-npm run e2e                     # 45 steps, needs Postgres 16 and Playwright. E2E_SHOTS=folder keeps pictures
+npm run e2e                     # 49 steps, needs Postgres 16 and Playwright. E2E_SHOTS=folder keeps pictures
 node scripts/i18n-check.mjs     # every text in all 12 languages
 npx vite &                      # then:
+node scripts/gallery.mjs folder [--lang=de]   # every screen, with checks
 node scripts/loopback.mjs; node scripts/group-loopback.mjs; node scripts/smoke.mjs; node scripts/tour-check.mjs
 ```
 The Journey's sign-in, storage and web API are small local copies written for the test (e2e/server.mjs). The database, its
@@ -45,15 +60,13 @@ access rules and delete-account are the repo's own. It does NOT prove: real Supa
 speech recognition, calls across two networks, or a call with a real iPhone.
 
 ## Next exact task
-Pictures of every screen at 1280, 1440 and 1920, light and dark, and fix what looks wrong. Start with the app icon: it still
-says "LET'S TALK", and the app is called Let Talk. Look for the corrected icon in the iPhone and Android folders first.
+Install from the browser: serve the production build, check that Chrome accepts it as installable, opens offline from the installed copy, and picks up
+a new version. Add a clear Install button and Safari/Edge steps if missing. Mark PASS only with a test result.
 
 ## After that
-- Plan screens: translate them (the Pro line on the start screen is English in every language), and correct the iPhone price
-  line: it says "7-day free trial, then $4.99/month", but the app is simply free today.
-- Tests for: muted before being added to a group call, turning translation off in a one-to-one call, closing the window during a one-to-one call.
-- Run the iPhone group ringing function against a pretend Apple server.
-- Install from the browser, then Mac and Windows test packages. The Chrome extension comes last.
+- Unsigned Mac and Windows test packages, if ARCHITECTURE.md still calls for them. Then the Chrome extension.
+- Test for: muted before being added to a group call. Run the iPhone group ringing function against a pretend Apple server.
+- UNTESTED rows in FEATURES.md that need no real service: add by email, pin a chat, change number, reset password button, call alert in the background.
 
 ## Only Skreet can do
 1. Say yes to `server-changes/01` (sign-in addresses) and `02` (put it on app.lettalkapp.com). Both are needed to go live.

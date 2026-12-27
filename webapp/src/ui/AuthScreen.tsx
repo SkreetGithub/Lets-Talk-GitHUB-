@@ -76,16 +76,16 @@ export function AuthScreen() {
         {effectiveMode === "sso" ? (
           <form className="auth-form" onSubmit={submit}>
             <span className="soon-chip">Business</span>
-            <h2>Sign in with your company</h2>
-            <p className="muted">Use your work email. You'll continue to your company's sign-in page (Okta or another SAML provider).</p>
+            <h2>{t("Sign in with your company")}</h2>
+            <p className="muted">{t("Use your work email. You'll continue to your company's sign-in page.")}</p>
             <label className="field">
-              <span>Work email or company domain</span>
+              <span>{t("Work email or company domain")}</span>
               <input value={ssoDomain} onChange={(e) => setSsoDomain(e.target.value)} required placeholder="you@company.com" autoComplete="email" />
             </label>
             {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="btn primary block" disabled={busy}>{busy ? <Spinner /> : "Continue with SSO"}</button>
+            <button className="btn primary block" disabled={busy}>{busy ? <Spinner /> : t("Continue with SSO")}</button>
             {!ssoOnly && <div className="auth-links"><button type="button" className="link" onClick={() => setMode("signin")}>{t("Already have an account? Sign In")}</button></div>}
-            <p className="legal">Company sign-in is part of Let Talk Business (custom pricing). Your company's admin sets it up.</p>
+            <p className="legal">{t("Company sign-in is part of Let Talk Business (custom pricing).")} {t("Your company's admin sets it up.")}</p>
           </form>
         ) : (
         <form className="auth-form" onSubmit={submit}>
@@ -154,9 +154,9 @@ export function AuthScreen() {
 
           <div className="auth-links">
             {mode === "signin" && <button type="button" className="link" onClick={() => setMode("reset")}>{t("Forgot password?")}</button>}
-            {mode === "signin" && <button type="button" className="link" onClick={() => setMode("signup")}>{t("Don't have an account? Sign Up")}</button>}
+            {mode === "signin" && <button type="button" className="link" data-testid="to-signup" onClick={() => setMode("signup")}>{t("Don't have an account? Sign Up")}</button>}
             {mode !== "signin" && <button type="button" className="link" onClick={() => setMode("signin")}>{t("Already have an account? Sign In")}</button>}
-            {mode === "signin" && <button type="button" className="link subtle-link" onClick={() => setMode("sso")}>Sign in with your company (SSO)</button>}
+            {mode === "signin" && <button type="button" className="link subtle-link" onClick={() => setMode("sso")}>{t("Sign in with your company")} (SSO)</button>}
           </div>
 
           <p className="legal">

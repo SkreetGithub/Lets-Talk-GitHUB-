@@ -11,6 +11,7 @@ export type Feature =
   | "businessTranslation" // business glossary / tone (not built yet)
   | "admin";             // admin console (not built yet)
 
+// blurb, period, features and soon are English keys: the screen shows t(key), translated in i18n/desktop.
 export interface Plan {
   id: PlanId;
   name: string;
@@ -19,6 +20,8 @@ export interface Plan {
   period: string;
   blurb: string;
   features: string[];
+  /** Planned, not built: shown with "(coming soon)". */
+  soon?: string[];
   includes: Feature[];
   /** Invites to Let Talk a user can send per month (null = no plan limit). Enforced on the server:
    *  see server-changes/NOT_APPLIED_08_invite_limits.md. The app only shows it. */
@@ -30,20 +33,20 @@ export interface Plan {
 export const SALES_URL = "https://lettalkapp.com/business/#contact";
 
 export const PLANS: Plan[] = [
-  { id: "free", name: "Phone", price: "$4.99", period: "/month after a 7-day free trial · or $29.99/year",
-    blurb: "The Let Talk iPhone app.", features: ["Translated calls and messages", "Your Let Talk number", "12 languages"],
+  { id: "free", name: "Phone", price: null, period: "",
+    blurb: "", features: [],
     includes: [], invitesPerMonth: null, maxMembers: 1 },
   { id: "pro", name: "Pro", price: "$10", period: "/month",
     blurb: "Personal use: Let Talk on your computer.",
-    features: ["One person, same account as your phone", "Desktop app for Mac and Windows", "Calls, video and live translation from your computer", "30 invites a month"],
+    features: ["One person, same account as your phone", "Works on Mac and Windows, in your browser", "Calls, video and live translation from your computer"],
     includes: ["desktop"], invitesPerMonth: 30, maxMembers: 1 },
   { id: "teams", name: "Teams", price: "$49", period: "/month per team · up to 20 people",
     blurb: "For small teams, one flat price.",
-    features: ["Everything in Pro", "Up to 20 people", "Shared team space (coming soon)", "Group calls (coming soon)"],
+    features: ["Everything in Pro", "Up to 20 people"], soon: ["Shared team space", "Group calls"],
     includes: ["desktop", "groupCalls"], invitesPerMonth: null, maxMembers: 20 },
   { id: "business", name: "Business & Enterprise", price: null, period: "For more than 20 people",
     blurb: "For companies. Talk to sales.",
-    features: ["Okta single sign-on (coming soon)", "Admin and seat management (coming soon)", "Business translation settings (coming soon)", "Compliance review on request (coming soon)"],
+    features: [], soon: ["Okta single sign-on", "Admin and seat management", "Business translation settings", "Compliance review on request"],
     includes: ["desktop", "groupCalls", "sso", "businessTranslation", "admin"], invitesPerMonth: null, maxMembers: null },
 ];
 

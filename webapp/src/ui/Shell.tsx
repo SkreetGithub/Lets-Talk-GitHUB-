@@ -31,8 +31,10 @@ export function Shell({ me }: { me: Profile }) {
     const vis = () => core.setVisible(document.visibilityState === "visible");
     const closing = () => core.closing();
     document.addEventListener("visibilitychange", vis);
+    // beforeunload comes first, while the page can still send; pagehide covers the closings that skip it. Saying it twice is harmless.
+    window.addEventListener("beforeunload", closing);
     window.addEventListener("pagehide", closing);
-    return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("pagehide", closing); };
+    return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("beforeunload", closing); window.removeEventListener("pagehide", closing); };
   }, [core]);
   useMessageAlerts(chats, (id) => { setSection("chats"); setChatId(id); });
 
@@ -66,7 +68,7 @@ export function Shell({ me }: { me: Profile }) {
         <nav className="rail" aria-label="Main">
           <div className="rail-brand"><BrandMark size={40} /></div>
           {nav.map((n) => (
-            <button key={n.id} data-tour={n.id} className={"rail-btn" + (section === n.id ? " on" : "")} onClick={() => go(n.id)} aria-label={n.label} title={n.label}>
+            <button key={n.id} data-tour={n.id} data-nav={n.id} className={"rail-btn" + (section === n.id ? " on" : "")} onClick={() => go(n.id)} aria-label={n.label} title={n.label}>
               <Icon name={n.icon} size={22} /><span>{n.label}</span>{n.id === "chats" && unread > 0 && <b className="nav-badge">{unread > 99 ? "99+" : unread}</b>}
             </button>
           ))}
@@ -171,7 +173,7 @@ function ChatRow({ chat, filter, on, onClick }: { chat: Chat; filter: string; on
       <Avatar name={name} photo={p?.photoUrl} online={p?.isOnline} />
       <span className="row-main">
         <span className="row-top"><strong>{name}</strong>{lm && <time>{formatTime(lm.timestamp)}</time>}</span>
-        <span className="row-sub">{chat.isPinned && "📌 "}{preview}</span>
+        <span className="row-sub"><span className="cut">{chat.isPinned && "📌 "}{preview}</span></span>
       </span>
       {unread && <b className="unread-badge">{chat.unread > 99 ? "99+" : chat.unread}</b>}
     </button>

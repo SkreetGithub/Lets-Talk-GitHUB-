@@ -80,7 +80,7 @@ export class LetTalkCore {
     this.auth = new AuthService(this.supabase, this.backend, config);
     this.data = new DataService(this.supabase, this.auth, this.backend);
     this.translator = new MessageTranslator(this.backend, config.storage);
-    this.signaling = new SignalingService(this.supabase, () => this.auth.userId);
+    this.signaling = new SignalingService(this.supabase, () => this.auth.userId, { url: config.supabaseUrl, anonKey: config.supabaseAnonKey });
     this.calls = new CallEngine(this.signaling, this.backend, () => this.auth.profile?.name ?? "Let Talk");
     this.live = new LiveTranslationSession(this.calls, this.backend, () => effectiveVoiceId(this.auth.profile), opts.speechToText);
     this.prefs = new Store<Preferences>({ language: detectBrowserLanguage(), autoTranslate: true, translateCalls: true, speakTranslations: true,
@@ -274,6 +274,7 @@ export class LetTalkCore {
 
   /** The window is closing. */
   closing() {
+    this.calls.leaveNow();
     const g = this.group.state.get();
     if (g.callId && (g.status === "active" || g.status === "joining")) this.groupSignaling.leaveNow(g.callId);
   }

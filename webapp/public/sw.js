@@ -1,6 +1,6 @@
 // Let Talk service worker: makes the web app installable and opens instantly offline-first for
 // the app shell. API calls (Supabase) are never cached.
-const CACHE = "lettalk-shell-v1";
+const CACHE = "lettalk-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

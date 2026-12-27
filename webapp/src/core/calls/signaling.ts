@@ -36,7 +36,21 @@ const mapSignal = (r: Row): SignalRow => ({
 export class SignalingService {
   private announced = new Set<string>();
 
-  constructor(private supabase: SupabaseClient, private me: () => string | null) {}
+  private token: string | null = null;
+
+  constructor(private supabase: SupabaseClient, private me: () => string | null, private server?: { url: string; anonKey: string }) {
+    supabase.auth.onAuthStateChange((_e, session) => { this.token = session?.access_token ?? null; });
+  }
+
+  /** The window is closing: a request that outlives the page. A call nobody answered yet becomes missed, otherwise ended. */
+  leaveNow(callId: string, unanswered: boolean) {
+    if (!this.server || !this.token) return;
+    void fetch(`${this.server.url}/rest/v1/calls?id=eq.${encodeURIComponent(callId)}&status=eq.${unanswered ? "initiated" : "answered"}`, {
+      method: "PATCH", keepalive: true, body: JSON.stringify({ status: unanswered ? "missed" : "ended", ended_at: new Date().toISOString() }),
+      headers: { apikey: this.server.anonKey, authorization: `Bearer ${this.token}`, "content-type": "application/json", prefer: "return=minimal" },
+    }).catch(() => {});
+  }
+
 
   async createCall(calleeId: string, isVideo: boolean): Promise<CallRow> {
     const me = this.me();
@@ -59,6 +73,8 @@ export class SignalingService {
 
   answer(callId: string, isVideo: boolean) { return this.update(callId, { status: "answered", answered_at: new Date().toISOString(), is_video: isVideo }); }
   end(callId: string) { return this.update(callId, { status: "ended", ended_at: new Date().toISOString() }); }
+  /** The connection died without anyone hanging up: close the record, unless someone already did. */
+  endIfOpen(callId: string) { return this.update(callId, { status: "ended", ended_at: new Date().toISOString() }, "answered"); }
   reject(callId: string) { return this.update(callId, { status: "rejected", rejected_at: new Date().toISOString() }); }
   /** Unanswered outgoing call: stops the other side ringing. */
   markMissed(callId: string) { return this.update(callId, { status: "missed", ended_at: new Date().toISOString() }, "initiated"); }
