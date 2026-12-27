@@ -66,9 +66,21 @@ tap("Maria Lopez*")
 find("Show Original*"); shot("2_chat")
 tap("Voice Call"); find("Connected*"); shot("3_call")
 tap("End call")
-mk = adb("shell", "monkey", "-p", PKG, "-s", "7", "--throttle", "150", "--pct-syskeys", "0", "--pct-appswitch", "0", "1500")
+# Other apps on the emulator may crash (Google's keyboard did, on the 16 KB image, Dec 27): monkey carries on,
+# and only Let Talk's own crashes and freezes count. All the taps must still have happened.
+mk = adb("shell", "monkey", "-p", PKG, "-s", "7", "--throttle", "150", "--pct-syskeys", "0", "--pct-appswitch", "0",
+         "--ignore-crashes", "--ignore-native-crashes", "--ignore-timeouts", "1500")
 shot("4_after_random_taps")
-log = adb("logcat", "-d").stdout
-if mk.returncode or "// CRASH" in mk.stdout or "// NOT RESPONDING" in mk.stdout or "FATAL EXCEPTION" in log:
-    print(mk.stdout[-3000:]); stop("crashed or froze during random taps")
+time.sleep(3)
+main = adb("logcat", "-d", "-b", "main,crash").stdout
+events = adb("logcat", "-d", "-b", "events").stdout
+ours = [l for l in main.splitlines() if f"Process: {PKG}," in l or f">>> {PKG} <<<" in l]
+ours += [l for l in events.splitlines() if ("am_crash" in l or "am_anr" in l) and PKG in l]
+others = {l.split(",")[2] for l in events.splitlines() if "am_crash" in l and PKG not in l and l.count(",") > 2}
+if others:
+    print("other apps that crashed (not Let Talk):", ", ".join(sorted(others)))
+if ours:
+    print("\n".join(ours[:20])); print(adb("logcat", "-d", "-b", "crash").stdout[-5000:]); stop("Let Talk crashed or froze during random taps")
+if "Events injected: 1500" not in mk.stdout:
+    print(mk.stdout[-2000:]); stop("the random taps did not finish")
 print("STORE CODE CHECK: PASS (opened, signed in to sample data, chat, demo call, 1500 random taps)")
