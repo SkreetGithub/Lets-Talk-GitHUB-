@@ -20,8 +20,8 @@ edge-to-edge call buttons on small phones; phone numbers shown out of order in A
 group call did nothing when the camera wasn't allowed yet; notification icon was a white square.
 The sample-data mode can no longer be opened in the store version (`DEMO_ALLOWED`).
 
-Still UNTESTED: anything against the real server, two real phones, dark mode screenshots, real group-call media,
-notification look, the camera-permission button in group calls. The store bundle has no server key yet
+Still UNTESTED: anything against the real server, two real phones, dark mode screenshots,
+notification look, the camera-permission button in group calls. (Group-call media is now tested, see below.) The store bundle has no server key yet
 (`SERVER KEY: MISSING` in the build log), so that build can't sign in.
 
 ## What works in code now
@@ -91,6 +91,46 @@ desktop; on `feat/group-calls-spec`). Turned on only by building with `LETTALK_G
 - `group_call_devices` row registered after sign-in (removed on sign-out).
 - Emulator screenshots (demo mode): `g01_group_pick_people`, `g02_group_grid_2x2_subtitles`,
   `g03_one_to_one_add_person`, `g04_group_after_add_person`.
+
+### Group calls tested with real connections (Dec 27, 2026) — run 52084108725, all 11 tests passed on Android 11, 15 (16 KB) and 16
+
+`GroupCallRealTest` runs the app's real group-call code with the switch ON. The app is one person; up to three
+made-up people, with their own real WebRTC connections, are on the same emulator. The server is in memory and
+copies the rules of `NOT_APPLIED_09`.
+
+| Tested | Test |
+|---|---|
+| Joining late (2, 3, then 4 people), a fifth person refused, leaving, call ends when everyone left; sound packets arriving at each person | `peopleJoinLateMuteAndLeave` |
+| Mute and "Audio only", also for someone who joins afterwards | same |
+| Ringing, answering, leaving, being called back into the same call; phone clock 10 minutes wrong | `ringsAnswerLeaveAndComeBack` |
+| Declining, being called again, caller gives up while it rings | `declineAndCallerGivesUp` |
+| Blocked people can't be added and don't ring | `blockedPeopleCannotBeAddedOrRing` |
+| Lost requests, someone's app dying and coming back, someone who never comes back | `droppedRequestsCrashAndGhost` |
+| Airplane mode on and off during a call: the call is kept and Ana, whose link the app repairs, reconnects | `internetGoesAwayAndComesBack` |
+| Hanging up while the call is still starting; no internet when starting | `hangUpWhileStarting`, `noInternetWhenStarting` |
+
+Bugs found and fixed: the call screen never closed after "Everyone left"; a dropped request could close the app or
+leave a person unconnected for good; connection details could arrive before the offer and be lost; being called again
+into the same call didn't ring, and old signals ran again; a wrong phone clock could stop ringing and connecting;
+people joining late could get my camera during "Audio only"; restarts were used up while the internet was gone;
+hanging up while starting left me in the call; group calls didn't show over the lock screen or ask for the
+microphone; plugging in a headset could switch a muted microphone back on (1-on-1 too); after "Add person", the end
+of the 1-on-1 call stopped the microphone service. The last four (lock screen, microphone question,
+headset, "Add person") are fixed in code but **UNTESTED**, and so is ringing on a phone with a wrong clock against the
+real server (the test covers connecting, with an in-memory server).
+
+Addition to the shared spec: Android sends `{"type":"mute","on":"1"|"0"}` so others can show the muted icon.
+iPhone and desktop ignore it today.
+
+Still **UNTESTED** for group calls: the real server, two or more real phones (also with iPhone or desktop), real
+voices and cameras, moving a real 1-on-1 call into a group, translation of real speech, the app in the background.
+
+**What turning group calls on needs (only Skreet):**
+1. Approve and run `docs/NOT_APPLIED_09_group_calls.sql` (branch `feat/group-calls-spec`), then
+   `android/server-NOT-APPLIED/09b_group_calls_call_again.sql`. 09b fixes a gap in 09: someone whose phone was off
+   couldn't be called again and kept a place. Tried on a throwaway Postgres 16: fails before, works after.
+2. Optional: deploy `docs/NOT_APPLIED_10_send-group-call-push` (rings iPhones whose app is closed; Android doesn't use it).
+3. Build with `LETTALK_GROUP_CALLS=true`, then try it on real phones before the store version.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
