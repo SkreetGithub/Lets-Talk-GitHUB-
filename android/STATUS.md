@@ -233,7 +233,27 @@ Bugs fixed on the way (found by reading; the old code was not run against the ne
 
 Still **UNTESTED**: the notification buttons for group calls, on a locked phone, or after Android closed the app; the browser part of
 Google sign-in; the real camera scanner; changing the profile photo.
-Not fixed: a photo, file or voice message that fails **after the chat was closed** is lost without a message (text messages are kept).
+
+## Locations, contact cards, and photos that stay (Dec 27, 2026, run 6)
+
+Run 52165545903 (commit af0eb63). Android 11: 46 of 47 tests PASS; Android 15 with 16 KB pages: 46 of 47; Android 16: 45 of 47.
+"Don't allow" 2 of 2 on all three; store code check PASS on 15 and 16. The red ones were changed in the commit after it: see the tracker.
+
+| What | Result |
+|---|---|
+| Location and contact card in the iPhone's exact format shown; map opens; "Add Contact"; broken ones don't close the app | PASS on 11, 15, 16 |
+| Sending a contact, without internet first; what is sent has every field `Contact.swift` insists on | PASS on 11, 15, 16 |
+| Sending my location: phone's location off, found, no internet, Retry, `latitude,longitude` | PASS on 11; on 15 and 16 the test was stopped by Google's own question about location (test changed) |
+| Location refused ("Don't allow") | PASS on 11, 15, 16 |
+| Notifications say Location / Contact / Photo instead of the raw data | PASS on 11, 15, 16 |
+| A failed photo stays when the chat is closed or Android closes the app, Retry sends it once, Delete gives up | PASS on 15 and 16; on 11 keeping and Retry worked, then a second photo was added below the visible part (app fixed) |
+| Decline and Answer on the ringing notification | finger tap PASS on 11; on 15 and 16 only the buttons' own actions PASS (test changed to tap) |
+
+- New permission: location (approximate or exact), asked only when "My Location" is tapped, read once, never in the background. No Google
+  Play services needed. **It must be in the Data safety answers.**
+- A shared contact card holds the name, number, email and Let Talk ID, as on the iPhone.
+- **UNTESTED**: a real iPhone receiving these, real GPS, a real map app, "approximate" only, failed files and voice messages kept
+  after closing the chat (same code as the photo).
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
@@ -261,7 +281,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 1. **Real-device test** of Android⇄iPhone chat and calls both ways (the emulator test uses demo mode, not the server).
 2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
 3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
-4. Location / contact-card messages (iOS has them) not built.
+4. Location / contact-card messages: built, see above; to try with a real iPhone.
 5. Play listing and Data safety drafts not started. Signing is ready for the owner's key (`SIGNING.md`).
 
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`

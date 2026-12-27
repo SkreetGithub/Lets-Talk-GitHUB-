@@ -360,6 +360,11 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     }
 
     val uploading = waiting.any { it.isMedia && !it.failed }
+    // A new message of mine, or one that just failed, must be in view with its "Retry" (a tall photo hid it on small phones).
+    val failedCount = waiting.count { it.failed }
+    LaunchedEffect(waiting.size, failedCount) {
+        if (waiting.isNotEmpty()) listState.scrollToItem(messages.size + waiting.size + 1)
+    }
     var shownContact by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
 
     /** A photo, voice note or file. Goes on when the chat is closed; when it fails it stays here with "Retry", same ID. */

@@ -331,7 +331,9 @@ class CallRealTest {
 
     /** Heads-up first (it goes away by itself), else the notification shade. */
     private fun onTheNotification(label: String) {
-        val b = By.text(java.util.regex.Pattern.compile("(?is).*\\b$label\\b.*"))     // newer Androids put a phone icon inside the text
+        // Android 15 and 16 put an icon and invisible marks inside the text; there the plain word is the description (seen in run 52165545903).
+        val b = if (android.os.Build.VERSION.SDK_INT >= 35) By.desc(java.util.regex.Pattern.compile("(?i)$label"))
+            else By.text(java.util.regex.Pattern.compile("(?is).*\\b$label\\b.*"))
         if (device.wait(Until.hasObject(b), 3_000) != true) device.openNotification()
         Thread.sleep(1_500)
         if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
@@ -342,7 +344,7 @@ class CallRealTest {
             (device.findObject(b) ?: found).click()
             return
         }
-        // Android 15 and 16 show the buttons (screenshot) but the test can't find them. Say what it does find, then do what the button does.
+        // Not found: say what it does find, then do what the button does.
         val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
         Regex("<node [^>]*>").findAll(dump).map { it.value }.filter { Regex("(?i)(text|content-desc)=\"[^\"]+\"").containsMatchIn(it) || it.contains("action") }
             .take(60).forEach { android.util.Log.w("LetTalkDump", it.replace(Regex("(checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected|index|NAF)=\"[^\"]*\" ?"), "")) }

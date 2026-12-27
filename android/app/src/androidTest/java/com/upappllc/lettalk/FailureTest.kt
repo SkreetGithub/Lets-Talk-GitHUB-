@@ -514,7 +514,8 @@ class FailureTest {
         until("the message arrived") { mine(type).size == 1 }
         see("Couldn't send it")
         server.answerLost = null
-        find(By.text("Try Again"), "Try Again").click()
+        // The app sees its own message on the server and may finish by itself before the tap: both are right, once.
+        runCatching { device.findObject(By.text("Try Again"))?.click() }
         gone("Couldn't send it")
         until("the other person is told") { told() == toldBefore + 1 }
         assertEquals("one upload", before + 1, server.uploads.size)
@@ -699,6 +700,8 @@ class FailureTest {
             see("Ana Ruiz").click()
             see("See you at noon")
             location(false)
+            // Google's own "No location access" question comes up on Android 15 and 16, over whatever app is open.
+            if (device.wait(Until.hasObject(By.text("Turn on location")), 6_000) == true) { find(By.text("Close"), "Google's Close").click(); gone("Turn on location") }
             choose()
             see("Location is turned off on this phone.")
             shot("location_off")
