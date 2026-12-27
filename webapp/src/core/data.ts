@@ -10,7 +10,16 @@ import { chatIdFor, parseJsonish, phoneCandidates, poll, ts, uuid, digits } from
 
 const MEDIA_SCHEME = "lettalk-media://";
 
+/** How long a name, photo and online dot are reused before asking again. */
+const PROFILE_FRESH_MS = 30_000;
+
 type Row = Record<string, unknown>;
+
+/** Supabase reports problems in `error` instead of throwing. This makes them impossible to miss. */
+async function must(q: PromiseLike<{ error: { message: string } | null }>): Promise<void> {
+  const { error } = await q;
+  if (error) throw error;
+}
 
 const mapMessage = (r: Row): Message => ({
   id: String(r.id),
@@ -33,6 +42,7 @@ const mapChat = (r: Row): Chat => {
     participants: ((r.participants as string[]) ?? []).map((p) => p.toLowerCase()),
     lastUpdated: String(r.last_updated ?? r.created_at ?? ""),
     isPinned: Boolean(r.is_pinned),
+    unread: 0,
     lastMessage: lm
       ? { content: String(lm.content ?? ""), senderId: String(lm.sender_id ?? "").toLowerCase(), timestamp: String(lm.timestamp ?? ""), type: (lm.type as MessageType) ?? "text", isRead: Boolean(lm.is_read) }
       : null,
@@ -49,12 +59,15 @@ export class NotOnLetTalkError extends Error {
 }
 
 export class DataService {
-  private profiles = new Map<string, Profile>();
+  private profiles = new Map<string, { p: Profile; at: number }>();
   private profileRequests = new Map<string, Promise<Profile | null>>();
   private signed = new Map<string, { url: string; expires: number }>();
   blockedIds = new Set<string>();
 
   constructor(private supabase: SupabaseClient, private auth: AuthService, private backend: Backend) {}
+
+  /** Someone else signed in: forget what was cached for the last person. */
+  reset() { this.profiles.clear(); this.signed.clear(); this.blockedIds = new Set(); }
 
   private me(): string {
     const id = this.auth.userId;
@@ -67,17 +80,17 @@ export class DataService {
   async profile(id: string): Promise<Profile | null> {
     const key = id.toLowerCase();
     const hit = this.profiles.get(key);
-    if (hit) return hit;
+    if (hit && Date.now() - hit.at < PROFILE_FRESH_MS) return hit.p;
     let req = this.profileRequests.get(key);
     if (!req) {
       req = (async () => {
-        const { data } = await this.supabase.from("profiles").select("id,email,name,phone,photo_url,gender,voice_id,language,is_online,last_seen").eq("id", key).limit(1);
+        const { data, error } = await this.supabase.from("profiles").select("id,email,name,phone,photo_url,gender,voice_id,language,is_online,last_seen").eq("id", key).limit(1);
+        if (error) return hit?.p ?? null; // no connection: keep the last name and photo
         const row = data?.[0] as (Row & { id: string }) | undefined;
         const p = row ? mapProfile(row) : null;
-        if (p) this.profiles.set(key, p);
-        this.profileRequests.delete(key);
+        if (p) this.profiles.set(key, { p, at: Date.now() });
         return p;
-      })();
+      })().finally(() => this.profileRequests.delete(key));
       this.profileRequests.set(key, req);
     }
     return req;
@@ -89,7 +102,8 @@ export class DataService {
     if (!candidates.length) return null;
     const last10 = digits(raw).slice(-10);
     const quoted = candidates.map((c) => `"${c}"`).join(",");
-    const { data } = await this.supabase.from("profiles").select("id,phone").filter("phone", "in", `(${quoted})`).limit(5);
+    const { data, error } = await this.supabase.from("profiles").select("id,phone").filter("phone", "in", `(${quoted})`).limit(5);
+    if (error) throw error; // "couldn't look" is not the same as "isn't on Let Talk"
     const rows = (data ?? []) as { id: string; phone: string | null }[];
     const best = rows.find((r) => digits(r.phone ?? "").endsWith(last10)) ?? rows[0];
     return best ? best.id.toLowerCase() : null;
@@ -98,7 +112,9 @@ export class DataService {
   async findUserByEmail(raw: string): Promise<string | null> {
     const email = raw.trim().toLowerCase();
     if (!email.includes("@")) return null;
-    const { data } = await this.supabase.from("profiles").select("id").ilike("email", email).limit(1);
+    // _ and % are wildcards in ilike: without the escape, a_b@x.com would also find acb@x.com.
+    const { data, error } = await this.supabase.from("profiles").select("id").ilike("email", email.replace(/[\\%_]/g, "\\$&")).limit(1);
+    if (error) throw error;
     return data?.[0] ? String(data[0].id).toLowerCase() : null;
   }
 
@@ -116,8 +132,23 @@ export class DataService {
     return (data ?? []).map(mapChat).sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || ts(b.lastUpdated) - ts(a.lastUpdated));
   }
 
-  watchChats(cb: (chats: Chat[]) => void, everyMs = 3000): Unsubscribe {
-    return poll(everyMs, async () => cb(await this.listChats()));
+  /** Unread messages for me, per chat. Counted from the messages themselves: chats.last_message.is_read
+   *  is never updated by the server, and chats.unread_count is shared by both people. */
+  async unreadCounts(): Promise<Record<string, number>> {
+    const { data, error } = await this.supabase.from("messages").select("chat_id").eq("receiver_id", this.me()).is("read_at", null).limit(1000);
+    if (error) throw error;
+    const out: Record<string, number> = {};
+    for (const r of data ?? []) out[String(r.chat_id)] = (out[String(r.chat_id)] ?? 0) + 1;
+    return out;
+  }
+
+  watchChats(cb: (chats: Chat[]) => void, everyMs = 3000, onError: (e: unknown) => void = () => {}): Unsubscribe {
+    return poll(everyMs, async () => {
+      try {
+        const [chats, unread] = await Promise.all([this.listChats(), this.unreadCounts()]);
+        cb(chats.map((c) => ({ ...c, unread: unread[c.id] ?? 0 })));
+      } catch (e) { onError(e); }
+    });
   }
 
   otherParticipant(chat: Chat): string {
@@ -134,7 +165,7 @@ export class DataService {
     const now = new Date().toISOString();
     const { error } = await this.supabase.from("chats").upsert({ id, participants: [me, other], last_updated: now });
     if (error) throw error;
-    return { id, participants: [me, other], lastUpdated: now, isPinned: false, lastMessage: null };
+    return { id, participants: [me, other], lastUpdated: now, isPinned: false, unread: 0, lastMessage: null };
   }
 
   async openChatWithNumberOrEmail(query: string): Promise<Chat> {
@@ -144,9 +175,9 @@ export class DataService {
   }
 
   /** Removes a chat from MY list only (hide_chat RPC). */
-  hideChat(chatId: string) { return this.supabase.rpc("hide_chat", { p_chat_id: chatId }); }
+  hideChat(chatId: string) { return must(this.supabase.rpc("hide_chat", { p_chat_id: chatId })); }
 
-  setPinned(chatId: string, pinned: boolean) { return this.supabase.from("chats").update({ is_pinned: pinned }).eq("id", chatId); }
+  setPinned(chatId: string, pinned: boolean) { return must(this.supabase.from("chats").update({ is_pinned: pinned }).eq("id", chatId)); }
 
   // MARK: messages
 
@@ -191,8 +222,8 @@ export class DataService {
   /** Read receipts: only the receiver can mark, enforced server-side by the RPC. */
   async markRead(ids: string[]) {
     if (!ids.length) return;
-    if (ids.length === 1) await this.supabase.rpc("mark_message_read", { p_message_id: ids[0] });
-    else await this.supabase.rpc("mark_messages_read", { p_message_ids: ids });
+    if (ids.length === 1) await must(this.supabase.rpc("mark_message_read", { p_message_id: ids[0] }));
+    else await must(this.supabase.rpc("mark_messages_read", { p_message_ids: ids }));
   }
 
   // MARK: private media
@@ -243,6 +274,7 @@ export class DataService {
   /** Adds a Let Talk user (by id, e.g. from a QR code) with their profile details. Idempotent. */
   async addContactByUserId(userId: string): Promise<Contact> {
     const me = this.me();
+    if (userId.toLowerCase() === me) throw new Error("That's your own account.");
     const p = await this.profile(userId);
     if (!p) throw new Error("That Let Talk account wasn't found.");
     const row = { id: uuid().toUpperCase(), owner_id: me, name: p.name, phone: p.phone, email: p.email, created_at: new Date().toISOString(), contact_user_id: p.id };
@@ -255,11 +287,10 @@ export class DataService {
   async addContact(query: string): Promise<Contact> {
     const userId = await this.findUser(query.trim());
     if (!userId) throw new NotOnLetTalkError(query.trim());
-    if (userId === this.me()) throw new Error("That's your own account.");
     return this.addContactByUserId(userId);
   }
 
-  deleteContact(id: string) { return this.supabase.from("contacts").delete().eq("id", id); }
+  deleteContact(id: string) { return must(this.supabase.from("contacts").delete().eq("id", id)); }
 
   // MARK: call history
 
@@ -286,7 +317,7 @@ export class DataService {
     });
   }
 
-  hideCall(id: string) { return this.supabase.rpc("hide_call", { p_call_id: id }); }
+  hideCall(id: string) { return must(this.supabase.rpc("hide_call", { p_call_id: id })); }
 
   // MARK: block / report (App Store 1.2 parity)
 

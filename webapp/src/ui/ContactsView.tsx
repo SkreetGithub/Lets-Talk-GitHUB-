@@ -6,6 +6,7 @@ import { Icon } from "./icons";
 import { Avatar, Empty, Modal, Spinner, errText, toast } from "./components";
 import { ReportModal } from "./ChatView";
 import { PickPeople } from "./GroupCall";
+import { QrScanner, readQr } from "./QrScanner";
 import { t } from "../i18n";
 
 const QR_PREFIX = "lettalk:add:"; // same payload as the iPhone app's LetTalkQR
@@ -19,6 +20,7 @@ export function ContactsPane({ selected, onSelect }: { selected: string | null; 
   const [group, setGroup] = useState(false);
   const reload = () => core.data.listContacts().then(setContacts).catch(() => setContacts([]));
   useEffect(() => { void reload(); }, [core]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (selected === null) void reload(); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps -- a contact was just deleted
   const list = (contacts ?? []).filter((c) => (c.name + c.phone + c.email).toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="pane">
@@ -60,13 +62,13 @@ function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: (
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const detector = typeof (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector !== "undefined";
+  const [scan, setScan] = useState(false);
 
   async function add(query: string) {
     setBusy(true); setError("");
     try {
       const value = query.trim();
-      const c = value.startsWith(QR_PREFIX) ? await core.data.addContactByUserId(value.slice(QR_PREFIX.length)) : await core.data.addContact(value);
+      const c = value.startsWith(QR_PREFIX) ? await core.data.addContactByUserId(value.slice(QR_PREFIX.length).toLowerCase()) : await core.data.addContact(value);
       toast(t("Added")); onAdded(c);
     } catch (e) { setError(errText(e)); }
     setBusy(false);
@@ -74,11 +76,10 @@ function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: (
 
   async function scanImage(file: File) {
     try {
-      const Det = (globalThis as unknown as { BarcodeDetector: new (o: object) => { detect(i: ImageBitmapSource): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-      const codes = await new Det({ formats: ["qr_code"] }).detect(await createImageBitmap(file));
-      const hit = codes.find((c) => c.rawValue.startsWith(QR_PREFIX));
-      if (!hit) { setError("That image has no Let Talk QR code."); return; }
-      await add(hit.rawValue);
+      const bmp = await createImageBitmap(file);
+      const text = readQr(bmp, bmp.width, bmp.height);
+      if (!text?.startsWith(QR_PREFIX)) { setError("That image has no Let Talk QR code."); return; }
+      await add(text);
     } catch { setError("Couldn't read that image."); }
   }
 
@@ -92,12 +93,12 @@ function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: (
         {error && <p className="form-error">{error}</p>}
         <button className="btn primary block" disabled={busy || !q.trim()}>{busy ? <Spinner /> : t("Add")}</button>
       </form>
-      {detector && (
-        <label className="btn ghost block file-btn">
-          <Icon name="qr" /> {t("Scan from Photo")}
-          <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void scanImage(f); }} />
-        </label>
-      )}
+      {scan ? <QrScanner accept={(x) => x.startsWith(QR_PREFIX)} onCode={(x) => { setScan(false); void add(x); }} />
+        : <button className="btn ghost block file-btn" onClick={() => { setError(""); setScan(true); }}><Icon name="qr" /> {t("Scan QR Code")}</button>}
+      <label className="btn ghost block file-btn">
+        <Icon name="image" /> {t("Scan from Photo")}
+        <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void scanImage(f); }} />
+      </label>
     </Modal>
   );
 }
@@ -155,7 +156,7 @@ export function ContactDetail({ contact, onBack, onMessage, onCall, onRemoved }:
           try { if (blocked) await core.data.unblock(id); else await core.data.block(id); setBlocked(!blocked); } catch (e) { toast(errText(e), "error"); }
         }}>{blocked ? t("Unblock") : t("Block %@", contact.name)}</button>}
         {id && <button className="kv-btn" onClick={() => setReport(true)}>{t("Report")}</button>}
-        <button className="kv-btn danger" onClick={async () => { await core.data.deleteContact(contact.id); onRemoved(); }}>{t("Delete")}</button>
+        <button className="kv-btn danger" onClick={async () => { try { await core.data.deleteContact(contact.id); onRemoved(); } catch (e) { toast(errText(e), "error"); } }}>{t("Delete")}</button>
       </div>
       {report && id && <ReportModal userId={id} name={contact.name} onClose={() => setReport(false)} />}
     </section>

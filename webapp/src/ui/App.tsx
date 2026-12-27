@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useCore, useStore } from "./hooks";
+import { useCore, useOnline, useStore } from "./hooks";
 import { AuthScreen } from "./AuthScreen";
 import { NumberPicker } from "./NumberPicker";
 import { Shell } from "./Shell";
@@ -16,10 +16,17 @@ export function App() {
   const core = useCore();
   const session = useStore(core.auth.session);
   const prefs = useStore(core.prefs);
+  const online = useOnline();
   const [langReady, setLangReady] = useState<string | null>(null);
 
   // Whole-UI language (and RTL for Arabic) follows Settings › My Language.
   useEffect(() => { void loadLanguage(prefs.language).then(() => setLangReady(prefs.language)); }, [prefs.language]);
+
+  // Light / dark: follow the computer unless Settings › Appearance says otherwise.
+  useEffect(() => {
+    if (prefs.theme === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = prefs.theme;
+  }, [prefs.theme]);
 
   // Ask once (on a click) to show incoming-call notifications while the tab is in the background.
   useEffect(() => {
@@ -41,8 +48,18 @@ export function App() {
     return <div className="splash"><BrandMark size={96} /><div className="splash-bar"><i /></div></div>;
   }
   return (
-    <div key={langReady} className="app">
+    <div key={langReady} className={"app" + (online ? "" : " offline")}>
+      {!online && <div className="offline-bar" role="status">{t("You're offline")}</div>}
       {session.status === "signedOut" && <AuthScreen />}
+      {session.status === "unreachable" && (
+        <div className="unreachable" role="alert">
+          <BrandMark size={72} />
+          <h1>{t("Connection Error")}</h1>
+          <p className="muted">{t("Please check your connection and try again.")}</p>
+          <button className="btn primary" onClick={() => void core.auth.refresh()}>{t("Try Again")}</button>
+          <button className="link" onClick={() => void core.auth.signOut()}>{t("Sign Out")}</button>
+        </div>
+      )}
       {session.status === "needsNumber" && <NumberPicker />}
       {session.status === "ready" && (core.lockedFeature()
         ? <Paywall feature={core.lockedFeature()!} />

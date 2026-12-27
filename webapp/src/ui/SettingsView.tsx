@@ -18,6 +18,9 @@ const pages = [
   { id: "plan", icon: "shield", label: "Plan" },
   { id: "language", icon: "globe", label: "Language & Translation" },
   { id: "voice", icon: "speaker", label: "Translated Voice" },
+  { id: "appearance", icon: "moon", label: "Appearance" },
+  { id: "devices", icon: "video", label: "Audio & Video" },
+  { id: "notifications", icon: "bell", label: "Notifications" },
   { id: "privacy", icon: "shield", label: "Privacy & Safety" },
   { id: "account", icon: "settings", label: "Account" },
   { id: "help", icon: "globe", label: "Help" },
@@ -62,6 +65,9 @@ function Page({ page, onBack }: { page: string; onBack?: () => void }) {
         {page === "plan" && <PlanPage />}
         {page === "language" && <LanguagePage />}
         {page === "voice" && <VoicePage />}
+        {page === "appearance" && <AppearancePage />}
+        {page === "devices" && <DevicesPage />}
+        {page === "notifications" && <NotificationsPage />}
         {page === "privacy" && <PrivacyPage />}
         {page === "account" && <AccountPage />}
         {page === "help" && <HelpPage />}
@@ -164,6 +170,128 @@ function BrowserSupport() {
   );
 }
 
+/** Saves a setting shared with the iPhone app, and says so if it couldn't. */
+function useSharedSettings() {
+  const core = useCore();
+  const s = useStore(core.settings.state);
+  const save = (patch: Parameters<typeof core.settings.update>[0]) => core.settings.update(patch).then(
+    () => { if (patch.privacy?.showOnlineStatus !== undefined) core.setVisible(true); }, (e) => toast(errText(e), "error"));
+  return [s, save] as const;
+}
+
+function AppearancePage() {
+  const core = useCore();
+  const prefs = useStore(core.prefs);
+  return (
+    <div className="card">
+      <div className="field"><span>{t("Theme")}</span>
+        <div className="seg wide" role="group" aria-label={t("Theme")}>
+          {([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([id, label]) => (
+            <button key={id} className={prefs.theme === id ? "on" : ""} aria-pressed={prefs.theme === id} onClick={() => void core.setPrefs({ theme: id })}>{t(label)}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NotificationsPage() {
+  const [s, save] = useSharedSettings();
+  const supported = "Notification" in window;
+  const [perm, setPerm] = useState(supported ? Notification.permission : "denied");
+  return (
+    <>
+      <div className={"card note" + (perm === "granted" ? "" : " warn")}>
+        <strong>{perm === "granted" ? t("Notifications") : t("Notifications Are Off")}</strong>
+        <p className="small">{perm === "granted" ? "Let Talk can alert you while its window is open in the background. To be reached when it's closed, keep the iPhone app signed in."
+          : perm === "denied" ? "Your browser is blocking notifications from Let Talk. Allow them in the browser's site settings." : "Allow notifications to hear about calls and messages while you're in another window."}</p>
+        {perm === "default" && <button className="btn primary sm" onClick={() => void Notification.requestPermission().then(setPerm)}>{t("Turn On")}</button>}
+      </div>
+      <div className="card">
+        <strong>{t("Show Notifications For")}</strong>
+        <Toggle label={t("Messages")} value={s.notifications.messages} onChange={(v) => void save({ notifications: { messages: v } })} />
+        <Toggle label={t("Calls")} value={s.notifications.calls} onChange={(v) => void save({ notifications: { calls: v } })} />
+        <p className="muted small">{t("These choices also apply to your iPhone.")}</p>
+      </div>
+    </>
+  );
+}
+
+function DevicesPage() {
+  const core = useCore();
+  const prefs = useStore(core.prefs);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [error, setError] = useState("");
+  const [level, setLevel] = useState(0);
+  const video = useRef<HTMLVideoElement>(null);
+  const list = () => navigator.mediaDevices?.enumerateDevices().then(setDevices).catch(() => {});
+
+  useEffect(() => {
+    void list();
+    navigator.mediaDevices?.addEventListener?.("devicechange", list);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", list);
+  }, []);
+  useEffect(() => { if (video.current) video.current.srcObject = stream; return () => stream?.getTracks().forEach((x) => x.stop()); }, [stream]);
+  useEffect(() => { // how loud the microphone is
+    if (!stream?.getAudioTracks().length) return;
+    const ctx = new AudioContext(), an = ctx.createAnalyser(), buf = new Uint8Array(an.fftSize);
+    ctx.createMediaStreamSource(stream).connect(an);
+    const id = setInterval(() => { an.getByteTimeDomainData(buf); setLevel(Math.min(1, Math.max(...buf.map((b) => Math.abs(b - 128))) / 50)); }, 100);
+    return () => { clearInterval(id); void ctx.close(); setLevel(0); };
+  }, [stream]);
+
+  async function test() {
+    setError("");
+    const mic = { audio: prefs.micId ? { deviceId: { ideal: prefs.micId } } : true };
+    try { setStream(await navigator.mediaDevices.getUserMedia({ ...mic, video: prefs.cameraId ? { deviceId: { ideal: prefs.cameraId } } : true })); }
+    catch {
+      try { setStream(await navigator.mediaDevices.getUserMedia(mic)); setError("Your camera isn't available. Voice calls will work."); }
+      catch { setError("Allow microphone (and camera) access in your browser to call."); }
+    }
+    void list(); // names only appear after access is allowed
+  }
+
+  const choose = (kind: MediaDeviceKind, label: string, key: "micId" | "cameraId" | "speakerId") => {
+    const found = devices.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+    if (kind === "audiooutput" && !("setSinkId" in HTMLMediaElement.prototype)) return null;
+    return (
+      <label className="field"><span>{t(label)}</span>
+        <select value={found.some((d) => d.deviceId === prefs[key]) ? prefs[key] : ""} onChange={(e) => { setStream(null); void core.setPrefs({ [key]: e.target.value }); }}>
+          <option value="">{t("Default")}</option>
+          {found.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `${t(label)} ${i + 1}`}</option>)}
+        </select>
+      </label>
+    );
+  };
+
+  return (
+    <>
+      <div className="card">
+        {choose("audioinput", "Microphone", "micId")}
+        {choose("audiooutput", "Speaker", "speakerId")}
+        {choose("videoinput", "Camera", "cameraId")}
+        {stream && (
+          <div className="device-test">
+            {stream.getVideoTracks().length > 0 && <video ref={video} className={prefs.mirrorCamera ? "mirror" : ""} autoPlay playsInline muted />}
+            <div className="mic-level" role="meter" aria-label={t("Microphone")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}><i style={{ width: `${level * 100}%` }} /></div>
+          </div>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="btn ghost" onClick={() => (stream ? setStream(null) : void test())}>{stream ? t("Done") : t("Test camera and microphone")}</button>
+      </div>
+      <div className="card">
+        <label className="field"><span>{t("Video Quality")}</span>
+          <select value={prefs.videoQuality} onChange={(e) => void core.setPrefs({ videoQuality: e.target.value as typeof prefs.videoQuality })}>
+            {([["low", "Low (240p)"], ["medium", "Medium (480p)"], ["high", "High (720p)"], ["ultra", "Ultra (1080p)"]] as const).map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
+          </select>
+        </label>
+        <Toggle label={t("Mirror Front Camera")} value={prefs.mirrorCamera} onChange={(v) => void core.setPrefs({ mirrorCamera: v })} />
+      </div>
+    </>
+  );
+}
+
 function VoicePage() {
   const core = useCore();
   const session = useStore(core.auth.session);
@@ -205,16 +333,25 @@ function VoicePage() {
 
 function PrivacyPage() {
   const core = useCore();
+  const [s, save] = useSharedSettings();
   const [ids, setIds] = useState<string[] | null>(null);
   useEffect(() => { core.data.refreshBlocks().then((s) => setIds([...s])).catch(() => setIds([])); }, [core]);
   return (
+    <>
+    <div className="card">
+      <strong>{t("Visibility")}</strong>
+      <Toggle label={t("Show Online Status")} value={s.privacy.showOnlineStatus} onChange={(v) => void save({ privacy: { showOnlineStatus: v } })} />
+      <Toggle label={t("Allow Incoming Calls")} value={s.privacy.allowCalls} onChange={(v) => void save({ privacy: { allowCalls: v } })} />
+      <p className="muted small">{t("Show Online Status controls whether others see you as online. With Allow Incoming Calls off, calls are declined automatically.")} {t("These choices also apply to your iPhone.")}</p>
+    </div>
     <div className="card">
       <strong>{t("Blocked Users")}</strong>
       <p className="muted small">{t("Blocked people can't call you or message you. To report someone, open their chat or contact card and tap Report.")}</p>
       {ids === null ? <Spinner /> : ids.length === 0 ? <p className="muted">{t("No Blocked Users")}</p> : ids.map((id) => (
-        <BlockedRow key={id} id={id} onUnblock={async () => { await core.data.unblock(id); setIds((l) => l?.filter((x) => x !== id) ?? null); }} />
+        <BlockedRow key={id} id={id} onUnblock={async () => { try { await core.data.unblock(id); setIds((l) => l?.filter((x) => x !== id) ?? null); } catch (e) { toast(errText(e), "error"); } }} />
       ))}
     </div>
+    </>
   );
 }
 
@@ -236,6 +373,11 @@ function AccountPage() {
   const [busy, setBusy] = useState(false);
   return (
     <>
+      <div className="card">
+        <strong>{t("Reset Password")}</strong>
+        <p className="muted small">{t("We'll send a password reset link to your email address.")} {core.auth.profile?.email}</p>
+        <button className="btn ghost block" onClick={() => core.auth.resetPassword(core.auth.profile!.email).then(() => toast(t("Check your email for the reset link.")), (e) => toast(errText(e), "error"))}>{t("Send Reset Email")}</button>
+      </div>
       <div className="card">
         <button className="btn ghost block" onClick={() => void core.auth.signOut()}><Icon name="logout" size={16} /> {t("Sign Out")}</button>
       </div>

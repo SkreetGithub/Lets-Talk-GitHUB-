@@ -1,7 +1,8 @@
 // Smoke test: renders key screens at desktop (1440) and phone (390) widths and saves screenshots.
 // Uses demo mode (?mock=...) so it needs no account or network. Usage:
 //   npx vite --port 5173 &   then   node scripts/smoke.mjs [outDir]
-import { chromium } from "playwright";
+import { createRequire } from "node:module"; // finds Playwright whether it is installed here or on the machine
+const { chromium } = createRequire(import.meta.url)("playwright");
 import { mkdirSync } from "node:fs";
 
 const base = process.env.BASE_URL ?? "http://localhost:5173";

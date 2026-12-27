@@ -61,7 +61,14 @@ export function toast(text: string, tone: "info" | "error" = "info") {
   toasts.set((l) => [...l, { id, text, tone }]);
   setTimeout(() => toasts.set((l) => l.filter((x) => x.id !== id)), 4200);
 }
-export const errText = (e: unknown) => (e as { message?: string })?.message ?? t("Unknown error occurred");
+export const errText = (e: unknown) => {
+  const m = (e as { message?: string })?.message;
+  // What browsers say when there's no internet ("Failed to fetch" and friends) means nothing to people.
+  if (m && /failed to fetch|networkerror|load failed|network request failed|failed to send a request/i.test(m)) return t("Please check your connection and try again.");
+  if (m && /invalid login credentials/i.test(m)) return t("That email and password don't match. Check them and try again.");
+  if (m && /already registered|already exists/i.test(m)) return t("There's already an account with that email. Sign in instead.");
+  return m ? t(m) : t("Unknown error occurred");
+};
 
 export function Toasts() {
   const list = useStore(toasts);
@@ -73,11 +80,11 @@ export function Toasts() {
 }
 
 /** "Before we translate": text goes to Google/OpenAI only after the user agrees (iOS AIConsent). */
-export function ConsentGate() {
+export function ConsentGate({ always }: { always?: boolean }) {
   const core = useCore();
   const consent = useStore(core.translator.consent);
   const [dismissed, setDismissed] = useState(false);
-  if (consent || dismissed) return null;
+  if (consent || (dismissed && !always)) return null;
   return (
     <div className="consent">
       <Icon name="globe" size={22} />

@@ -20,23 +20,34 @@ export function useProfile(id: string | null | undefined): Profile | null {
   useEffect(() => {
     let live = true;
     setP(null);
-    if (id) core.data.profile(id).then((r) => { if (live) setP(r); }).catch(() => {});
-    return () => { live = false; };
+    if (!id) return;
+    const load = () => { core.data.profile(id).then((r) => { if (live) setP(r); }).catch(() => {}); };
+    load();
+    const timer = setInterval(load, 30_000); // keeps the online dot, name and photo current
+    return () => { live = false; clearInterval(timer); };
   }, [core, id]);
   return p;
 }
 
-/** Resolves a private "lettalk-media://" reference to a signed URL. */
+/** Resolves a private "lettalk-media://" reference to a signed URL. null = loading, "" = it couldn't be opened. */
 export function useMediaUrl(ref: string | null | undefined): string | null {
   const core = useCore();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     setUrl(null);
-    if (ref) core.data.mediaUrl(ref).then((u) => { if (live) setUrl(u); }).catch(() => {});
+    if (ref) core.data.mediaUrl(ref).then((u) => { if (live) setUrl(u); }).catch(() => { if (live) setUrl(""); });
     return () => { live = false; };
   }, [core, ref]);
   return url;
+}
+
+/** Is this computer connected to the internet? */
+export function useOnline(): boolean {
+  return useSyncExternalStore((cb) => {
+    window.addEventListener("online", cb); window.addEventListener("offline", cb);
+    return () => { window.removeEventListener("online", cb); window.removeEventListener("offline", cb); };
+  }, () => navigator.onLine);
 }
 
 export function useMedia(query: string): boolean {

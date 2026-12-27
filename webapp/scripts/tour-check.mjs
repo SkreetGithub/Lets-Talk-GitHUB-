@@ -1,6 +1,7 @@
 // Checks every tour step in all 12 languages at 1440 and 390: the tooltip stays on screen and
 // the "N of M" counter and title aren't clipped. Saves a crop of each tooltip. Needs `npx vite`.
-import { chromium } from "playwright";
+import { createRequire } from "node:module"; // finds Playwright whether it is installed here or on the machine
+const { chromium } = createRequire(import.meta.url)("playwright");
 import { mkdirSync } from "node:fs";
 const out = process.argv[2] ?? "screenshots-local/tour";
 mkdirSync(out, { recursive: true });

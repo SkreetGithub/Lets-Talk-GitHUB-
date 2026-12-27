@@ -79,8 +79,18 @@ export class MessageTranslator {
   async translatePreview(text: string, target: string) {
     const key = "preview:" + text;
     const trimmed = text.trim();
-    if (!this.consent.get() || !trimmed || this.entries.get()[key]?.language === target || this.inFlight.has(key)) return;
-    this.inFlight.add(key);
+    if (!this.consent.get() || !trimmed || this.entries.get()[key]?.language === target) return;
+    // The chat list and a notification can ask for the same line at once: both wait for one answer.
+    const running = this.previews.get(key + "→" + target);
+    if (running) return running;
+    const work = this.runPreview(key, text, trimmed, target).finally(() => this.previews.delete(key + "→" + target));
+    this.previews.set(key + "→" + target, work);
+    return work;
+  }
+
+  private previews = new Map<string, Promise<void>>();
+
+  private async runPreview(key: string, text: string, trimmed: string, target: string): Promise<void> {
     try {
       const r = await this.backend.translate(text, null, target);
       const tr = decodeEntities((r.translatedText ?? "").trim());
@@ -88,7 +98,6 @@ export class MessageTranslator {
       this.entries.set((e) => ({ ...e, [key]: { language: target, text: same ? null : tr, source: r.detectedLanguage } }));
       this.save();
     } catch { /* shown as sent */ }
-    this.inFlight.delete(key);
   }
 
   /** One-off translation. */

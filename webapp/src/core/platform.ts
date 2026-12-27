@@ -34,6 +34,8 @@ export interface CoreConfig {
   /** Optional: how to open the OAuth page. Default: navigate this tab. The extension uses chrome.identity. */
   openAuthUrl?: (url: string) => Promise<void> | void;
   enterprise?: EnterpriseOptions;
+  /** Show "Sign in with Apple" (needs server-changes/NOT_APPLIED_10_sign_in_with_apple.md). */
+  appleSignIn?: boolean;
   plans?: PlanOptions;
   /** Group calls (needs server-changes/NOT_APPLIED_09_group_calls.sql). Off by default. */
   groupCalls?: boolean;

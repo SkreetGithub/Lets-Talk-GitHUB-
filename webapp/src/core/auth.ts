@@ -6,7 +6,7 @@
 import type { SupabaseClient, User as AuthUser } from "@supabase/supabase-js";
 import type { CoreConfig } from "./platform";
 import type { Profile } from "./types";
-import { Store, digits } from "./util";
+import { Store, digits, ts } from "./util";
 import type { Backend } from "./backend";
 import areaCodes from "./areaCodes.json";
 import { normalizePlan } from "./plans";
@@ -14,8 +14,12 @@ import { normalizePlan } from "./plans";
 export type SessionState =
   | { status: "loading" }
   | { status: "signedOut" }
+  /** Signed in, but the server can't be reached and nothing is saved on this device yet. */
+  | { status: "unreachable" }
   | { status: "needsNumber"; profile: Profile }
   | { status: "ready"; profile: Profile };
+
+const PROFILE_KEY = "lettalk.profile.v1";
 
 type ProfileRow = Record<string, unknown> & { id: string };
 
@@ -29,7 +33,9 @@ export const mapProfile = (r: ProfileRow): Profile => ({
   voiceId: (r.voice_id as string) ?? null,
   language: (r.language as string) ?? null,
   plan: normalizePlan(r.plan),
-  isOnline: Boolean(r.is_online),
+  // Apps refresh last_seen while open. "Online" with an old last_seen means it was closed without
+  // saying so, so it isn't shown as online (same 6 minutes as the iPhone).
+  isOnline: Boolean(r.is_online) && Date.now() - ts(r.last_seen as string) < 6 * 60_000,
   lastSeen: (r.last_seen as string) ?? null,
 });
 
@@ -53,6 +59,8 @@ export class AuthService {
   readonly session = new Store<SessionState>({ status: "loading" });
   /** True after the user opened a password-reset link: the UI should ask for a new password. */
   readonly passwordRecovery = new Store<boolean>(false);
+  /** Settings › Show Online Status (set by the core). Off = always appear offline. */
+  mayShowOnline: () => boolean = () => true;
 
   constructor(private supabase: SupabaseClient, private backend: Backend, private config: CoreConfig) {
     supabase.auth.onAuthStateChange((event, session) => {
@@ -103,6 +111,16 @@ export class AuthService {
     if (external && data.url) await this.config.openAuthUrl!(data.url);
   }
 
+  /** People who joined on the iPhone with Apple need this. Shown only when VITE_APPLE_SIGNIN=1 (server-changes/10). */
+  async signInWithApple() {
+    const external = Boolean(this.config.openAuthUrl);
+    const { data, error } = await this.supabase.auth.signInWithOAuth({
+      provider: "apple", options: { redirectTo: this.config.authRedirectUrl, skipBrowserRedirect: external },
+    });
+    if (error) throw error;
+    if (external && data.url) await this.config.openAuthUrl!(data.url);
+  }
+
   /**
    * ENTERPRISE SEAM: company single sign-on (Okta etc. via Supabase SAML SSO).
    * Works once the company's IdP is registered with `supabase sso add` (Supabase Pro plan).
@@ -134,15 +152,18 @@ export class AuthService {
   }
 
   async signOut() {
-    await this.supabase.auth.signOut();
+    await this.setOnline(false).catch(() => {});
+    await this.config.storage.removeItem(PROFILE_KEY);
+    const { error } = await this.supabase.auth.signOut();
+    if (error) await this.supabase.auth.signOut({ scope: "local" }); // offline: still sign out here
     this.session.set({ status: "signedOut" });
   }
 
   // MARK: profile
 
   async refresh() {
-    const { data } = await this.supabase.auth.getUser();
-    if (data.user) await this.loadProfile(data.user);
+    const { data } = await this.supabase.auth.getSession();
+    if (data.session) await this.loadProfile(data.session.user);
   }
 
   /**
@@ -154,9 +175,14 @@ export class AuthService {
     const { data, error } = await this.supabase.from("profiles").select("*").eq("id", id).limit(1);
     if (error) {
       // Transient: keep the user signed in with a minimal profile rather than bouncing to sign-in.
-      const prev = this.profile;
-      const p = prev ?? mapProfile({ id, email: user.email ?? "", name: "User", phone: "" });
-      this.session.set(p.phone ? { status: "ready", profile: p } : { status: "needsNumber", profile: p });
+      const p = (this.profile?.id === id ? this.profile : null) ?? await this.cachedProfile(id);
+      if (p) {
+        this.session.set(p.phone ? { status: "ready", profile: p } : { status: "needsNumber", profile: p });
+      } else {
+        // Never seen this account here. Asking for a new number would be wrong: we just can't reach the server.
+        this.session.set({ status: "unreachable" });
+      }
+      this.retryTimer ??= setTimeout(() => { this.retryTimer = null; void this.refresh(); }, 5000);
       return;
     }
     let row = data?.[0] as ProfileRow | undefined;
@@ -171,14 +197,33 @@ export class AuthService {
       await this.supabase.from("profiles").upsert(newRow, { onConflict: "id", ignoreDuplicates: true });
       row = newRow;
     }
+    // The database makes the profile at sign-up without the voice picked on the form: fill it in once.
+    const picked = user.user_metadata?.gender;
+    if (!row.gender && !row.voice_id && (picked === "male" || picked === "female")) {
+      const voice = { gender: picked, voice_id: `${picked}-1` };
+      const { error: e } = await this.supabase.from("profiles").update(voice).eq("id", id);
+      if (!e) row = { ...row, ...voice };
+    }
     const profile = mapProfile(row);
+    await this.config.storage.setItem(PROFILE_KEY, JSON.stringify(profile));
     this.session.set(profile.phone ? { status: "ready", profile } : { status: "needsNumber", profile });
+  }
+
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Last profile seen on this device, so the app still opens without internet. */
+  private async cachedProfile(id: string): Promise<Profile | null> {
+    try {
+      const p = JSON.parse((await this.config.storage.getItem(PROFILE_KEY)) ?? "null") as Profile | null;
+      return p?.id === id ? p : null;
+    } catch { return null; }
   }
 
   private patchLocal(patch: Partial<Profile>) {
     const p = this.profile;
     if (!p) return;
     const profile = { ...p, ...patch };
+    void this.config.storage.setItem(PROFILE_KEY, JSON.stringify(profile));
     this.session.set(profile.phone ? { status: "ready", profile } : { status: "needsNumber", profile });
   }
 
@@ -211,7 +256,7 @@ export class AuthService {
   async setOnline(isOnline: boolean) {
     const id = this.userId;
     if (!id) return;
-    await this.supabase.from("profiles").update({ is_online: isOnline, last_seen: new Date().toISOString() }).eq("id", id);
+    await this.supabase.from("profiles").update({ is_online: isOnline && this.mayShowOnline(), last_seen: new Date().toISOString() }).eq("id", id);
   }
 
   /** Uploads a square JPEG to the private profile-photos bucket and saves the reference. */
@@ -260,6 +305,9 @@ export class AuthService {
   /** Server-side deletion (Edge Function delete-account): data, storage and the auth user. */
   async deleteAccount() {
     await this.backend.deleteAccount();
-    await this.signOut();
+    await this.config.storage.removeItem(PROFILE_KEY);
+    // The account is gone, so only forget it on this device (the server would refuse the sign-out).
+    await this.supabase.auth.signOut({ scope: "local" });
+    this.session.set({ status: "signedOut" });
   }
 }

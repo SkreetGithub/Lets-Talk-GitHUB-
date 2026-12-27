@@ -13,8 +13,11 @@ import { SupabaseGroupSignaling } from "./calls/groupSignaling";
 import { GroupCallEngine } from "./calls/groupEngine";
 import { GroupTranslation } from "./calls/groupTranslation";
 import { WebSpeechToText } from "./calls/liveTranslation";
+export { WebSpeechToText } from "./calls/liveTranslation";
+export { decodeEntities } from "./translation";
 import type { CoreConfig } from "./platform";
-import { Store } from "./util";
+import { SettingsService } from "./settings";
+import { Store, poll } from "./util";
 import { hasFeature, type Feature, type PlanId } from "./plans";
 
 export * from "./types";
@@ -29,6 +32,7 @@ export { GROUP_MAX } from "./calls/groupEngine";
 export type { GroupTranslationState, GroupLine } from "./calls/groupTranslation";
 export type { GroupMember } from "./calls/groupSignaling";
 export { NotOnLetTalkError } from "./data";
+export type { SharedSettings } from "./settings";
 export { Store } from "./util";
 export * from "./plans";
 
@@ -38,7 +42,18 @@ export interface Preferences {
   autoTranslate: boolean;
   translateCalls: boolean;
   speakTranslations: boolean;
+  /** True once the person picked a language on THIS device. Until then we follow their account. */
+  languageChosen: boolean;
+  /** This device only: colors, and which camera / microphone / speaker calls use ("" = the default). */
+  theme: "system" | "light" | "dark";
+  micId: string;
+  cameraId: string;
+  speakerId: string;
+  videoQuality: VideoQuality;
+  mirrorCamera: boolean;
 }
+
+export type VideoQuality = "low" | "medium" | "high" | "ultra";
 
 const PREFS_KEY = "lettalk.prefs.v1";
 
@@ -51,6 +66,7 @@ export class LetTalkCore {
   readonly signaling: SignalingService;
   readonly calls: CallEngine;
   readonly live: LiveTranslationSession;
+  readonly settings: SettingsService;
   readonly prefs: Store<Preferences>;
   readonly groupSignaling: SupabaseGroupSignaling;
   readonly group: GroupCallEngine;
@@ -67,7 +83,16 @@ export class LetTalkCore {
     this.signaling = new SignalingService(this.supabase, () => this.auth.userId);
     this.calls = new CallEngine(this.signaling, this.backend, () => this.auth.profile?.name ?? "Let Talk");
     this.live = new LiveTranslationSession(this.calls, this.backend, () => effectiveVoiceId(this.auth.profile), opts.speechToText);
-    this.prefs = new Store<Preferences>({ language: detectBrowserLanguage(), autoTranslate: true, translateCalls: true, speakTranslations: true });
+    this.prefs = new Store<Preferences>({ language: detectBrowserLanguage(), autoTranslate: true, translateCalls: true, speakTranslations: true,
+      languageChosen: false, theme: "system", micId: "", cameraId: "", speakerId: "", videoQuality: "high", mirrorCamera: true });
+    this.settings = new SettingsService(this.supabase, () => this.auth.userId, () => this.prefs.get().language);
+    this.auth.mayShowOnline = () => this.settings.loaded && this.settings.state.get().privacy.showOnlineStatus;
+    this.calls.media = () => this.prefs.get();
+    // Settings › Allow Incoming Calls off: turn the call down without ringing (same as the iPhone).
+    this.calls.allowIncoming = async () => {
+      if (!this.settings.loaded) await this.settings.load().catch(() => {});
+      return this.settings.state.get().privacy.allowCalls;
+    };
 
     // Group calls (spec: docs/GROUP_CALLS_SPEC.md). Separate engine; the 1-on-1 engine only learns
     // that it shouldn't ring while a group call is on.
@@ -113,6 +138,18 @@ export class LetTalkCore {
     // Ring for incoming calls whenever someone is signed in with a number.
     this.auth.session.subscribe(() => {
       const s = this.auth.session.get();
+      if (s.status !== "ready") { this.signedInAs = null; this.stopPresence?.(); this.stopPresence = null; this.settings.reset(); }
+      else if (this.signedInAs !== s.profile.id) {
+        this.signedInAs = s.profile.id;
+        this.data.reset();
+        this.adoptAccountLanguage(s.profile.language);
+        // Read the shared settings first, so someone who hides their online status is never shown online.
+        this.stopPresence?.();
+        this.stopPresence = poll(60_000, async () => {
+          await this.settings.load();
+          await this.auth.setOnline(this.visible);
+        });
+      }
       if (s.status === "ready") {
         this.calls.listenForIncoming();
         if (this.groupCallsEnabled) {
@@ -135,16 +172,35 @@ export class LetTalkCore {
     });
   }
 
+  private signedInAs: string | null = null;
+  private stopPresence: (() => void) | null = null;
+  private visible = true;
+
+  /** The host tells us when the window is hidden or shown again. */
+  setVisible(visible: boolean) { this.visible = visible; void this.auth.setOnline(visible); }
+
+  /** First time on this computer: use the language already set on the account, not the computer's. */
+  private adoptAccountLanguage(code: string | null) {
+    const p = this.prefs.get();
+    if (p.languageChosen || !code || !languageByCode(code)) return;
+    const lang = languageByCode(code)!.code;
+    if (lang !== p.language) this.prefs.set({ ...p, language: lang });
+  }
+
   async init() {
     try {
       const raw = await this.config.storage.getItem(PREFS_KEY);
-      if (raw) this.prefs.set((p) => ({ ...p, ...JSON.parse(raw) }));
+      if (raw) {
+        const saved = JSON.parse(raw) as Partial<Preferences>;
+        // Saved before languageChosen existed: the language in there was picked by the person.
+        this.prefs.set((p) => ({ ...p, languageChosen: Boolean(saved.language), ...saved }));
+      }
     } catch { /* defaults */ }
     await this.translator.load();
   }
 
   async setPrefs(patch: Partial<Preferences>) {
-    this.prefs.set((p) => ({ ...p, ...patch }));
+    this.prefs.set((p) => ({ ...p, ...patch, ...(patch.language ? { languageChosen: true } : {}) }));
     await this.config.storage.setItem(PREFS_KEY, JSON.stringify(this.prefs.get()));
     if (patch.language) {
       void this.auth.syncLanguage(patch.language);

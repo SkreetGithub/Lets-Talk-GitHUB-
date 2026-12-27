@@ -47,6 +47,8 @@ export interface Chat {
   participants: string[];
   lastUpdated: string;
   isPinned: boolean;
+  /** Messages to me in this chat that I haven't read. */
+  unread: number;
   lastMessage: { content: string; senderId: string; timestamp: string; type: MessageType; isRead: boolean } | null;
 }
 

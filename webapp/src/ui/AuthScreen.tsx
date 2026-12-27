@@ -96,7 +96,13 @@ export function AuthScreen() {
               <button type="button" className="btn google" onClick={google}>
                 <GoogleG /> {mode === "signin" ? t("Sign in with Google") : t("Sign up with Google")}
               </button>
-              <div className="divider"><span>or</span></div>
+              {core.config.appleSignIn && (
+                <button type="button" className="btn apple" onClick={() => core.auth.signInWithApple().catch((err) => toast(errText(err), "error"))}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.1-2.800.9-3.500.9s-1.800-.8-3-.8c-1.500 0-2.900.9-3.700 2.300-1.600 2.700-.4 6.800 1.100 9 .8 1.100 1.700 2.300 2.800 2.200 1.100 0 1.600-.7 2.900-.7s1.800.7 3 .7 2-1.100 2.800-2.100c.9-1.200 1.200-2.400 1.300-2.500-.1 0-2.300-.9-2.300-3.700zM14.200 6c.6-.8 1-1.800.9-2.900-.9 0-2 .6-2.700 1.400-.6.700-1.100 1.800-.9 2.800 1 .1 2-.5 2.700-1.300z" /></svg>
+                  {mode === "signin" ? t("Sign in with Apple") : t("Sign up with Apple")}
+                </button>
+              )}
+              <div className="divider"><span>{t("or")}</span></div>
             </>
           )}
 

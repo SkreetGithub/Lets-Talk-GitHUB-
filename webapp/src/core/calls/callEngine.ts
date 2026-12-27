@@ -24,11 +24,20 @@ export interface CallState {
   remoteStream: MediaStream | null;
   connectedAt: number | null;
   error: string | null;
+  /** Why an outgoing call ended before anyone talked. */
+  outcome: "declined" | "noAnswer" | null;
+  /** Something that went wrong without ending the call (camera refused, for example). */
+  notice: "cameraOff" | null;
 }
+
+/** Which devices calls use on this computer ("" = the computer's default). */
+export interface MediaChoice { micId: string; cameraId: string; speakerId: string; videoQuality: "low" | "medium" | "high" | "ultra" }
+
+const HEIGHT = { low: 240, medium: 480, high: 720, ultra: 1080 };
 
 const IDLE: CallState = {
   status: "idle", call: null, otherUserId: null, direction: null, cameraOn: false, remoteVideoOn: false,
-  muted: false, localStream: null, remoteStream: null, connectedAt: null, error: null,
+  muted: false, localStream: null, remoteStream: null, connectedAt: null, error: null, outcome: null, notice: null,
 };
 
 const FALLBACK_STUN: RTCIceServer[] = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
@@ -56,6 +65,12 @@ export class CallEngine {
 
   /** Set by the core when group calls exist: a 1-on-1 invite doesn't ring during a group call. */
   externalBusy: () => boolean = () => false;
+  /** Set by the core: Settings › Allow Incoming Calls. */
+  allowIncoming: () => Promise<boolean> = async () => true;
+  /** Set by the core: the microphone, camera and speaker picked in Settings. */
+  media: () => MediaChoice = () => ({ micId: "", cameraId: "", speakerId: "", videoQuality: "high" });
+  /** Goes up whenever a call starts or ends, so work left over from an earlier call can tell it's stale. */
+  private attempt = 0;
   /** Public TURN/STUN list (shared with group calls). */
   getIceServers() { return this.iceServers(); }
 
@@ -68,7 +83,7 @@ export class CallEngine {
   /** Start ringing for incoming calls (while this tab/app is open). */
   listenForIncoming() {
     this.stopIncoming?.();
-    this.stopIncoming = this.signaling.watchIncoming((call) => this.onIncoming(call));
+    this.stopIncoming = this.signaling.watchIncoming((call) => void this.onIncoming(call));
   }
 
   stopListening() { this.stopIncoming?.(); this.stopIncoming = null; }
@@ -77,10 +92,14 @@ export class CallEngine {
 
   async startCall(otherUserId: string, isVideo: boolean) {
     if (this.busy) throw new Error("You're already in a call.");
+    const attempt = ++this.attempt;
     this.state.set({ ...IDLE, status: "calling", otherUserId, direction: "outgoing", cameraOn: isVideo, remoteVideoOn: isVideo });
     try {
       const [media, iceServers] = await Promise.all([this.getMedia(isVideo), this.iceServers()]);
+      if (attempt !== this.attempt) { stopAll(media); return; } // hung up while the browser was asking for the microphone
       const call = await this.signaling.createCall(otherUserId, isVideo);
+      if (attempt !== this.attempt) { stopAll(media); void this.signaling.markMissed(call.id); return; }
+      this.keepTracks(media);
       this.state.set((s) => ({ ...s, call, localStream: media }));
       this.backend.sendVoipPush(otherUserId, this.callerName(), call.id, isVideo).catch(() => {});
       this.createPeer(call.id, iceServers);
@@ -92,19 +111,23 @@ export class CallEngine {
       await this.pc!.setLocalDescription(offer);
       await this.signaling.sendSdp(call.id, "offer", offer.sdp ?? "");
       this.ringTimer = setTimeout(() => {
-        if (this.state.get().status === "calling") { void this.signaling.markMissed(call.id); this.finish("ended"); }
+        if (this.state.get().status === "calling") { void this.signaling.markMissed(call.id); this.finish("ended", null, "noAnswer"); }
       }, RING_TIMEOUT_MS);
     } catch (e) {
+      if (attempt !== this.attempt) return;
+      const made = this.state.get().call;
+      if (made) void this.signaling.markMissed(made.id); // stop the other side ringing
       this.finish("failed", errorText(e));
-      throw e;
     }
   }
 
   // MARK: incoming
 
-  private onIncoming(call: CallRow) {
+  private async onIncoming(call: CallRow) {
     if (this.busy || this.handled.has(call.id) || this.externalBusy()) return;
     this.handled.add(call.id);
+    if (!(await this.allowIncoming())) { await this.signaling.reject(call.id); return; }
+    if (this.busy) return;
     this.state.set({ ...IDLE, status: "incoming", call, otherUserId: call.callerId, direction: "incoming", cameraOn: call.isVideo, remoteVideoOn: call.isVideo });
     this.subs.push(this.signaling.watchCall(call.id, (c) => this.onCallUpdate(c)));
     this.ringTimer = setTimeout(() => { if (this.state.get().status === "incoming") this.finish("ended"); }, RING_TIMEOUT_MS);
@@ -115,15 +138,20 @@ export class CallEngine {
     if (s.status !== "incoming" || !s.call) return;
     this.clearRing();
     const call = s.call;
+    const attempt = ++this.attempt;
     this.state.set((p) => ({ ...p, status: "answering", cameraOn: withVideo }));
     try {
       const [media, iceServers] = await Promise.all([this.getMedia(withVideo), this.iceServers()]);
+      if (attempt !== this.attempt) { stopAll(media); return; }
+      this.keepTracks(media);
       this.state.set((p) => ({ ...p, localStream: media }));
       this.createPeer(call.id, iceServers);
       await this.signaling.answer(call.id, withVideo);
       this.subs.push(this.signaling.watchSignals(call.id, (sig) => void this.onSignal(sig)));
       this.state.set((p) => (p.status === "answering" ? { ...p, status: "connecting" } : p));
     } catch (e) {
+      if (attempt !== this.attempt) return;
+      void this.signaling.reject(call.id); // no microphone here: don't leave the caller ringing
       this.finish("failed", errorText(e));
     }
   }
@@ -153,7 +181,10 @@ export class CallEngine {
     const sender = this.videoSender();
     if (on) {
       if (!this.videoTrack || this.videoTrack.readyState === "ended") {
-        const cam = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
+        let cam: MediaStream;
+        try { cam = await navigator.mediaDevices.getUserMedia({ video: this.videoConstraints() }); }
+        catch { this.state.set((s) => ({ ...s, notice: "cameraOff" })); return; }
+        if (!this.pc) { stopAll(cam); return; } // the call ended while the browser was asking
         this.videoTrack = cam.getVideoTracks()[0];
         const ls = this.state.get().localStream;
         ls?.addTrack(this.videoTrack);
@@ -166,7 +197,7 @@ export class CallEngine {
       this.videoTrack = null;
       await sender?.replaceTrack(null);
     }
-    this.state.set((s) => ({ ...s, cameraOn: on, localStream: s.localStream ? new MediaStream(s.localStream.getTracks()) : null }));
+    this.state.set((s) => ({ ...s, cameraOn: on, notice: null, localStream: s.localStream ? new MediaStream(s.localStream.getTracks()) : null }));
     this.sendVideoState();
   }
 
@@ -182,13 +213,32 @@ export class CallEngine {
   // MARK: internals
 
   private async getMedia(video: boolean): Promise<MediaStream> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: video ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-    });
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls. Use Chrome, Edge or Safari.");
+    const { micId, speakerId } = this.media();
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(micId ? { deviceId: { ideal: micId } } : {}) };
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio, video: video ? this.videoConstraints() : false });
+    } catch (e) {
+      if (!video) throw e;
+      // No camera, or the camera was refused: the call still works with the microphone alone.
+      stream = await navigator.mediaDevices.getUserMedia({ audio });
+      this.state.set((s) => ({ ...s, cameraOn: false, notice: "cameraOff" }));
+    }
+    const out = this.remoteAudio as (HTMLAudioElement & { setSinkId?(id: string): Promise<void> }) | null;
+    if (out?.setSinkId) await out.setSinkId(speakerId).catch(() => {}); // unplugged: keep the default
+    return stream;
+  }
+
+  private keepTracks(stream: MediaStream) {
     this.audioTrack = stream.getAudioTracks()[0] ?? null;
     this.videoTrack = stream.getVideoTracks()[0] ?? null;
-    return stream;
+  }
+
+  private videoConstraints(): MediaTrackConstraints {
+    const { cameraId, videoQuality } = this.media();
+    const h = HEIGHT[videoQuality] ?? 720;
+    return { width: { ideal: Math.round((h * 16) / 9) }, height: { ideal: h }, ...(cameraId ? { deviceId: { ideal: cameraId } } : {}) };
   }
 
   private async iceServers(): Promise<RTCIceServer[]> {
@@ -317,7 +367,8 @@ export class CallEngine {
     const s = this.state.get();
     if (s.call?.id !== call.id) return;
     if (["rejected", "ended", "missed"].includes(call.status)) {
-      if (this.busy) this.finish("ended");
+      const unanswered = s.direction === "outgoing" && !s.connectedAt;
+      if (this.busy) this.finish("ended", null, unanswered && call.status === "rejected" ? "declined" : unanswered && call.status === "missed" ? "noAnswer" : null);
     } else if (call.status === "answered" && s.status === "calling") {
       this.clearRing();
       this.state.set((p) => ({ ...p, status: "connecting" }));
@@ -326,7 +377,8 @@ export class CallEngine {
 
   private clearRing() { if (this.ringTimer) clearTimeout(this.ringTimer); this.ringTimer = null; }
 
-  private finish(status: "ended" | "failed", error: string | null = null) {
+  private finish(status: "ended" | "failed", error: string | null = null, outcome: CallState["outcome"] = null) {
+    this.attempt++;
     this.clearRing();
     this.subs.splice(0).forEach((u) => u());
     this.channel?.close();
@@ -336,12 +388,14 @@ export class CallEngine {
     if (this.remoteAudio) { this.remoteAudio.srcObject = null; this.remoteAudio.volume = 1; }
     this.pc = null; this.channel = null; this.audioTrack = null; this.videoTrack = null;
     this.pendingCandidates = []; this.hasRemote = false;
-    this.state.set((s) => ({ ...s, status, error, localStream: null, remoteStream: null }));
+    this.state.set((s) => ({ ...s, status, error, outcome, localStream: null, remoteStream: null }));
     this.events.emit("ended", status);
     // Show "Call ended" briefly, then go idle (unless a new call started).
-    setTimeout(() => { if (this.state.get().status === status) this.state.set(IDLE); }, 1500);
+    setTimeout(() => { if (this.state.get().status === status) this.state.set(IDLE); }, error || outcome ? 3500 : 1500);
   }
 }
+
+const stopAll = (s: MediaStream) => s.getTracks().forEach((t) => t.stop());
 
 function errorText(e: unknown): string {
   const name = (e as { name?: string })?.name;

@@ -1,10 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import type { Chat, Message } from "../core";
+import type { Chat, Contact, Message } from "../core";
 import { languageByCode } from "../core";
 import { useCore, useMediaUrl, useProfile, useStore } from "./hooks";
 import { Icon } from "./icons";
 import { Avatar, Modal, Spinner, errText, toast, clockTime, appLocale } from "./components";
 import { t } from "../i18n";
+
+/** One line for the chat list and notifications. */
+export function previewText(type: Message["type"], content: string): string {
+  switch (type) {
+    case "image": return "📷 " + t("Photo");
+    case "video": return "🎬 " + t("Video");
+    case "file": return "📄 " + t("Document");
+    case "audio": return "🎤 " + t("Voice Message");
+    case "location": return "📍 " + t("My Location");
+    case "contact": return "👤 " + (sharedContact(content)?.name || t("Contact"));
+    default: return content;
+  }
+}
+
+interface SharedContact { name: string; phone: string; email: string; userId?: string }
+/** The iPhone app shares a contact as JSON (Contact.swift). */
+export function sharedContact(content: string): SharedContact | null {
+  try {
+    const c = JSON.parse(content);
+    return c && typeof c.name === "string" ? { name: c.name, phone: String(c.phone ?? ""), email: String(c.email ?? ""), userId: typeof c.userId === "string" ? c.userId : undefined } : null;
+  } catch { return null; }
+}
 
 export function ChatView({ chat, onBack, onCall, onClosed }: {
   chat: Chat; onBack?: () => void; onCall: (userId: string, video: boolean) => void; onClosed: () => void;
@@ -44,20 +66,30 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
   }, [core, messages, me, prefs.autoTranslate, prefs.language, consent]);
 
   const all = [...(messages ?? []), ...pending];
-  useLayoutEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [all.length]);
+  useLayoutEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [all.length, all.filter((m) => m.status === "failed").length]);
 
-  async function send(e?: FormEvent) {
+  function send(e?: FormEvent) {
     e?.preventDefault();
     const content = text.trim();
     if (!content) return;
     setText("");
+    void post("text", content);
+  }
+
+  async function post(type: "text" | "location" | "contact", content: string) {
     const temp: Message = {
       id: crypto.randomUUID().toUpperCase(), chatId: chat.id, senderId: me, receiverId: otherId, content, timestamp: new Date().toISOString(),
-      type: "text", status: "sending", attachments: [], metadata: { lang: prefs.language }, readAt: null,
+      type, status: "sending", attachments: [], metadata: type === "text" ? { lang: prefs.language } : {}, readAt: null,
     };
     setPending((p) => [...p, temp]);
+    await deliver(temp);
+  }
+
+  /** Sends, or sends again after a failure. The same id is used, so a message can never arrive twice. */
+  async function deliver(temp: Message) {
+    setPending((p) => p.map((m) => (m.id === temp.id ? { ...m, status: "sending" } : m)));
     try {
-      await core.data.sendMessage({ id: temp.id, chatId: chat.id, receiverId: otherId, content, lang: prefs.language });
+      await core.data.sendMessage({ id: temp.id, chatId: chat.id, receiverId: otherId, content: temp.content, type: temp.type, lang: temp.metadata.lang });
     } catch (err) {
       setPending((p) => p.map((m) => (m.id === temp.id ? { ...m, status: "failed" } : m)));
       toast(errText(err), "error");
@@ -66,6 +98,17 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
 
   // Voice messages: record with MediaRecorder. AAC/MP4 when the browser can (Safari, recent
   // Chrome/Edge) so iPhones play it; otherwise WebM/Opus, which older iPhones may not play.
+  const [attach, setAttach] = useState(false);
+  const [pickContact, setPickContact] = useState(false);
+  function shareLocation() {
+    setAttach(false);
+    if (!navigator.geolocation) { toast(t("Couldn't find your location. Move somewhere with a clearer view of the sky and try again."), "error"); return; }
+    navigator.geolocation.getCurrentPosition(
+      (p) => void post("location", `${p.coords.latitude},${p.coords.longitude}`),
+      (e) => toast(e.code === 1 ? "Allow location access in your browser to share where you are." : "Your location couldn't be found. Try again.", "error"),
+      { enableHighAccuracy: true, timeout: 15_000 });
+  }
+
   const [rec, setRec] = useState<{ r: MediaRecorder; started: number } | null>(null);
   async function toggleRecording() {
     if (rec) { rec.r.stop(); setRec(null); return; }
@@ -117,13 +160,13 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
             <button className="icon-btn" onClick={() => setMenu((v) => !v)} aria-label={t("More")}><Icon name="more" /></button>
             {menu && (
               <div className="menu" onMouseLeave={() => setMenu(false)}>
-                <button onClick={async () => { setMenu(false); await core.data.setPinned(chat.id, !chat.isPinned); }}>{chat.isPinned ? t("Unpin") : t("Pin")}</button>
+                <button onClick={async () => { setMenu(false); try { await core.data.setPinned(chat.id, !chat.isPinned); } catch (err) { toast(errText(err), "error"); } }}>{chat.isPinned ? t("Unpin") : t("Pin")}</button>
                 <button onClick={async () => {
                   setMenu(false);
                   try { if (blocked) await core.data.unblock(otherId); else await core.data.block(otherId); setBlocked(!blocked); } catch (err) { toast(errText(err), "error"); }
                 }}>{blocked ? t("Unblock") : t("Block %@", name)}</button>
                 <button onClick={() => { setMenu(false); setReport(true); }}>{t("Report")}</button>
-                <button className="danger" onClick={async () => { setMenu(false); await core.data.hideChat(chat.id); onClosed(); }}>{t("Delete Chat")}</button>
+                <button className="danger" onClick={async () => { setMenu(false); try { await core.data.hideChat(chat.id); onClosed(); } catch (err) { toast(errText(err), "error"); } }}>{t("Delete Chat")}</button>
               </div>
             )}
           </div>
@@ -149,7 +192,8 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
                   {m.type === "image" ? <ImageAttachment refUrl={m.attachments[0]?.url} />
                     : m.type === "file" || m.type === "audio" || m.type === "video" ? <FileAttachment att={m.attachments[0]} kind={m.type} />
                     : m.type === "location" ? <a href={`https://maps.google.com/?q=${encodeURIComponent(m.content)}`} target="_blank" rel="noreferrer">📍 {t("Location · Tap to Open")}</a>
-                    : <span className="text">{translated ?? m.content}</span>}
+                    : m.type === "contact" ? <ContactCard content={m.content} mine={mine} />
+                    : <span className="text" dir="auto">{translated ?? m.content}</span>}
                   {!mine && tr?.text && (
                     <button className="tr-toggle" onClick={() => setOriginal((s) => { const n = new Set(s); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })}>
                       {showingOriginal ? t("Show Translation") : srcName ? t("Translated from %@ · Show Original", srcName) : t("Translated · Show Original")}
@@ -160,7 +204,9 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
                     {mine && (m.status === "sending" ? <Spinner size={10} /> : m.status === "failed" ? " !" : <Icon name={m.readAt ? "checks" : "check"} size={14} className={m.readAt ? "read" : ""} />)}
                   </span>
                 </div>
+                {m.type === "text" && <button className="msg-copy" onClick={() => void navigator.clipboard.writeText(translated ?? m.content).then(() => toast(t("Copied")), () => {})} aria-label={t("Copy")} title={t("Copy")}><Icon name="copy" size={14} /></button>}
               </div>
+              {m.status === "failed" && <button className="link retry" onClick={() => void deliver(m)}>{t("Send Again")}</button>}
               {lastOutgoingRead?.id === m.id && <div className="receipt">{t("Read %@", clockTime(m.readAt!))}</div>}
             </div>
           );
@@ -168,11 +214,20 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
       </div>
 
       {blocked ? (
-        <div className="composer blocked">{t("Blocked Users")} · <button className="link" onClick={async () => { await core.data.unblock(otherId); setBlocked(false); }}>{t("Unblock")}</button></div>
+        <div className="composer blocked">{t("Blocked Users")} · <button className="link" onClick={async () => { try { await core.data.unblock(otherId); setBlocked(false); } catch (err) { toast(errText(err), "error"); } }}>{t("Unblock")}</button></div>
       ) : (
         <form className="composer" onSubmit={send}>
           <input ref={fileInput} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void sendFile(f); e.target.value = ""; }} />
-          <button type="button" className="icon-btn" onClick={() => fileInput.current?.click()} aria-label={t("Photo")} title={t("Photo")}><Icon name="clip" /></button>
+          <div className="menu-wrap up">
+            <button type="button" className="icon-btn" onClick={() => setAttach((v) => !v)} aria-label={t("Add")} aria-expanded={attach} title={t("Add")}><Icon name="clip" /></button>
+            {attach && (
+              <div className="menu start" onMouseLeave={() => setAttach(false)}>
+                <button type="button" onClick={() => { setAttach(false); fileInput.current?.click(); }}>{t("Photo")} / {t("Document")}</button>
+                <button type="button" onClick={shareLocation}>{t("My Location")}</button>
+                <button type="button" onClick={() => { setAttach(false); setPickContact(true); }}>{t("Contact")}</button>
+              </div>
+            )}
+          </div>
           {rec ? <span className="rec-dot" aria-live="polite">{t("Recording… tap ■ to send")}</span> : <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("Type a message...")}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />}
           <span className="composer-lang" title={t("My Language")}>{prefs.language.toUpperCase()}</span>
@@ -185,18 +240,55 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
       )}
 
       {report && <ReportModal userId={otherId} name={name} onClose={() => setReport(false)} />}
+      {pickContact && <ShareContactModal onClose={() => setPickContact(false)} onPick={(c) => {
+        setPickContact(false);
+        // Exactly the fields the iPhone's Contact decoder needs.
+        void post("contact", JSON.stringify({ id: c.id, name: c.name, phone: c.phone, email: c.email, isOnline: false, ...(c.userId ? { userId: c.userId } : {}) }));
+      }} />}
     </section>
+  );
+}
+
+function ShareContactModal({ onClose, onPick }: { onClose: () => void; onPick: (c: Contact) => void }) {
+  const core = useCore();
+  const [list, setList] = useState<Contact[] | null>(null);
+  useEffect(() => { core.data.listContacts().then(setList).catch((e) => { toast(errText(e), "error"); setList([]); }); }, [core]);
+  return (
+    <Modal title={t("Share Contact")} onClose={onClose}>
+      {list === null ? <Spinner /> : list.length === 0 ? <p className="muted">{t("Add contacts in the Contacts tab first.")}</p> : (
+        <div className="list compact">{list.map((c) => (
+          <button key={c.id} className="row" onClick={() => onPick(c)}><Avatar name={c.name} size={36} /><span className="row-main"><strong>{c.name}</strong><span className="row-sub">{c.phone || c.email}</span></span></button>
+        ))}</div>
+      )}
+    </Modal>
+  );
+}
+
+function ContactCard({ content, mine }: { content: string; mine: boolean }) {
+  const core = useCore();
+  const c = sharedContact(content);
+  if (!c) return <span className="text">👤 {t("Contact")}</span>;
+  return (
+    <span className="contact-card">
+      <Avatar name={c.name} size={36} />
+      <span><strong>{c.name}</strong><small>{c.phone || c.email}</small></span>
+      {!mine && c.userId && c.userId !== core.auth.userId && <button className="btn ghost sm" onClick={() => core.data.addContactByUserId(c.userId!).then(() => toast(t("Added")), (e) => toast(errText(e), "error"))}>{t("Add")}</button>}
+    </span>
   );
 }
 
 function ImageAttachment({ refUrl }: { refUrl?: string }) {
   const url = useMediaUrl(refUrl);
+  const [broken, setBroken] = useState(false);
+  if (!refUrl || broken || url === "") return <span className="text">🖼 {t("Photo unavailable")}</span>;
   if (!url) return <div className="img-ph"><Spinner /></div>;
-  return <a href={url} target="_blank" rel="noreferrer"><img className="att-img" src={url} alt={t("Photo")} /></a>;
+  return <a href={url} target="_blank" rel="noreferrer"><img className="att-img" src={url} alt={t("Photo")} onError={() => setBroken(true)} /></a>;
 }
 
 function FileAttachment({ att, kind }: { att?: Message["attachments"][number]; kind: string }) {
   const url = useMediaUrl(att?.url);
+  if (!att || url === "") return <span className="text">{t("Document")} · {t("Failed")}</span>;
+  if (kind === "video") return url ? <video className="att-img" controls src={url} /> : <Spinner />;
   if (kind === "audio") return url ? <audio controls src={url} /> : <Spinner />;
   return (
     <a className="att-file" href={url ?? undefined} target="_blank" rel="noreferrer" download={att?.name}>
@@ -207,6 +299,7 @@ function FileAttachment({ att, kind }: { att?: Message["attachments"][number]; k
 
 export function ReportModal({ userId, name, onClose }: { userId: string; name: string; onClose: () => void }) {
   const core = useCore();
+  // English values are stored for the review team; people see them in their language.
   const reasons = ["Spam", "Harassment or bullying", "Inappropriate content", "Impersonation", "Threats or violence", "Other"];
   const [reason, setReason] = useState(reasons[0]);
   const [details, setDetails] = useState("");
@@ -215,10 +308,10 @@ export function ReportModal({ userId, name, onClose }: { userId: string; name: s
     <Modal title={t("Report")} onClose={onClose}>
       <p className="muted">{`${t("Report")} ${name}`}</p>
       <label className="field"><span>{t("Reason")}</span>
-        <select value={reason} onChange={(e) => setReason(e.target.value)}>{reasons.map((r) => <option key={r}>{r}</option>)}</select>
+        <select value={reason} onChange={(e) => setReason(e.target.value)}>{reasons.map((r) => <option key={r} value={r}>{t(r)}</option>)}</select>
       </label>
       <label className="field"><span>{t("Details (optional)")}</span><textarea rows={3} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
-      <p className="muted small">Our team reviews reports within 24 hours. You can also block this user.</p>
+      <p className="muted small">{t("Our team reviews reports within 24 hours. You can also block this user.")}</p>
       <button className="btn primary block" disabled={busy} onClick={async () => {
         setBusy(true);
         try { await core.data.report(userId, reason, details); toast(t("Report sent")); onClose(); }

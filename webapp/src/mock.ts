@@ -43,7 +43,7 @@ export function applyMock(core: LetTalkCore, mode: string) {
   const chats = (): Chat[] => people.map((p) => {
     const list = msgs[chatId(p.id)] ?? [];
     const last = list[list.length - 1];
-    return { id: chatId(p.id), participants: ["me", p.id], lastUpdated: last?.timestamp ?? ago(9999), isPinned: p.id === "u-lucia",
+    return { id: chatId(p.id), participants: ["me", p.id], lastUpdated: last?.timestamp ?? ago(9999), isPinned: p.id === "u-lucia", unread: p.id === "u-lucia" ? 1 : 0,
       lastMessage: last ? { content: last.content, senderId: last.senderId, timestamp: last.timestamp, type: "text", isRead: last.senderId === "me" || p.id !== "u-lucia" } : null };
   });
   const d = core.data as unknown as Record<string, unknown>;
@@ -80,6 +80,10 @@ export function applyMock(core: LetTalkCore, mode: string) {
     updateProfile: async (f: { name?: string }) => { Object.assign(me, f); ready(); },
     setVoice: async (v: string) => { me.voiceId = v; ready(); },
   });
+  core.settings.loaded = true;
+  core.settings.load = async () => {};
+  core.settings.update = async (p) => { core.settings.state.set((s) => ({ notifications: { ...s.notifications, ...p.notifications }, privacy: { ...s.privacy, ...p.privacy } })); };
+  core.backend.translate = async (text, _from, target) => ({ translatedText: target === "es" && text === "Good morning" ? "Buenos días" : `${text} (${target})`, detectedLanguage: "en" });
   core.calls.listenForIncoming = () => {};
   core.group.listenForInvites = () => {};
   (core as unknown as { groupSupported: (ids: string[]) => Promise<string[]> }).groupSupported = async (ids) => ids.filter((i) => i !== "u-marc");

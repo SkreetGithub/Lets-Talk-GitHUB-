@@ -7,9 +7,12 @@ import { ChatView } from "./ChatView";
 import { ContactsPane, ContactDetail } from "./ContactsView";
 import { SettingsPane } from "./SettingsView";
 import { ProBanner } from "./PlansView";
+import { TranslatorView } from "./TranslatorView";
+import { useMessageAlerts } from "./useMessageAlerts";
+import { previewText } from "./ChatView";
 import { t } from "../i18n";
 
-export type Section = "chats" | "calls" | "contacts" | "settings";
+export type Section = "chats" | "calls" | "contacts" | "translator" | "settings";
 
 export function Shell({ me }: { me: Profile }) {
   const core = useCore();
@@ -21,13 +24,15 @@ export function Shell({ me }: { me: Profile }) {
   const [chats, setChats] = useState<Chat[] | null>(null);
   const [newChat, setNewChat] = useState(false);
 
-  useEffect(() => core.data.watchChats(setChats), [core]);
+  const [listError, setListError] = useState(false);
+
+  useEffect(() => core.data.watchChats((c) => { setChats(c); setListError(false); }, 3000, () => setListError(true)), [core]);
   useEffect(() => {
-    const vis = () => void core.auth.setOnline(document.visibilityState === "visible");
-    vis();
+    const vis = () => core.setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", vis);
     return () => document.removeEventListener("visibilitychange", vis);
   }, [core]);
+  useMessageAlerts(chats, (id) => { setSection("chats"); setChatId(id); });
 
   const openChat = (c: Chat) => { setSection("chats"); setChatId(c.id); setChats((l) => (l && !l.some((x) => x.id === c.id) ? [c, ...l] : l)); };
   const startChatWith = async (userId: string) => {
@@ -39,13 +44,16 @@ export function Shell({ me }: { me: Profile }) {
 
   const selectedChat = chats?.find((c) => c.id === chatId) ?? null;
   const detailOpen = (section === "chats" && !!chatId) || (section === "contacts" && !!contact) || (section === "settings" && narrow && settingsPage !== "");
-  const showList = !narrow || !detailOpen;
-  const showDetail = !narrow || detailOpen;
+  const full = section === "translator"; // one wide page, no list
+  const showList = !full && (!narrow || !detailOpen);
+  const showDetail = full || !narrow || detailOpen;
+  const unread = (chats ?? []).reduce((n, c) => n + c.unread, 0);
 
   const nav: { id: Section; icon: string; label: string }[] = [
     { id: "chats", icon: "chat", label: t("Chats") },
     { id: "calls", icon: "phone", label: t("Calls") },
     { id: "contacts", icon: "users", label: t("Contacts") },
+    { id: "translator", icon: "translate", label: t("Translator") },
     { id: "settings", icon: "settings", label: t("Settings") },
   ];
   const go = (s: Section) => { setSection(s); if (s === "settings" && narrow) setSettingsPage(""); };
@@ -57,7 +65,7 @@ export function Shell({ me }: { me: Profile }) {
           <div className="rail-brand"><BrandMark size={40} /></div>
           {nav.map((n) => (
             <button key={n.id} data-tour={n.id} className={"rail-btn" + (section === n.id ? " on" : "")} onClick={() => go(n.id)} aria-label={n.label} title={n.label}>
-              <Icon name={n.icon} size={22} /><span>{n.label}</span>
+              <Icon name={n.icon} size={22} /><span>{n.label}</span>{n.id === "chats" && unread > 0 && <b className="nav-badge">{unread > 99 ? "99+" : unread}</b>}
             </button>
           ))}
           <div className="rail-spacer" />
@@ -69,7 +77,7 @@ export function Shell({ me }: { me: Profile }) {
 
       {showList && (
         <aside className="list-pane">
-          {section === "chats" && <ChatsList chats={chats} selected={chatId} onSelect={setChatId} onNew={() => setNewChat(true)} />}
+          {section === "chats" && <ChatsList chats={chats} failed={listError} selected={chatId} onSelect={setChatId} onNew={() => setNewChat(true)} />}
           {section === "calls" && <CallsList onCall={call} />}
           {section === "contacts" && <ContactsPane selected={contact?.id ?? null} onSelect={setContact} />}
           {section === "settings" && <SettingsPane.Menu page={settingsPage} onPage={setSettingsPage} />}
@@ -78,6 +86,7 @@ export function Shell({ me }: { me: Profile }) {
 
       {showDetail && (
         <main className="detail-pane">
+          {section === "translator" && <TranslatorView />}
           {section === "chats" && (selectedChat
             ? <ChatView key={selectedChat.id} chat={selectedChat} onBack={narrow ? () => setChatId(null) : undefined} onCall={call} onClosed={() => setChatId(null)} />
             : <Welcome me={me} onNew={() => setNewChat(true)} />)}
@@ -93,7 +102,7 @@ export function Shell({ me }: { me: Profile }) {
         <nav className="tabbar" aria-label="Main">
           {nav.map((n) => (
             <button key={n.id} data-tour={n.id} className={section === n.id ? "on" : ""} onClick={() => go(n.id)}>
-              <Icon name={n.icon} size={22} /><span>{n.label}</span>
+              <Icon name={n.icon} size={22} /><span>{n.label}</span>{n.id === "chats" && unread > 0 && <b className="nav-badge">{unread > 99 ? "99+" : unread}</b>}
             </button>
           ))}
         </nav>
@@ -120,7 +129,7 @@ function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
 
 // MARK: chats list
 
-function ChatsList({ chats, selected, onSelect, onNew }: { chats: Chat[] | null; selected: string | null; onSelect: (id: string) => void; onNew: () => void }) {
+function ChatsList({ chats, failed, selected, onSelect, onNew }: { chats: Chat[] | null; failed: boolean; selected: string | null; onSelect: (id: string) => void; onNew: () => void }) {
   const [q, setQ] = useState("");
   return (
     <div className="pane">
@@ -131,7 +140,7 @@ function ChatsList({ chats, selected, onSelect, onNew }: { chats: Chat[] | null;
       <div className="search"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search conversations")} /></div>
       <ConsentGate />
       <div className="list" role="list">
-        {chats === null ? <div className="center pad"><Spinner /></div>
+        {chats === null ? (failed ? <Empty icon="chat" title={t("Connection Error")} text={t("Please check your connection and try again.")} /> : <div className="center pad"><Spinner /></div>)
           : chats.length === 0 ? <Empty icon="chat" title={t("No Conversations")} text={t("Start a conversation with someone.")} action={<button className="btn primary sm" onClick={onNew}>{t("Start New Chat")}</button>} />
           : chats.map((c) => <ChatRow key={c.id} chat={c} filter={q} on={c.id === selected} onClick={() => onSelect(c.id)} />)}
       </div>
@@ -153,8 +162,8 @@ function ChatRow({ chat, filter, on, onClick }: { chat: Chat; filter: string; on
   const name = p?.name ?? t("Let Talk User");
   if (filter && !name.toLowerCase().includes(filter.toLowerCase())) return null;
   const lm = chat.lastMessage;
-  const unread = lm && lm.senderId === other && !lm.isRead;
-  const preview = !lm ? t("No messages yet") : lm.type === "image" ? "📷 " + t("Photo") : lm.type === "file" ? "📄 " + t("Document") : lm.type === "audio" ? "🎤 " + t("Voice Message") : (incomingText && prefs.autoTranslate && core.translator.previewFor(incomingText, prefs.language)) || lm.content;
+  const unread = chat.unread > 0;
+  const preview = !lm ? t("No messages yet") : lm.type !== "text" ? previewText(lm.type, lm.content) : (incomingText && prefs.autoTranslate && core.translator.previewFor(incomingText, prefs.language)) || lm.content;
   return (
     <button role="listitem" className={"row" + (on ? " on" : "") + (unread ? " unread" : "")} onClick={onClick}>
       <Avatar name={name} photo={p?.photoUrl} online={p?.isOnline} />
@@ -162,7 +171,7 @@ function ChatRow({ chat, filter, on, onClick }: { chat: Chat; filter: string; on
         <span className="row-top"><strong>{name}</strong>{lm && <time>{formatTime(lm.timestamp)}</time>}</span>
         <span className="row-sub">{chat.isPinned && "📌 "}{preview}</span>
       </span>
-      {unread && <i className="unread-dot" />}
+      {unread && <b className="unread-badge">{chat.unread > 99 ? "99+" : chat.unread}</b>}
     </button>
   );
 }
@@ -180,7 +189,7 @@ function CallsList({ onCall }: { onCall: (userId: string, video: boolean) => voi
       <div className="list" role="list">
         {calls === null ? <div className="center pad"><Spinner /></div>
           : calls.length === 0 ? <Empty icon="phone" title={t("No Call History")} text={t("Your calls will appear here.")} />
-          : calls.map((c) => <CallRow key={c.id} call={c} onCall={onCall} onHide={() => { void core.data.hideCall(c.id); setCalls((l) => l?.filter((x) => x.id !== c.id) ?? null); }} />)}
+          : calls.map((c) => <CallRow key={c.id} call={c} onCall={onCall} onHide={() => { core.data.hideCall(c.id).then(() => setCalls((l) => l?.filter((x) => x.id !== c.id) ?? null), (e) => toast(errText(e), "error")); }} />)}
       </div>
     </div>
   );

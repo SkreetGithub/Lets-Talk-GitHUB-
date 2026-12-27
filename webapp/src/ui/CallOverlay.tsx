@@ -39,7 +39,7 @@ export function CallOverlay() {
     incoming: s.call?.isVideo ? t("Video Call") : t("Incoming Call"),
     calling: t("Calling..."), answering: t("Answering..."), connecting: t("Connecting..."),
     connected: `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`,
-    reconnecting: t("Connecting..."), ended: s.error ? t("Call Failed") : "Call ended", failed: t("Call Failed"), idle: "",
+    reconnecting: t("Connecting..."), ended: s.outcome === "declined" ? t("Call declined") : s.outcome === "noAnswer" ? t("No answer") : t("Call ended"), failed: t("Call Failed"), idle: "",
   }[s.status];
   const showRemoteVideo = s.remoteVideoOn && (s.status === "connected" || s.status === "reconnecting");
 
@@ -52,10 +52,11 @@ export function CallOverlay() {
         {!showRemoteVideo && <Avatar name={name} photo={other?.photoUrl} size={120} />}
         <h2>{name}</h2>
         <p className="call-status">{statusText}</p>
-        {s.error && <p className="call-error">{s.error}</p>}
+        {s.error && <p className="call-error" role="alert">{errText({ message: s.error })}</p>}
+        {s.notice === "cameraOff" && <p className="call-error soft">{t("Your camera isn't available, so this is a voice call.")}</p>}
       </div>
 
-      {s.cameraOn && s.localStream && <video ref={localRef} className="local-video" autoPlay playsInline muted />}
+      {s.cameraOn && s.localStream && <video ref={localRef} className={"local-video" + (prefs.mirrorCamera ? "" : " plain")} autoPlay playsInline muted />}
 
       {(s.status === "connected" || s.status === "reconnecting") && (
         <div className="subtitles" aria-live="polite">
@@ -73,7 +74,7 @@ export function CallOverlay() {
         </div>
       ) : s.status === "ended" || s.status === "failed" ? null : (
         <div className="call-controls">
-          <button className={"round small" + (s.muted ? " on" : "")} onClick={() => core.setMuted(!s.muted)} aria-label="Mute"><Icon name={s.muted ? "micOff" : "mic"} /></button>
+          <button className={"round small" + (s.muted ? " on" : "")} onClick={() => core.setMuted(!s.muted)} aria-label={s.muted ? t("Unmute") : t("Mute")} title={s.muted ? t("Unmute") : t("Mute")}><Icon name={s.muted ? "micOff" : "mic"} /></button>
           <button className={"round small" + (s.cameraOn ? " on" : "")} onClick={() => void core.calls.setCamera(!s.cameraOn)} aria-label={s.cameraOn ? t("Turn camera off") : t("Switch to video")}><Icon name={s.cameraOn ? "video" : "videoOff"} /></button>
           <div className="menu-wrap up">
             <button className={"round small" + (live.active ? " on" : "")} onClick={() => setLangMenu((v) => !v)} aria-label={t("Live Translation")}>
@@ -130,8 +131,10 @@ function useRing(on: boolean, incoming: boolean) {
 
 /** While the tab is in the background, show a system notification for an incoming call. */
 function useIncomingNotification(callerName: string | null, video: boolean) {
+  const core = useCore();
   useEffect(() => {
     if (!callerName || document.visibilityState === "visible" || !("Notification" in window) || Notification.permission !== "granted") return;
+    if (!core.settings.state.get().notifications.calls) return;
     const n = new Notification(callerName, { body: video ? t("Video Call") : t("Incoming Call"), icon: "/icons/icon-192.png", tag: "lettalk-call", requireInteraction: true });
     n.onclick = () => { window.focus(); n.close(); };
     return () => n.close();

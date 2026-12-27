@@ -50,10 +50,11 @@ export class SignalingService {
     return mapCall(row);
   }
 
-  private update(callId: string, fields: Row, onlyIfStatus?: CallStatus) {
+  // async on purpose: a Supabase query only runs when it's awaited, so a plain `void update(…)` would do nothing.
+  private async update(callId: string, fields: Row, onlyIfStatus?: CallStatus): Promise<void> {
     let q = this.supabase.from("calls").update(fields).eq("id", callId);
     if (onlyIfStatus) q = q.eq("status", onlyIfStatus);
-    return q;
+    await q;
   }
 
   answer(callId: string, isVideo: boolean) { return this.update(callId, { status: "answered", answered_at: new Date().toISOString(), is_video: isVideo }); }
