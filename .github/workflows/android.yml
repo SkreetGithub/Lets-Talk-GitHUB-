@@ -76,12 +76,24 @@ jobs:
           ls -la app/build/outputs/bundle/release
       - name: Check native libraries for 16 KB memory pages (Google Play rule)
         run: bash ci/check-16kb.sh app/build/outputs/bundle/release/*.aab
+      # Once more if GitHub's connection drops while saving (run 52143763086 lost all its emulator tests that way).
       - uses: actions/upload-artifact@v4
+        id: save_bundle
+        continue-on-error: true
         with:
           name: LetTalk-store-bundle
           path: |
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/mapping/release/mapping.txt
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: steps.save_bundle.outcome == 'failure'
+        with:
+          name: LetTalk-store-bundle
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/mapping/release/mapping.txt
+          overwrite: true
 
   # Boots Android emulators and walks through the app in DEMO MODE (no server, no key), saving a
   # screenshot of every screen. Android 16 also opens the shrunk store code.
