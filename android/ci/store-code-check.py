@@ -56,11 +56,20 @@ if "Success" not in r.stdout:
 adb("logcat", "-b", "all", "-c")   # also the events: a crash in the app tests before this must not count here
 adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity", "--ez", "lettalk_demo", "true")
 FIELD = "android.widget.EditText"
-tap("email", cls=FIELD); adb("shell", "input", "text", "demo@lettalk.app")
-tap("password", cls=FIELD, index=1); adb("shell", "input", "text", "demo1234")
-shot("1_sign_in_keyboard")
-adb("shell", "input", "keyevent", "111"); time.sleep(1)   # Esc closes the keyboard, never the app
-tap("Sign In")
+# Twice at most: on the 16 KB image Android's own system screen sometimes crashes right here and restarts every open screen,
+# and the password is not kept then, on purpose (run 52168924850).
+for attempt in (1, 2):
+    tap("email", cls=FIELD)
+    adb("shell", "input", "keycombination", "113", "29"); adb("shell", "input", "keyevent", "67")   # empty it first
+    adb("shell", "input", "text", "demo@lettalk.app")
+    tap("password", cls=FIELD, index=1); adb("shell", "input", "text", "demo1234")
+    shot("1_sign_in_keyboard")
+    adb("shell", "input", "keyevent", "111"); time.sleep(1)   # Esc closes the keyboard, never the app
+    tap("Sign In"); time.sleep(5)
+    system_crashed = any("am_crash" in l and "com.android.systemui" in l for l in adb("logcat", "-d", "-b", "events").stdout.splitlines())
+    if attempt == 1 and system_crashed and len([n for n in nodes() if n.get("class") == FIELD]) >= 2:
+        print("Android's own system screen crashed and restarted the app's screen: signing in once more"); continue
+    break
 tap("Skip")
 tap("Maria Lopez*")
 find("Show Original*"); shot("2_chat")

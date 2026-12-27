@@ -93,8 +93,9 @@ internal class CallWorld(private val names: Map<String, String>) {
 }
 
 /** A made-up person with a real connection, speaking the same 1-on-1 protocol as the iPhone app. */
-internal class CallPerson(val id: String, world: CallWorld) {
-    private val server = world.client(id)
+internal class CallPerson(val id: String, private val server: CallServer) {
+    constructor(id: String, world: CallWorld) : this(id, world.client(id))
+
     private val lock = Any()
     private val seen = mutableSetOf<String>()
     @Volatile private var alive = true

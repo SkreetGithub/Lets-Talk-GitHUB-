@@ -86,6 +86,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -174,7 +175,7 @@ private fun previewText(chat: ChatSummary, me: String?): String {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatsScreen(onOpenChat: (String) -> Unit, onNewChat: () -> Unit, onSettings: () -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var chats by remember { mutableStateOf<List<ChatSummary>?>(null) }
     var misses by remember { mutableStateOf(0) }   // failed refreshes in a row
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -299,7 +300,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     var loaded by remember(otherId) { mutableStateOf(false) }
     var misses by remember(otherId) { mutableStateOf(0) }
     val showingOriginal = remember { mutableStateMapOf<String, Boolean>() }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -343,7 +344,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         while (true) {
             runCatching { Db.messages(chatId) }.onFailure { misses++ }.onSuccess { list ->
                 loaded = true; misses = 0
-                val atBottom = !listState.canScrollForward
+                val atBottom = !listState.canScrollBackward   // the list hangs from the bottom: "back" is down
                 val grew = list.size != messages.size || list.lastOrNull()?.id != messages.lastOrNull()?.id
                 // Just sent, and this answer was on its way before that: keep it until the next one.
                 val justSent = messages.filter { m -> m.senderId == me && list.none { it.id == m.id } && m.timestamp.isAfter(Supa.serverNow().minusSeconds(10)) }
@@ -353,7 +354,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                 MessageTranslator.translateIncoming(list, me)
                 val unread = list.filter { it.receiverId == me && it.readAt == null }.map { it.id }
                 if (unread.isNotEmpty()) Db.markRead(unread)
-                if (grew && (atBottom || messages.size <= 20)) listState.scrollToItem(messages.size + Outbox.forChat(me, otherId).size)
+                if (grew && (atBottom || messages.size <= 20)) listState.scrollToItem(0)
             }
             delay(2000)
         }
@@ -363,7 +364,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     // A new message of mine, or one that just failed, must be in view with its "Retry" (a tall photo hid it on small phones).
     val failedCount = waiting.count { it.failed }
     LaunchedEffect(waiting.size, failedCount) {
-        if (waiting.isNotEmpty()) listState.scrollToItem(messages.size + waiting.size + 1)
+        if (waiting.isNotEmpty()) listState.scrollToItem(0)
     }
     var shownContact by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
 
@@ -400,7 +401,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
 
     fun send(text: String, type: String = "text") {
         Outbox.send(me, otherId, text, type) { sent(it, false) }
-        scope.launch { listState.scrollToItem(messages.size + Outbox.forChat(me, otherId).size) }
+        scope.launch { listState.scrollToItem(0) }
     }
 
     Scaffold(
@@ -518,13 +519,16 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                 if (!loaded) LoadingOrOffline(misses > 0)
                 else CenteredEmpty(Icons.Filled.ChatBubbleOutline, t("No messages yet"), t("Every message arrives in the reader's language, with the original one tap away."))
             }
+            // Newest first and drawn from the bottom up, so the newest stays in view by itself when a photo finishes loading, the
+            // red line appears or the keyboard opens. (Drawn from the top, a photo that loaded late pushed its "Retry" out of view.)
             LazyColumn(
                 state = listState,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Top),
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)
             ) {
                 item { Spacer(Modifier.height(8.dp)) }
-                items(messages + waiting.filter { p -> messages.none { it.id == p.id } }.map { it.asMessage() }, key = { it.id }) { m ->
+                items((messages + waiting.filter { p -> messages.none { it.id == p.id } }.map { it.asMessage() }).asReversed(), key = { it.id }) { m ->
                     MessageBubble(
                         m = m,
                         fromMe = m.senderId == me,

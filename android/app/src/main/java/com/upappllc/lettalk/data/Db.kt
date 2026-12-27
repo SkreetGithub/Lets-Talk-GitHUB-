@@ -81,9 +81,24 @@ object Db {
             .put("gender", gender)
             .put("voice_id", "$gender-1")
             .put("language", AppState.language)
-        Supa.insert("profiles", row, onConflict = "id", merge = true)
+        saveNewProfile(row)
         loadProfile()
         return true
+    }
+
+    /**
+     * The server makes an empty profile by itself when the account is made (`handle_new_user`). By the SQL files in this
+     * project people may change their own row but not insert one, and saving with "insert or replace" is then refused
+     * (found by android/e2e). So when that is refused, the row that is already there gets filled in.
+     */
+    private suspend fun saveNewProfile(row: JSONObject) {
+        try {
+            Supa.insert("profiles", row, onConflict = "id", merge = true)
+        } catch (e: ApiException) {
+            if (e.status != 403 || !e.body.contains("42501")) throw e
+            val values = JSONObject(row.toString()).apply { remove("id"); remove("created_at") }
+            Supa.update("profiles", values, "id" to "eq.${row.getString("id")}")
+        }
     }
 
     /** Which candidate numbers nobody has (server function `numbers_available`). Null if the check failed. */
@@ -251,8 +266,9 @@ object Db {
     suspend fun findUserIdByEmail(raw: String): String? {
         val email = raw.trim().lowercase()
         if (!email.contains("@") || !email.contains(".")) return null
-        val rows = Supa.select("profiles", "select" to "id", "email" to "ilike.$email", "limit" to "1")
-        return if (rows.length() > 0) rows.getJSONObject(0).getString("id").lowercase() else null
+        // In "ilike" an underscore means "any letter": without this check a message to ann_lee@ could go to annxlee@.
+        return Supa.select("profiles", "select" to "id,email", "email" to "ilike.$email", "limit" to "20").objects()
+            .firstOrNull { it.str("email").equals(email, ignoreCase = true) }?.getString("id")?.lowercase()
     }
 
     // ================================================================ Chats & messages

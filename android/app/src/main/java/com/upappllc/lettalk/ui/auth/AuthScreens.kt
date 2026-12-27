@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,7 +113,7 @@ fun ErrorBanner(text: String) {
 /** Sign in: email + password, Sign in with Google, link to Sign Up. */
 @Composable
 fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> Unit, googleError: String? = null) {
-    var email by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -201,7 +202,7 @@ fun authMessage(e: Throwable): String {
 
 @Composable
 fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
-    var email by remember { mutableStateOf(initialEmail) }
+    var email by rememberSaveable { mutableStateOf(initialEmail) }
     var sent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -238,9 +239,9 @@ fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
  */
 @Composable
 fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> Unit, googleError: String? = null) {
-    var name by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
     var voice by remember { mutableStateOf<String?>(null) }
-    var email by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }

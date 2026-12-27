@@ -309,6 +309,29 @@ class FailureTest {
         see("Ana Ruiz")
     }
 
+    /** Turning the phone (or Android restarting its own screen) used to empty every field. */
+    @Test
+    fun turningThePhoneKeepsWhatITyped() {
+        fun turn() {
+            try { device.setOrientationLeft(); Thread.sleep(1_500); device.setOrientationNatural(); Thread.sleep(1_500) } finally { device.unfreezeRotation() }
+        }
+        open()
+        find(By.text("Sign In"), "Sign In")
+        fields(2)[0].text = "me@example.com"
+        turn()
+        see("me@example.com")
+
+        signedIn()
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        fields(1).last().text = "Half a sentence"
+        turn()
+        see("Half a sentence")
+        see("See you at noon")
+        assertTrue("not sent by itself", sentMessages().isEmpty())
+    }
+
     /** The internet goes right after the account was made. Trying again used to say "already exists". */
     @Test
     fun signUpGoesOnAfterLosingTheInternet() {

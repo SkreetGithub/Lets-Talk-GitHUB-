@@ -25,7 +25,7 @@ put() {
 put "$(find "$APKS" -name app-debug.apk | head -1)"
 put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
 adb logcat -G 8M || true; adb logcat -b all -c || true
-timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.
 for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
   adb shell pm revoke com.upappllc.lettalk android.permission.$p

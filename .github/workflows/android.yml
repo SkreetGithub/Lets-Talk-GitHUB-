@@ -141,3 +141,55 @@ jobs:
         with:
           name: LetTalk-android-screenshots-api${{ matrix.api }}
           path: android/build/emulator-screens
+
+  # Made-up people sign up, chat, call, group call, block and delete their account with the app's own code, against a throwaway
+  # server on this machine built from the project's own SQL files and Edge Functions. No real keys, no production data.
+  journey:
+    name: Whole journey (throwaway server)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: for-emulator-do-not-publish
+          path: android/apks
+      - name: Start the throwaway server and check it
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v12.2.12/postgrest-v12.2.12-linux-static-x86-64.tar.xz
+          echo "5de4092f1719da3353c40bf96c8dec6913f2254a7cd0b61cc05f233153b557d5  $RUNNER_TEMP/postgrest.tar.xz" | sha256sum -c
+          tar -xf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP"
+          bash e2e/start.sh "$RUNNER_TEMP/postgrest" "$RUNNER_TEMP/server"
+          node e2e/smoke.mjs
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the journey on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          working-directory: android
+          script: bash ci/run-journey.sh apks build/journey
+      - name: What the server said
+        if: always()
+        run: tail -n 60 "$RUNNER_TEMP/server/gateway.log" | cut -c1-400
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LetTalk-journey
+          path: android/build/journey

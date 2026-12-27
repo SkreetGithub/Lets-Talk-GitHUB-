@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test builds only: plain http to the computer that runs the emulator (10.0.2.2), for the whole-journey test in android/e2e. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/test_server_only" />
+</manifest>

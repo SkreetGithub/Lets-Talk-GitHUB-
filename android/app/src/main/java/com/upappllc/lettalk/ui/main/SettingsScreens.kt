@@ -64,6 +64,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -440,7 +441,7 @@ private fun sampleLine(code: String) = when (code) {
 @Composable
 private fun EditProfilePage(onBack: () -> Unit) {
     val profile = AppState.profile
-    var name by remember { mutableStateOf(profile?.name ?: "") }
+    var name by rememberSaveable { mutableStateOf(profile?.name ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -582,9 +583,9 @@ private fun BlockedPage(onBack: () -> Unit) {
 /** Add Contact: Scan QR Code, From My Phone Contacts, or Enter Manually. */
 @Composable
 fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
-    var name by remember { mutableStateOf("") }
-    var number by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var number by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -686,7 +687,7 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
 /** New Message: pick a contact, or type a Let Talk number or email. */
 @Composable
 fun NewMessageScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var contacts by remember { mutableStateOf<List<com.upappllc.lettalk.data.Contact>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

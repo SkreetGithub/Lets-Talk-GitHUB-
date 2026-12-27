@@ -50,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,7 +91,7 @@ typealias StartCall = (otherId: String, name: String, photo: String?, video: Boo
 fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
     var calls by remember { mutableStateOf<List<CallRecord>?>(null) }
     var misses by remember { mutableStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -182,7 +183,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
     var pickGroup by remember { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<Contact>?>(null) }
     var misses by remember { mutableStateOf(0) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -279,7 +280,7 @@ private fun GroupPickerHost(show: Boolean, onDone: (List<String>) -> Unit, onCan
 fun TranslatorScreen() {
     var from by remember { mutableStateOf(Languages.named(AppState.language) ?: Languages.all[0]) }
     var to by remember { mutableStateOf(if (from.code == "es") Languages.all[0] else Languages.all[1]) }
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
