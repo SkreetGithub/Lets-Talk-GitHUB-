@@ -473,7 +473,10 @@ private fun ChipGrid(items: List<String>, selected: String?, onSelect: (String) 
                         .clickable { onSelect(item) }
                         .padding(vertical = 12.dp)
                 ) {
-                    Text(item, color = Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                    // Small phones: smaller letters, so "Washington" isn't broken in two.
+                    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+                    Text(item, color = Color.White, fontSize = if (narrow) 13.sp else 16.sp, textAlign = TextAlign.Center,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
                 }
             }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

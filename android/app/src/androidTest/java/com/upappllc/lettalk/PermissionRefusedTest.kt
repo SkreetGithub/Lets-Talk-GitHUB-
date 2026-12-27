@@ -43,7 +43,14 @@ class PermissionRefusedTest {
     }
 
     private fun refuse() {
-        find(By.res(Pattern.compile(".*:id/permission_deny.*button")), "Android's Don't allow button").click()
+        val button = By.res(Pattern.compile(".*:id/permission_deny.*button"))
+        find(button, "Android's Don't allow button")
+        // Android ignores taps while its question is still sliding in (seen on the 16 KB emulator).
+        repeat(4) {
+            Thread.sleep(700)
+            runCatching { device.findObject(button)?.click() }
+            if (device.wait(Until.gone(button), 2_000) == true) return
+        }
     }
 
     private fun has(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
