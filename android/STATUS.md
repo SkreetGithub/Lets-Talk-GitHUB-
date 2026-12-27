@@ -1,6 +1,28 @@
 # Let Talk Android — status
 
-_Branch `android/supabase-wiring` (built from `android/ui-shell`). Kotlin + Jetpack Compose, package `com.upappllc.lettalk`._
+_Work branch: **`android/play-ready`** (from `android/onboarding-tour`, which contains supabase-wiring and group-calls). Kotlin + Jetpack Compose, package `com.upappllc.lettalk`._
+
+## Google Play readiness (Dec 27, 2026) — run 52067120111, all jobs passed
+
+| What | Result | How it was checked |
+|---|---|---|
+| Targets Android 16 (API 36) | PASS | builds, and the tests run on an Android 16 emulator |
+| 16 KB memory pages | PASS | `ci/check-16kb.sh` on the store bundle (4 libraries), and tests on an emulator with real 16 KB pages (Android 15) |
+| Store bundle (`.aab`, shrunk with R8) | PASS, **unsigned** | built every push; signs itself once the owner adds his key (`SIGNING.md`) |
+| Shrunk store code opens and survives | PASS | `ci/store-code-check.py`: sample data, chat, Photo, demo call, 1,500 random taps, on Android 16 and on 16 KB |
+| Real call engine | PASS on one phone | `WebRtcEngineTest`: two ends inside one emulator connect, with audio and video tracks and a subtitle across. **Not** a call between two phones |
+| Sample-data walkthrough + group call screens | PASS | Android 11, 15 (16 KB), 16; screenshots from Android 11 and 16 looked at |
+
+Fixed on the way: the app closed when Photo was tapped on a phone with no photo picker (also links and Share);
+Back on a Settings page closed the app; unreadable clock/battery on call and sign-in screens; the keyboard could
+cover fields in sign-in, sign-up and Add Contact; double gap at the top of Settings pages; cut-off tab names and
+edge-to-edge call buttons on small phones; phone numbers shown out of order in Arabic; the camera button in a
+group call did nothing when the camera wasn't allowed yet; notification icon was a white square.
+The sample-data mode can no longer be opened in the store version (`DEMO_ALLOWED`).
+
+Still UNTESTED: anything against the real server, two real phones, dark mode screenshots, real group-call media,
+notification look, the camera-permission button in group calls. The store bundle has no server key yet
+(`SERVER KEY: MISSING` in the build log), so that build can't sign in.
 
 ## What works in code now
 
@@ -85,7 +107,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 
 ## Build
 
-- GitHub Actions builds `app-debug.apk` on every push to `android/*` (Actions → "Android build" → artifact `LetTalk-android-test`).
+- GitHub Actions builds `app-debug.apk` on every push to `android/*` (Actions → "Android build" → artifact `LetTalk-android-test`; store file: `LetTalk-store-bundle`). Small copies of every screenshot are also in the emulator job logs (`SHOT|` lines).
 - **The app needs the public Supabase anon key** (the same value as `SUPABASE_ANON_KEY` in the iPhone's `Secrets.xcconfig`).
   It is not in the repo. Add it as a GitHub Actions secret named **`LETTALK_SUPABASE_ANON_KEY`**
   (or, locally, `LETTALK_SUPABASE_ANON_KEY=…` in `android/local.properties`). Without it the APK builds but shows
@@ -97,7 +119,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
 3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
 4. Location / contact-card messages (iOS has them) not built.
-5. Release signing, Play listing, Data safety form not started.
+5. Play listing and Data safety drafts not started. Signing is ready for the owner's key (`SIGNING.md`).
 
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 
