@@ -470,7 +470,7 @@ class GroupCallRealTest {
         a.leave(); c.leave()
         until("the call ends when everyone left", 10) { status() == GroupStatus.Idle }
         assertNull(ui { app.callId })
-        assertEquals("left", world.state(id, me))
+        until("the server knows I left") { world.state(id, me) == "left" }
     }
 
     /** It rings, I answer and connect to both; I leave; they call me back into the same call. The phone's clock is 10 minutes off. */

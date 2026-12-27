@@ -456,7 +456,12 @@ object GroupCallManager {
             return false
         }
         if (status == GroupStatus.Incoming && (ended || roster[me]?.state == "joined")) { finish(); return false }   // over, or answered on another device
-        if (ended && status == GroupStatus.InCall) { message = "Everyone left"; finish(); return false }
+        if (ended && status == GroupStatus.InCall) {
+            message = "Everyone left"
+            tellServerILeft(id, emptyList())     // the server's list shouldn't show me as still in it
+            finish()
+            return false
+        }
         return true
     }
 
