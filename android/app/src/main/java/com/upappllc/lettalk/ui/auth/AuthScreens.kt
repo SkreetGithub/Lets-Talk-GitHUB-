@@ -194,6 +194,7 @@ fun authMessage(e: Throwable): String {
         e is ApiException && (e.status == 429 || body.contains("rate_limit", true)) -> t("Too many attempts. Please wait a minute and try again.")
         e is ApiException && e.status in 500..599 -> t("Please check your connection and try again.")
         e is java.io.IOException -> t("Please check your connection and try again.")
+        e is ApiException -> t("Something Went Wrong")      // never the server's raw answer
         else -> e.message ?: t("An error occurred")
     }
 }
@@ -202,6 +203,7 @@ fun authMessage(e: Throwable): String {
 fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
     var email by remember { mutableStateOf(initialEmail) }
     var sent by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     AlertDialog(
@@ -216,11 +218,13 @@ fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
         },
         confirmButton = {
             if (sent) TextButton(onClick = onDismiss) { Text(t("OK")) }
-            else TextButton(onClick = {
+            else TextButton(enabled = !busy && email.contains("@"), onClick = {
+                busy = true; error = null
                 scope.launch {
                     runCatching { Supa.resetPassword(email) }
                         .onSuccess { sent = true; error = null }
                         .onFailure { error = authMessage(it) }
+                    busy = false
                 }
             }) { Text(t("Send Reset Email")) }
         },
@@ -233,7 +237,7 @@ fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
  * (the number picker). If the project requires email confirmation, says so and goes back to Sign In.
  */
 @Composable
-fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> Unit) {
+fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> Unit, googleError: String? = null) {
     var name by remember { mutableStateOf("") }
     var voice by remember { mutableStateOf<String?>(null) }
     var email by remember { mutableStateOf("") }
@@ -270,7 +274,7 @@ fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> U
                 PillField(email, { email = it }, t("Email Address"), Icons.Filled.Email, keyboardType = KeyboardType.Email)
                 PillField(password, { password = it }, t("Password"), Icons.Filled.Lock, isPassword = true)
                 PillField(confirm, { confirm = it }, t("Confirm Password"), Icons.Filled.Lock, isPassword = true)
-                error?.let { ErrorBanner(it) }
+                (error ?: googleError)?.let { ErrorBanner(it) }
                 if (confirmEmail) {
                     ErrorBanner(t("Check your email and tap the link to confirm your account, then sign in."))
                 }

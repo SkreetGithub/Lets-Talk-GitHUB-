@@ -506,9 +506,12 @@ object Db {
         if (Demo.on) return DemoBackend.contacts().firstOrNull { it.userId == userId.lowercase() } ?: throw UserFacingException("That QR code belongs to an account that no longer exists.")
         val me = me()
         val id = userId.lowercase()
-        if (id == me) throw UserFacingException("That's your own QR code.")
+        if (id == me) throw UserFacingException(t("That's your own QR code."))
         contacts().firstOrNull { it.userId == id }?.let { return it }
-        val p = profile(id) ?: throw UserFacingException("That QR code belongs to an account that no longer exists.")
+        // Not profile(id): without internet that also says "nobody", and the account does exist.
+        val rows = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
+        if (rows.length() == 0) throw UserFacingException(t("That QR code belongs to an account that no longer exists."))
+        val p = Profile.from(rows.getJSONObject(0))
         val row = JSONObject().put("id", newId()).put("owner_id", me).put("name", p.name).put("phone", p.phone)
             .put("email", p.email).put("created_at", nowIso()).put("contact_user_id", id)
         Supa.insert("contacts", row, onConflict = "owner_id,contact_user_id", ignoreDuplicates = true)
@@ -579,7 +582,7 @@ object Db {
         val me = me()
         val id = userId.lowercase()
         if (id == me) return
-        Supa.insert("blocks", JSONObject().put("blocker_id", me).put("blocked_id", id), onConflict = "blocker_id,blocked_id", merge = true)
+        Supa.insert("blocks", JSONObject().put("blocker_id", me).put("blocked_id", id), onConflict = "blocker_id,blocked_id", ignoreDuplicates = true)   // blocks has no UPDATE rule on the server
         AppState.blocked = AppState.blocked + id
     }
 

@@ -102,6 +102,8 @@ object CallManager {
     /** The error is about a call that was already going, not one that couldn't start. */
     var wasLost by mutableStateOf(false)
         private set
+    /** "Answer" was tapped on this call's notification ("group:<id>" for a group call): its call screen answers it. */
+    var answerRequested by mutableStateOf<String?>(null)
     fun cantStart(why: String) { wasLost = false; errorMessage = why }
 
     /** Bumped when a video track arrives, so the call screen re-attaches its renderers. */
@@ -366,6 +368,13 @@ object CallManager {
         if (status != CallStatus.Incoming) return
         tellServer { server.reject(c.id) }
         finish(CallStatus.Ended)
+    }
+
+    /** Declined on the notification: this call and no other, also when the app was closed since it started ringing. */
+    fun decline(callId: String) {
+        if (call?.id == callId) { decline(); return }
+        handledIncoming += callId
+        tellServer { if (server.call(callId)?.status == "initiated") server.reject(callId) }
     }
 
     /** Hangs up at once; the server is told in the background, even if the internet is slow or gone. */

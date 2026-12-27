@@ -329,6 +329,39 @@ class CallRealTest {
         until("the server knows") { world.status(id) == "ended" }
     }
 
+    /** Heads-up first (it goes away by itself), else the notification shade. */
+    private fun onTheNotification(label: String) {
+        val b = By.text(java.util.regex.Pattern.compile("(?i)$label"))
+        if (device.wait(Until.hasObject(b), 3_000) != true) device.openNotification()
+        val found = device.wait(Until.findObject(b), 10_000)
+        shot("08_notification_$label")
+        assertNotNull("$label on the notification", found)
+        (device.findObject(b) ?: found).click()
+    }
+
+    /** Decline works without opening the app; Answer opens the call and answers it. */
+    @Test
+    fun answerAndDeclineOnTheNotification() {
+        device.pressHome()
+        Thread.sleep(2500)
+        val first = her.call(me)
+        until("ringing with a notification") { status() == CallStatus.Incoming && notification(4202) }
+        onTheNotification("decline")
+        until("declined") { world.status(first) == "rejected" && status() == CallStatus.Idle }
+        until("the notification is gone", 5) { !notification(4202) }
+        assertFalse("the app stayed closed", com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground)
+        her.vanish()
+        device.pressHome()
+
+        val second = her.call(me)
+        until("ringing with a notification") { status() == CallStatus.Incoming && notification(4202) }
+        onTheNotification("answer")
+        assertTalking()
+        assertEquals("answered", world.status(second))
+        tap("End call")
+        until("closed") { status() == CallStatus.Idle }
+    }
+
     /** The app is in the background: it rings with a notification, and a call goes on after leaving the app. */
     @Test
     fun appInBackground() {

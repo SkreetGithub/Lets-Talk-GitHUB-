@@ -105,7 +105,12 @@ import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.R
 import androidx.compose.material.icons.filled.Explore
 import com.upappllc.lettalk.ui.theme.LT
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.upappllc.lettalk.ui.openAppSettings
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -193,19 +198,27 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
         }
         SettingsGroup(t("Account")) {
             SettingsRow(Icons.Filled.Key, LT.Blue, t("Reset Password")) { resetOpen = true }
-            SettingsRow(Icons.AutoMirrored.Filled.Logout, LT.Orange, t("Sign Out"), showArrow = false) { confirm = "signout" }
-            SettingsRow(Icons.Filled.Delete, LT.Red, t("Delete Account"), titleColor = LT.Red, showArrow = false, showDivider = false) { confirm = "delete" }
+            SettingsRow(Icons.AutoMirrored.Filled.Logout, LT.Orange, t("Sign Out"), showArrow = false) { if (!busy) confirm = "signout" }
+            SettingsRow(Icons.Filled.Delete, LT.Red, t("Delete Account"), titleColor = LT.Red, showArrow = false, showDivider = false) { if (!busy) confirm = "delete" }
         }
         Text(
             t("Permanently deletes your account and all of your data. This cannot be undone."),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
             modifier = Modifier.padding(horizontal = 28.dp)
         )
-        error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp)) }
         if (busy) CircularProgressIndicator(Modifier.padding(28.dp))
         Spacer(Modifier.height(32.dp))
     }
 
+    // A box, not a line at the end of the page: on a small phone nobody would see it there.
+    error?.let {
+        AlertDialog(
+            onDismissRequest = { error = null },
+            title = { Text(t("Something Went Wrong")) },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { error = null }) { Text(t("OK")) } }
+        )
+    }
     if (resetOpen) ResetPasswordDialog(initialEmail = profile?.email ?: "", onDismiss = { resetOpen = false })
     when (confirm) {
         "signout" -> AlertDialog(
@@ -215,6 +228,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
+                    busy = true
                     scope.launch { GroupSignaling.unregisterDevice(context); Db.signOut(); onSignedOut() }
                 }) { Text(t("Sign Out"), color = LT.Red) }
             },
@@ -227,11 +241,11 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    busy = true
+                    busy = true; error = null
                     scope.launch {
                         runCatching { Db.deleteAccount() }
                             .onSuccess { onSignedOut() }
-                            .onFailure { error = t("Something Went Wrong") + ". " + t("Please check your connection and try again.") }
+                            .onFailure { error = t("Please check your connection and try again.") }
                         busy = false
                     }
                 }) { Text(t("Delete"), color = LT.Red) }
@@ -465,13 +479,15 @@ private fun EditProfilePage(onBack: () -> Unit) {
                 error?.let { Text(it, color = LT.Red) }
                 TextButton(
                     onClick = {
+                        busy = true; error = null
                         scope.launch {
                             runCatching { Db.updateName(name.trim()) }
                                 .onSuccess { onBack() }
                                 .onFailure { error = t("Please check your connection and try again.") }
+                            busy = false
                         }
                     },
-                    enabled = name.isNotBlank() && name.trim() != profile?.name,
+                    enabled = !busy && name.isNotBlank() && name.trim() != profile?.name,
                     modifier = Modifier.align(Alignment.End)
                 ) { Text(t("Save")) }
             }
@@ -581,9 +597,26 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
         scope.launch {
             runCatching { Db.addContactByUserId(userId) }
                 .onSuccess { message = t("Added") + ": " + it.name }
-                .onFailure { message = (it as? UserFacingException)?.message ?: t("Couldn't Save Contact") }
+                .onFailure { message = (it as? UserFacingException)?.message ?: (t("Couldn't Save Contact") + ". " + t("Please check your connection and try again.")) }
             busy = false
         }
+    }
+
+    val context = LocalContext.current
+    var cameraRefused by remember { mutableStateOf(false) }
+    fun scan() {
+        cameraRefused = false; message = null
+        openSafely(context) {
+            scanner.launch(
+                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt(t("Point the camera at a Let Talk QR code."))
+                    .setBeepEnabled(false).setOrientationLocked(false)
+            )
+        }
+    }
+    // Asked here, not by the scanner: that one shows its own English "camera problem" and gives no way to the phone's Settings.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) scan() else { cameraRefused = true; message = t("Let Talk needs the camera to scan a QR code.") }
     }
 
     SubPage(t("Add Contact"), onBack) {
@@ -593,11 +626,8 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        scanner.launch(
-                            ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                .setPrompt(t("Point the camera at a Let Talk QR code."))
-                                .setBeepEnabled(false).setOrientationLocked(false)
-                        )
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scan()
+                        else cameraPermission.launch(Manifest.permission.CAMERA)
                     }
                     .padding(14.dp)
             ) {
@@ -628,6 +658,7 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
         }
         Footnote(t("Your own QR code is in Settings → My QR Code."))
         message?.let { Footnote(it) }
+        if (cameraRefused) TextButton(onClick = { openAppSettings(context) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Open Settings")) }
         if (busy) CircularProgressIndicator(Modifier.padding(16.dp))
         SettingsGroup(t("Or Enter Manually")) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -640,7 +671,7 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
                         scope.launch {
                             runCatching { Db.addContact(name, number, email) }
                                 .onSuccess { onBack() }
-                                .onFailure { message = t("Couldn't Save Contact") }
+                                .onFailure { message = t("Couldn't Save Contact") + ". " + t("Please check your connection and try again.") }
                             busy = false
                         }
                     },
@@ -659,7 +690,13 @@ fun NewMessageScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
     var contacts by remember { mutableStateOf<List<com.upappllc.lettalk.data.Contact>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { runCatching { Db.contacts() }.onSuccess { contacts = it } }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (!loaded) {
+            runCatching { Db.contacts() }.onSuccess { contacts = it; loaded = true; error = null }
+                .onFailure { error = t("Please check your connection and try again."); delay(3000) }
+        }
+    }
 
     fun open(action: suspend () -> String) {
         scope.launch {
@@ -693,6 +730,6 @@ fun NewMessageScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                     }
                 }
             }
-        if (contacts.isEmpty() && !looksLikeAddress) Footnote(t("Type someone's Let Talk number or email above, or add a contact."))
+        if (loaded && contacts.isEmpty() && !looksLikeAddress) Footnote(t("Type someone's Let Talk number or email above, or add a contact."))
     }
 }

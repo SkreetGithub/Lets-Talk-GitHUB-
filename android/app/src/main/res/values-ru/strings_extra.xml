@@ -26,4 +26,16 @@
     <string name="x_23">Не удалось начать запись. Попробуйте снова.</string>
     <string name="x_24">Ваши данные</string>
     <string name="x_25">Ваш номер</string>
+    <string name="x_26">Это ваш собственный QR-код.</string>
+    <string name="x_27">Этот QR-код принадлежит аккаунту, которого больше нет.</string>
+    <string name="x_28">Вход через Google отменён.</string>
+    <string name="x_29">Попробуйте войти через Google ещё раз.</string>
+    <string name="x_30">Let Talk нужна камера, чтобы отсканировать QR-код.</string>
+    <string name="x_31">Не сейчас</string>
+    <string name="x_32">Спам</string>
+    <string name="x_33">Преследование или травля</string>
+    <string name="x_34">Неприемлемый контент</string>
+    <string name="x_35">Выдаёт себя за другого</string>
+    <string name="x_36">Угрозы или насилие</string>
+    <string name="x_37">Другое</string>
 </resources>

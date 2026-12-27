@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -538,6 +540,7 @@ fun ReportDialog(userId: String, userName: String, messageId: String? = null, on
     var reason by remember { mutableStateOf(reasons[0]) }
     var details by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (result == true) {
         AlertDialog(
@@ -552,11 +555,11 @@ fun ReportDialog(userId: String, userName: String, messageId: String? = null, on
         onDismissRequest = onDone,
         title = { Text(t("Report") + " " + userName) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 reasons.forEach { r ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { reason = r }) {
                         RadioButton(selected = reason == r, onClick = { reason = r })
-                        Text(r)
+                        Text(t(r))
                     }
                 }
                 OutlinedTextField(details, { details = it }, label = { Text(t("Details (optional)")) }, maxLines = 4)
@@ -566,8 +569,9 @@ fun ReportDialog(userId: String, userName: String, messageId: String? = null, on
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                scope.launch { result = runCatching { Db.report(userId, reason, details, messageId) }.isSuccess }
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch { result = runCatching { Db.report(userId, reason, details, messageId) }.isSuccess; busy = false }
             }) { Text(t("Submit Report")) }
         },
         dismissButton = { TextButton(onClick = onDone) { Text(t("Close")) } }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Base64
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.BuildConfig
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.demo.DemoBackend
@@ -268,9 +269,10 @@ object Supa {
 
     /** Handles lettalk://auth-callback?code=… (or an error) from the browser. */
     suspend fun completeGoogleSignIn(callback: Uri): Session {
-        callback.getQueryParameter("error_description")?.let { throw Exception(it) }
-        val code = callback.getQueryParameter("code") ?: throw Exception("Google sign-in was cancelled.")
-        val verifier = pkceVerifier ?: throw Exception("Please try Sign in with Google again.")
+        if (callback.getQueryParameter("error") == "access_denied") throw Exception(t("Google sign-in was cancelled."))
+        if (callback.getQueryParameter("error") != null) throw Exception(t("Please try Sign in with Google again."))
+        val code = callback.getQueryParameter("code") ?: throw Exception(t("Google sign-in was cancelled."))
+        val verifier = pkceVerifier ?: throw Exception(t("Please try Sign in with Google again."))
         val body = JSONObject().put("auth_code", code).put("code_verifier", verifier)
         val text = execute(base("/auth/v1/token?grant_type=pkce", null).post(body.json()).build())
         pkceVerifier = null

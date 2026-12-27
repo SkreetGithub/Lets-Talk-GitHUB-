@@ -26,4 +26,16 @@
     <string name="x_23">Couldn\'t start recording. Please try again.</string>
     <string name="x_24">Your details</string>
     <string name="x_25">Your number</string>
+    <string name="x_26">That\'s your own QR code.</string>
+    <string name="x_27">That QR code belongs to an account that no longer exists.</string>
+    <string name="x_28">Google sign-in was cancelled.</string>
+    <string name="x_29">Please try Sign in with Google again.</string>
+    <string name="x_30">Let Talk needs the camera to scan a QR code.</string>
+    <string name="x_31">Not Now</string>
+    <string name="x_32">Spam</string>
+    <string name="x_33">Harassment or bullying</string>
+    <string name="x_34">Inappropriate content</string>
+    <string name="x_35">Impersonation</string>
+    <string name="x_36">Threats or violence</string>
+    <string name="x_37">Other</string>
 </resources>

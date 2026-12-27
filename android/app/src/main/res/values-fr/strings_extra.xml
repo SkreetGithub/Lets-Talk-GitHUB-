@@ -26,4 +26,16 @@
     <string name="x_23">Impossible de démarrer l\'enregistrement. Réessayez.</string>
     <string name="x_24">Vos informations</string>
     <string name="x_25">Votre numéro</string>
+    <string name="x_26">C\'est votre propre code QR.</string>
+    <string name="x_27">Ce code QR appartient à un compte qui n\'existe plus.</string>
+    <string name="x_28">La connexion avec Google a été annulée.</string>
+    <string name="x_29">Réessayez de vous connecter avec Google.</string>
+    <string name="x_30">Let Talk a besoin de l\'appareil photo pour scanner un code QR.</string>
+    <string name="x_31">Pas maintenant</string>
+    <string name="x_32">Spam</string>
+    <string name="x_33">Harcèlement ou intimidation</string>
+    <string name="x_34">Contenu inapproprié</string>
+    <string name="x_35">Usurpation d\'identité</string>
+    <string name="x_36">Menaces ou violence</string>
+    <string name="x_37">Autre</string>
 </resources>

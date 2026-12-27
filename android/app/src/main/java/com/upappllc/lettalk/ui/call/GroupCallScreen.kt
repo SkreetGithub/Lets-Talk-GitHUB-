@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.upappllc.lettalk.NEEDS_MIC
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Contact
@@ -213,14 +214,25 @@ fun GroupCallScreen() {
         if (ok && !GroupCallManager.cameraOn) GroupCallManager.toggleCamera()
     }
 
+    var wantVideo by remember { mutableStateOf(false) }
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted[Manifest.permission.RECORD_AUDIO] == true) GroupCallManager.accept(granted[Manifest.permission.CAMERA] == true)
-        else GroupCallManager.decline()
+        // Only what was missing is asked, so look at what is allowed now, not only at the answers.
+        fun allowed(p: String) = granted[p] == true || ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+        if (allowed(Manifest.permission.RECORD_AUDIO)) GroupCallManager.accept(wantVideo && allowed(Manifest.permission.CAMERA))
+        else { GroupCallManager.decline(); GroupCallManager.problem = NEEDS_MIC }
     }
     fun accept(video: Boolean) {
+        wantVideo = video
         val needed = buildList { add(Manifest.permission.RECORD_AUDIO); if (video) add(Manifest.permission.CAMERA) }
             .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
         if (needed.isEmpty()) GroupCallManager.accept(video) else permissions.launch(needed.toTypedArray())
+    }
+
+    LaunchedEffect(CallManager.answerRequested, status) {
+        if (status == GroupStatus.Incoming && CallManager.answerRequested == "group:${GroupCallManager.callId}") {
+            CallManager.answerRequested = null
+            accept(GroupCallManager.kind == "video")
+        }
     }
 
     Box(Modifier.fillMaxSize().background(LT.CallGradient).systemBarsPadding()) {

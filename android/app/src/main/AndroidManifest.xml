@@ -70,6 +70,10 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <receiver
+            android:name=".call.DeclineReceiver"
+            android:exported="false" />
+
         <service
             android:name=".ready.ReadyService"
             android:exported="false"

@@ -26,4 +26,16 @@
     <string name="x_23">No se pudo iniciar la grabación. Inténtalo de nuevo.</string>
     <string name="x_24">Tus datos</string>
     <string name="x_25">Tu número</string>
+    <string name="x_26">Ese es tu propio código QR.</string>
+    <string name="x_27">Ese código QR es de una cuenta que ya no existe.</string>
+    <string name="x_28">Se canceló el inicio de sesión con Google.</string>
+    <string name="x_29">Vuelve a intentar iniciar sesión con Google.</string>
+    <string name="x_30">Let Talk necesita la cámara para escanear un código QR.</string>
+    <string name="x_31">Ahora no</string>
+    <string name="x_32">Spam</string>
+    <string name="x_33">Acoso o intimidación</string>
+    <string name="x_34">Contenido inapropiado</string>
+    <string name="x_35">Suplantación de identidad</string>
+    <string name="x_36">Amenazas o violencia</string>
+    <string name="x_37">Otro</string>
 </resources>

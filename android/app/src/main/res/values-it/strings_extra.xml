@@ -26,4 +26,16 @@
     <string name="x_23">Impossibile avviare la registrazione. Riprova.</string>
     <string name="x_24">I tuoi dati</string>
     <string name="x_25">Il tuo numero</string>
+    <string name="x_26">Questo è il tuo codice QR.</string>
+    <string name="x_27">Questo codice QR appartiene a un account che non esiste più.</string>
+    <string name="x_28">Accesso con Google annullato.</string>
+    <string name="x_29">Riprova ad accedere con Google.</string>
+    <string name="x_30">Let Talk ha bisogno della fotocamera per scansionare un codice QR.</string>
+    <string name="x_31">Non ora</string>
+    <string name="x_32">Spam</string>
+    <string name="x_33">Molestie o bullismo</string>
+    <string name="x_34">Contenuti inappropriati</string>
+    <string name="x_35">Furto d\'identità</string>
+    <string name="x_36">Minacce o violenza</string>
+    <string name="x_37">Altro</string>
 </resources>

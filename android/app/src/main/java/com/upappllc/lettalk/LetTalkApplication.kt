@@ -10,6 +10,7 @@ import com.upappllc.lettalk.group.GroupTranslation
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.data.MessageTranslator
 import com.upappllc.lettalk.data.Outbox
 import com.upappllc.lettalk.data.Supa
@@ -19,6 +20,7 @@ class LetTalkApplication : Application() {
         super.onCreate()
         Supa.init(this)
         AppState.init(this)
+        L10n.use(L10n.wrap(this, AppState.language))      // notifications, before any screen was opened
         MessageTranslator.init(this)
         Outbox.init(this)
         CallManager.init(this)

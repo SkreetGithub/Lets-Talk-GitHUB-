@@ -26,4 +26,16 @@
     <string name="x_23">रिकॉर्डिंग शुरू नहीं हुई। फिर कोशिश करें।</string>
     <string name="x_24">आपकी जानकारी</string>
     <string name="x_25">आपका नंबर</string>
+    <string name="x_26">यह आपका अपना QR कोड है।</string>
+    <string name="x_27">यह QR कोड ऐसे खाते का है जो अब मौजूद नहीं है।</string>
+    <string name="x_28">Google साइन-इन रद्द कर दिया गया।</string>
+    <string name="x_29">कृपया Google से साइन इन फिर से आज़माएँ।</string>
+    <string name="x_30">QR कोड स्कैन करने के लिए Let Talk को कैमरे की ज़रूरत है।</string>
+    <string name="x_31">अभी नहीं</string>
+    <string name="x_32">स्पैम</string>
+    <string name="x_33">उत्पीड़न या धमकाना</string>
+    <string name="x_34">अनुचित सामग्री</string>
+    <string name="x_35">किसी और का रूप धरना</string>
+    <string name="x_36">धमकी या हिंसा</string>
+    <string name="x_37">अन्य</string>
 </resources>

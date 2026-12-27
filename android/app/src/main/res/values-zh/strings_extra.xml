@@ -26,4 +26,16 @@
     <string name="x_23">无法开始录音，请重试。</string>
     <string name="x_24">您的信息</string>
     <string name="x_25">您的号码</string>
+    <string name="x_26">这是您自己的二维码。</string>
+    <string name="x_27">此二维码所属的账号已不存在。</string>
+    <string name="x_28">Google 登录已取消。</string>
+    <string name="x_29">请重试使用 Google 登录。</string>
+    <string name="x_30">Let Talk 需要使用相机来扫描二维码。</string>
+    <string name="x_31">暂不</string>
+    <string name="x_32">垃圾信息</string>
+    <string name="x_33">骚扰或欺凌</string>
+    <string name="x_34">不当内容</string>
+    <string name="x_35">冒充他人</string>
+    <string name="x_36">威胁或暴力</string>
+    <string name="x_37">其他</string>
 </resources>

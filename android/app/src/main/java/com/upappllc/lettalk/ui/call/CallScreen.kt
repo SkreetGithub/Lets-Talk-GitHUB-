@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import com.upappllc.lettalk.NEEDS_MIC
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -137,7 +142,10 @@ fun CallScreen() {
     val answerPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ) CallManager.answer() else CallManager.decline()
+        ) CallManager.answer() else {
+            CallManager.decline()
+            CallManager.cantStart(NEEDS_MIC)      // say why, with the way to the phone's Settings
+        }
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) CallManager.setVideo(true)
@@ -150,8 +158,13 @@ fun CallScreen() {
         if (needed.isEmpty()) CallManager.answer() else answerPermissions.launch(needed.toTypedArray())
     }
 
+    LaunchedEffect(CallManager.answerRequested, status) {
+        if (status == CallStatus.Incoming && CallManager.answerRequested == call.id) { CallManager.answerRequested = null; answer() }
+    }
+
     val connected = status == CallStatus.Connected || status == CallStatus.Disconnected
     val ringing = status == CallStatus.Incoming || status == CallStatus.Initiating || status == CallStatus.Answering || status == CallStatus.Connecting
+    val asking = connected && needsConsent
     val showRemoteVideo = connected && CallManager.remoteVideoOn && CallManager.remoteVideo != null
 
     Box(
@@ -164,6 +177,8 @@ fun CallScreen() {
         Box(Modifier.fillMaxSize().systemBarsPadding()) {
             // Top: name, call type / timer, connection + translation chips
             Row(Modifier.fillMaxWidth().padding(20.dp)) {
+                // The consent box needs the middle of a small phone: the picture goes up here meanwhile.
+                if (asking && !showRemoteVideo) Box(Modifier.padding(end = 12.dp)) { PersonAvatar(call.otherName, call.otherPhoto, 48.dp) }
                 Column(Modifier.weight(1f)) {
                     Text(call.otherName, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                     Text(t(if (CallManager.videoOn || call.isVideo) "Video Call" else "Voice Call"), color = Color.White.copy(alpha = 0.8f))
@@ -221,7 +236,10 @@ fun CallScreen() {
                                 )
                                 DropdownMenuItem(
                                     text = { Text(t(if (LiveTranslation.isActive) "Turn translation off" else "Turn translation on")) },
-                                    onClick = { chipMenu = false; LiveTranslation.toggle() }
+                                    onClick = {
+                                        chipMenu = false
+                                        if (!LiveTranslation.isActive && !AppState.aiConsent) needsConsent = true else LiveTranslation.toggle()
+                                    }
                                 )
                             }
                         }
@@ -243,7 +261,7 @@ fun CallScreen() {
             }
 
             // Middle: avatar with pulsing rings while ringing
-            if (!showRemoteVideo) {
+            if (!showRemoteVideo && !asking) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.Center)) {
                     val pulse = rememberInfiniteTransition(label = "pulse")
                     val s by pulse.animateFloat(1f, 1.25f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "s")
@@ -283,25 +301,31 @@ fun CallScreen() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp)
             ) {
-                if (connected && needsConsent) {
+                if (asking) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .padding(horizontal = 24.dp)
+                            .padding(horizontal = 20.dp)
+                            // Never over the name and the Translate button; long translations scroll.
+                            .heightIn(max = (LocalConfiguration.current.screenHeightDp - 320).coerceAtLeast(150).dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(14.dp)
+                            .padding(start = 14.dp, end = 14.dp, top = 12.dp)
                     ) {
                         Text(t("Before we translate"), color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(
                             t("Your speech is converted to text on your iPhone. To translate your calls and messages, Let Talk sends the recognized text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."),
-                            color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, textAlign = TextAlign.Center
+                            color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                         )
-                        TextButton(onClick = {
-                            AppState.changeAiConsent(true)
-                            needsConsent = false
-                            LiveTranslation.start()
-                        }) { Text(t("I Agree"), color = Color.White, fontWeight = FontWeight.Bold) }
+                        Row {
+                            TextButton(onClick = { needsConsent = false }) { Text(t("Not Now"), color = Color.White) }
+                            TextButton(onClick = {
+                                AppState.changeAiConsent(true)
+                                needsConsent = false
+                                LiveTranslation.start()
+                            }) { Text(t("I Agree"), color = Color.White, fontWeight = FontWeight.Bold) }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }

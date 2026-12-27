@@ -114,7 +114,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         L10n.use(this)
         enableEdgeToEdge()
-        handleIntent(intent)
+        // Only a fresh start: after turning the phone or changing the language Android hands over the old one again
+        // (the Google code would be used twice, a chat from a notification would open again).
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             LetTalkTheme { LetTalkApp() }
         }
@@ -131,6 +133,7 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("open_chat")?.let { AuthCallback.openChat = it }
         val data = intent?.data
         if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data
+        intent?.getStringExtra("call_id")?.let { if (intent.getBooleanExtra("answer", false)) CallManager.answerRequested = it }
         intent?.getStringExtra("call_id")?.let { if (!it.startsWith("group:")) CallManager.onIncomingPush(it) }
     }
 
@@ -149,7 +152,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private const val NEEDS_MIC = "Let Talk needs the microphone for calls."
+internal const val NEEDS_MIC = "Let Talk needs the microphone for calls."
 
 private object Routes {
     const val SPLASH = "splash"
@@ -218,7 +221,7 @@ fun LetTalkApp() {
         googleError = null
         if (!Supa.isConfigured) { googleError = "Server key missing."; return }
         runCatching { CustomTabsIntent.Builder().build().launchUrl(context, Supa.googleSignInUrl()) }
-            .onFailure { googleError = "No browser found for Google sign-in." }
+            .onFailure { googleError = t("Please try Sign in with Google again.") }
     }
 
     LaunchedEffect(AuthCallback.pending) {
@@ -285,6 +288,7 @@ fun LetTalkApp() {
                     onContinue = { nav.goTo(Routes.NUMBER) },
                     onSignIn = { nav.popBackStack() },
                     onGoogle = { openGoogle() },
+                    googleError = googleError,
                 )
             }
             composable(Routes.NUMBER) {

@@ -18,6 +18,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.upappllc.lettalk.MainActivity
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.R
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.call.IncomingCallNotifier
@@ -260,9 +261,9 @@ object MessageNotifier {
         if (senderId in AppState.blocked) return
         val name = Db.profiles(listOf(senderId))[senderId]?.name ?: "Let Talk"
         val body = when (record.optString("type")) {
-            "image" -> "Photo"
-            "audio" -> "Voice Message"
-            "file" -> "Document"
+            "image" -> t("Photo")
+            "audio" -> t("Voice Message")
+            "file" -> t("Document")
             else -> record.optString("content")
         }
         val open = PendingIntent.getActivity(

@@ -26,4 +26,16 @@
     <string name="x_23">تعذّر بدء التسجيل. حاول مرة أخرى.</string>
     <string name="x_24">بياناتك</string>
     <string name="x_25">رقمك</string>
+    <string name="x_26">هذا رمز QR الخاص بك.</string>
+    <string name="x_27">رمز QR هذا يخص حسابًا لم يعد موجودًا.</string>
+    <string name="x_28">تم إلغاء تسجيل الدخول باستخدام Google.</string>
+    <string name="x_29">يرجى محاولة تسجيل الدخول باستخدام Google مرة أخرى.</string>
+    <string name="x_30">يحتاج Let Talk إلى الكاميرا لمسح رمز QR.</string>
+    <string name="x_31">ليس الآن</string>
+    <string name="x_32">رسائل مزعجة</string>
+    <string name="x_33">تحرش أو تنمر</string>
+    <string name="x_34">محتوى غير لائق</string>
+    <string name="x_35">انتحال شخصية</string>
+    <string name="x_36">تهديدات أو عنف</string>
+    <string name="x_37">أخرى</string>
 </resources>

@@ -95,10 +95,42 @@ class PermissionRefusedTest {
         // Find Friends without the address book.
         find(By.text("Contacts"), "Contacts").click()
         find(By.desc("Add Contact"), "Add Contact").click()
+        find(By.text("Scan QR Code"), "Scan QR Code").click()
+        refuse()
+        find(By.text("Let Talk needs the camera to scan a QR code."), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("qr_no_camera")
         find(By.textContains("From My"), "From My Phone Contacts").click()
         find(By.text("Continue"), "Continue").click()
         refuse()
         find(By.text("Open Settings"), "Open Settings")
         shot("contacts_refused")
+    }
+
+    /** Someone calls, I tap Answer but not the microphone: she isn't left waiting, and I see why. */
+    @Test
+    fun answeringWithoutTheMicrophone() {
+        assertFalse("the microphone must be refused for this test", has(Manifest.permission.RECORD_AUDIO))
+        val me = "00000000-0000-4000-8000-0000000000aa"; val ana = "00000000-0000-4000-8000-000000000001"
+        val world = CallWorld(mapOf(me to "Demo User", ana to "Ana Ruiz"))
+        instrumentation.runOnMainSync {
+            com.upappllc.lettalk.demo.Demo.disable()
+            AppState.changeLanguage("en")
+            CallManager.server = world.client(me)
+        }
+        try {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            val id = kotlinx.coroutines.runBlocking { world.client(ana).let { s -> s.newCallId().also { s.createCall(it, me, false) } } }
+            find(By.desc("Answer"), "Answer").click()
+            // After two refusals Android doesn't ask any more: then the answer is "no" at once.
+            if (device.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 5_000) == true) refuse()
+            find(By.text("Let Talk needs the microphone for calls."), "the reason")
+            find(By.text("Open Settings"), "Open Settings")
+            shot("answer_no_microphone")
+            assertEquals("she is told", "rejected", world.status(id))
+            find(By.text("OK"), "OK").click()
+        } finally {
+            instrumentation.runOnMainSync { CallManager.stopWatchingIncoming(); CallManager.server = com.upappllc.lettalk.call.Signaling }
+        }
     }
 }

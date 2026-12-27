@@ -1,5 +1,7 @@
 package com.upappllc.lettalk
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -9,6 +11,8 @@ import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.data.AppState
@@ -69,6 +73,8 @@ internal class PretendServer : Interceptor {
     @Volatile var refuseMessages = false
     val numberTaken = AtomicInteger(0)
     private var tokens = 0
+    /** Storage: "bucket/path" -> size. */
+    val uploads = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun rows(t: String) = synchronized(this) { tables.getOrPut(t) { mutableListOf() }.toList() }
     fun add(t: String, o: JSONObject) = synchronized(this) { tables.getOrPut(t) { mutableListOf() } += o }
@@ -84,12 +90,20 @@ internal class PretendServer : Interceptor {
         val name = "${q.method} $path"
         if (offline || lost?.let { name.startsWith(it) } == true) throw IOException("no internet")
         val sent = Buffer().also { q.body?.writeTo(it) }.readUtf8()
-        val (status, text) = try { 200 to synchronized(this) { answer(q.method, path, q.url.queryParameterNames.associateWith { q.url.queryParameter(it) ?: "" }, sent, q.header("Authorization") ?: "") } }
+        val size = q.body?.contentLength()?.toInt() ?: 0
+        val (status, text) = try { 200 to synchronized(this) { if (path.startsWith("/storage/v1/object/")) storage(q.method, path.removePrefix("/storage/v1/object/"), size) else answer(q.method, path, q.url.queryParameterNames.associateWith { q.url.queryParameter(it) ?: "" }, sent, q.header("Authorization") ?: "") } }
         catch (e: No) { e.status to e.body }
         log += "$name $status"
         if (answerLost?.let { name.startsWith(it) } == true) throw IOException("connection lost")
         return Response.Builder().request(q).protocol(Protocol.HTTP_1_1).code(status).message("-")
             .body(text.toResponseBody("application/json".toMediaType())).build()
+    }
+
+    private fun storage(method: String, path: String, size: Int): String = when {
+        path.startsWith("sign/") -> JSONObject().put("signedURL", "/object/$path?token=x").toString()
+        path.startsWith("list/") || method != "POST" -> "[]"
+        uploads.putIfAbsent(path, size) != null -> throw No(400, """{"statusCode":"409","error":"Duplicate","message":"The resource already exists"}""")
+        else -> "{}"
     }
 
     private fun answer(method: String, path: String, query: Map<String, String>, sent: String, auth: String): String {
@@ -155,6 +169,13 @@ internal class PretendServer : Interceptor {
                 refuseRefresh?.let { throw No(it, """{"code":$it,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token"}""") }
                 session(people.first()).toString()
             }
+            query["grant_type"] == "pkce" -> {
+                if (o.optString("code_verifier").isBlank()) throw No(400, """{"code":400,"msg":"code verifier missing"}""")
+                val p = Person("00000000-0000-4000-8000-000000000201", "g@example.com", "", JSONObject().put("full_name", "Google Person"))
+                people += p
+                session(p).toString()
+            }
+            path.endsWith("/user") -> people.last().let { JSONObject().put("id", it.id).put("email", it.email).put("user_metadata", it.meta).toString() }
             else -> "{}"
         }
     }
@@ -459,5 +480,240 @@ class FailureTest {
         assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS))
         assertNull(Supa.session)
         assertTrue(Outbox.items.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ Photos, files, voice
+
+    /** Whatever the app opens outside itself (picker, scanner) answers at once with [answer]. */
+    private fun outside(answer: (Intent) -> Intent?): Instrumentation.ActivityMonitor {
+        val m = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
+                answer(intent)?.let { Instrumentation.ActivityResult(Activity.RESULT_OK, it) }
+        }
+        instrumentation.addMonitor(m)
+        return m
+    }
+
+    private fun mine(type: String) = server.rows("messages").filter { it.optString("sender_id") == me && it.optString("type") == type }
+
+    /** Fails without internet, then twice with the answer lost, each time followed by "Try Again": it arrives once. */
+    private fun failsThenArrivesOnce(type: String, bucket: String, picture: String? = null) {
+        val before = server.uploads.size
+        fun told() = server.log.count { it.startsWith("POST /functions/v1/send-message-push") }
+        val toldBefore = told()
+        see("Couldn't send it")
+        picture?.let { shot(it) }
+        assertEquals("nothing arrived yet", before, server.uploads.size)
+        server.lost = null
+        server.answerLost = "POST /storage/v1/object/$bucket"
+        find(By.text("Try Again"), "Try Again").click()
+        until("the upload arrived") { server.uploads.size == before + 1 }
+        see("Couldn't send it")
+        server.answerLost = "POST /rest/v1/messages"
+        find(By.text("Try Again"), "Try Again").click()
+        until("the message arrived") { mine(type).size == 1 }
+        see("Couldn't send it")
+        server.answerLost = null
+        find(By.text("Try Again"), "Try Again").click()
+        gone("Couldn't send it")
+        until("the other person is told") { told() == toldBefore + 1 }
+        assertEquals("one upload", before + 1, server.uploads.size)
+        assertEquals("one message", 1, mine(type).size)
+        val upload = server.uploads.entries.first { it.key.contains(mine(type)[0].getString("id")) }
+        assertTrue("not empty", upload.value > 0)
+        assertTrue("the message points at it: ${mine(type)[0]}", mine(type)[0].getString("attachments").replace("\\/", "/").contains("lettalk-media://${upload.key}"))
+    }
+
+    @Test
+    fun photoAndFileTryAgain() {
+        val photo = File(context.filesDir, "test-photo.jpg")
+        photo.outputStream().use { Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF2E7D32.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        val monitor = outside { i -> if (i.action.orEmpty().let { it.contains("PICK") || it.contains("OPEN_DOCUMENT") }) Intent().setData(Uri.fromFile(photo)) else null }
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz").click()
+            see("See you at noon")
+            server.lost = "POST /storage/"
+            find(By.desc("Add"), "Add").click()
+            find(By.text("Photo"), "Photo").click()
+            failsThenArrivesOnce("image", Db.CHAT_FILES, "photo_not_sent")
+            server.lost = "POST /storage/"
+            find(By.desc("Add"), "Add").click()
+            find(By.text("Document"), "Document").click()
+            failsThenArrivesOnce("file", Db.CHAT_FILES)
+        } finally { instrumentation.removeMonitor(monitor); photo.delete() }
+    }
+
+    @Test
+    fun voiceMessageTryAgain() {
+        signedIn()
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        server.lost = "POST /storage/"
+        find(By.desc("Voice Message"), "microphone").click()
+        see("Recording")
+        shot("recording")
+        Thread.sleep(1_500)
+        find(By.desc("Send"), "stop and send").click()
+        failsThenArrivesOnce("audio", Db.CHAT_AUDIO)
+    }
+
+    // ------------------------------------------------------------------ Password, Google, QR, profile, block, report, delete
+
+    @Test
+    fun forgotPassword() {
+        open()
+        find(By.text("Sign In"), "Sign In")
+        fields(2)[0].text = "me@example.com"
+        server.offline = true
+        scrollFor(By.text("Forgot password?"), "Forgot password?").click()
+        find(By.text("Send Reset Email"), "Send Reset Email").click()
+        see("Please check your connection")
+        shot("forgot_password")
+        server.offline = false
+        find(By.text("Send Reset Email"), "Send Reset Email").click()
+        see("Check your email for the reset link.")
+        assertEquals(1, server.log.count { it == "POST /auth/v1/recover 200" })
+        find(By.text("OK"), "OK").click()
+        gone("reset link")
+    }
+
+    private fun googleComesBack(query: String) = context.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse("lettalk://auth-callback?$query"), context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    /** The browser part can't run here; this is everything after it: cancelled, internet gone, then in, and the code is used once. */
+    @Test
+    fun googleSignIn() {
+        open()
+        find(By.text("Sign In"), "Sign In")
+        googleComesBack("error=access_denied&error_description=The+user+denied")
+        see("Google sign-in was cancelled.")
+        scrollFor(By.textContains("Don't have an account"), "Sign Up").click()
+        see("Create your account")
+        instrumentation.runOnMainSync { Supa.googleSignInUrl() }      // what tapping the button does before the browser opens
+        server.offline = true
+        googleComesBack("code=abc")
+        scrollFor(By.textContains("Please check your connection"), "the reason, also on Sign Up")
+        assertNull(Supa.session)
+        server.offline = false
+        googleComesBack("code=abc")
+        see("Get Your Let Talk Number")
+        assertEquals("Google Person", server.rows("profiles").first { it.optString("email") == "g@example.com" }.getString("name"))
+        try { device.setOrientationLeft(); Thread.sleep(3_000) } finally { device.setOrientationNatural(); device.unfreezeRotation() }
+        Thread.sleep(2_000)
+        assertEquals("the code is used once", 1, server.log.count { it.contains("/auth/v1/token") })
+        assertNotNull(Supa.session)
+    }
+
+    @Test
+    fun scanningQrCodes() {
+        var code = "https://example.com"
+        val monitor = outside { i -> if (i.component?.className.orEmpty().contains("CaptureActivity")) Intent().putExtra("SCAN_RESULT", code) else null }
+        fun scan(payload: String, says: String) { code = payload; find(By.text("Scan QR Code"), "Scan QR Code").click(); see(says) }
+        try {
+            signedIn()
+            open()
+            find(By.text("Contacts"), "Contacts").click()
+            find(By.desc("Add Contact"), "Add Contact").click()
+            scan("https://example.com", "That isn't a Let Talk QR code.")
+            scan("lettalk:add:$me", "That's your own QR code.")
+            scan("lettalk:add:00000000-0000-4000-8000-0000000000ff", "no longer exists")
+            server.lost = "GET /rest/v1/profiles"
+            scan("lettalk:add:$ana", "Couldn't Save Contact")          // not "no longer exists": only the internet is gone
+            shot("qr_no_internet")
+            server.lost = null
+            scan("lettalk:add:$ana", "Added: Ana Ruiz")
+            scan("lettalk:add:$ana", "Added: Ana Ruiz")
+            assertEquals("added once", 1, server.rows("contacts").size)
+        } finally { instrumentation.removeMonitor(monitor) }
+    }
+
+    @Test
+    fun editProfileWithoutInternet() {
+        signedIn()
+        open()
+        find(By.text("More"), "More").click()
+        see("Tap to edit profile").click()
+        fields(1)[0].text = "New Name"
+        server.lost = "PATCH /rest/v1/profiles"
+        find(By.text("Save"), "Save").click()
+        see("Please check your connection")
+        shot("edit_profile")
+        assertEquals("Demo User", server.rows("profiles")[0].getString("name"))
+        server.lost = null
+        find(By.text("Save"), "Save").click()
+        see("Tap to edit profile")
+        see("New Name")
+        assertEquals("New Name", server.rows("profiles")[0].getString("name"))
+    }
+
+    @Test
+    fun reportThenBlockThenUnblock() {
+        signedIn()
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        find(By.desc("More"), "menu").click()
+        find(By.text("Report"), "Report").click()
+        find(By.text("Harassment or bullying"), "a reason").click()
+        server.lost = "POST /rest/v1/reports"
+        find(By.text("Submit Report"), "Submit Report").click()
+        scrollFor(By.textContains("Couldn't send report"), "the reason")
+        shot("report")
+        server.lost = null
+        find(By.text("Submit Report"), "Submit Report").click()
+        see("Report sent")
+        find(By.text("OK"), "OK").click()
+        assertEquals(listOf("Harassment or bullying"), server.rows("reports").map { it.getString("reason") })
+
+        fun block() {
+            find(By.desc("More"), "menu").click()
+            find(By.text("Block Ana Ruiz"), "Block").click()
+            find(By.text("Block"), "Block").click()
+        }
+        server.lost = "POST /rest/v1/blocks"
+        block()
+        see("Please check your connection")
+        assertTrue("not shown as blocked when it isn't", ana !in AppState.blocked)
+        server.lost = null
+        block()
+        until("blocked") { server.rows("blocks").size == 1 && ana in AppState.blocked }
+        until("no calling someone I blocked") { device.findObject(By.desc("Voice Call"))?.let { generateSequence(it) { p -> p.parent }.take(3).any { n -> !n.isEnabled } } == true }
+        backToChats()
+
+        find(By.text("More"), "More").click()
+        scrollFor(By.text("Blocked Users"), "Blocked Users").click()
+        server.lost = "DELETE /rest/v1/blocks"
+        find(By.text("Unblock"), "Unblock").click()
+        see("Please check your connection")
+        assertEquals(1, server.rows("blocks").size)
+        server.lost = null
+        find(By.text("Unblock"), "Unblock").click()
+        see("No Blocked Users")
+        assertTrue(server.rows("blocks").isEmpty())
+    }
+
+    @Test
+    fun deleteAccountWithoutInternet() {
+        signedIn()
+        open()
+        find(By.text("More"), "More").click()
+        fun delete() {
+            scrollFor(By.text("Delete Account"), "Delete Account").click()
+            find(By.text("Delete"), "Delete").click()
+        }
+        server.lost = "POST /functions/v1/delete-account"
+        delete()
+        see("Something Went Wrong")
+        shot("delete_failed")
+        assertNotNull("still signed in", Supa.session)
+        find(By.text("OK"), "OK").click()
+        server.lost = null
+        delete()
+        find(By.text("Sign In"), "Sign In")
+        assertNull(Supa.session)
+        assertEquals(1, server.log.count { it == "POST /functions/v1/delete-account 200" })
     }
 }
