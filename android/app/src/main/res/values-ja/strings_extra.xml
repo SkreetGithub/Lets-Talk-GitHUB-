@@ -37,5 +37,7 @@
     <string name="x_34">不適切な内容</string>
     <string name="x_35">なりすまし</string>
     <string name="x_36">脅迫や暴力</string>
-    <string name="x_37">その他</string>
+    <string name="x_37">位置情報</string>
+    <string name="x_38">このスマートフォンの位置情報がオフになっています。</string>
+    <string name="x_39">その他</string>
 </resources>

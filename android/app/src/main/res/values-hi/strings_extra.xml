@@ -37,5 +37,7 @@
     <string name="x_34">अनुचित सामग्री</string>
     <string name="x_35">किसी और का रूप धरना</string>
     <string name="x_36">धमकी या हिंसा</string>
-    <string name="x_37">अन्य</string>
+    <string name="x_37">स्थान</string>
+    <string name="x_38">इस फ़ोन पर लोकेशन बंद है।</string>
+    <string name="x_39">अन्य</string>
 </resources>

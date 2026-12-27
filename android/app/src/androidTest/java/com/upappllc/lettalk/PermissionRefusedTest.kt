@@ -59,6 +59,7 @@ class PermissionRefusedTest {
     fun everythingRefused() {
         assertFalse("the microphone must be refused for this test", has(Manifest.permission.RECORD_AUDIO))
         assertFalse("contacts must be refused for this test", has(Manifest.permission.READ_CONTACTS))
+        assertFalse("location must be refused for this test", has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION))
         instrumentation.runOnMainSync { AppState.changeLanguage("en") }
         Tour.finish(context, DemoBackend.ME)
         context.startActivity(
@@ -82,7 +83,7 @@ class PermissionRefusedTest {
 
         // A voice message. Android may or may not ask a second time.
         find(By.desc("Voice Message"), "Voice Message").click()
-        device.wait(Until.findObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 4_000)?.click()
+        if (device.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 4_000) == true) refuse()
         find(By.textContains("Microphone access is off"), "the reason")
         shot("voice_message_no_microphone")
         find(By.text("Open Settings"), "Open Settings").click()
@@ -90,6 +91,16 @@ class PermissionRefusedTest {
         assertEquals("the phone's Settings opened", true, device.currentPackageName.contains("settings"))
         device.pressBack()
         find(By.desc("Voice Message"), "back in the chat")
+
+        // My location.
+        find(By.desc("Add"), "Add").click()
+        find(By.text("My Location"), "My Location").click()
+        refuse()
+        find(By.textContains("Location access is off for Let Talk"), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("location_refused")
+        find(By.text("Cancel"), "Cancel").click()
+        find(By.desc("Voice Message"), "still in the chat")
         device.pressBack()
 
         // Find Friends without the address book.

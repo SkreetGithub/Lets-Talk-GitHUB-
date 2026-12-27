@@ -37,5 +37,7 @@
     <string name="x_34">부적절한 콘텐츠</string>
     <string name="x_35">사칭</string>
     <string name="x_36">위협 또는 폭력</string>
-    <string name="x_37">기타</string>
+    <string name="x_37">위치</string>
+    <string name="x_38">이 휴대전화의 위치 기능이 꺼져 있습니다.</string>
+    <string name="x_39">기타</string>
 </resources>

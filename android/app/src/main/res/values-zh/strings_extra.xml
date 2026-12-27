@@ -37,5 +37,7 @@
     <string name="x_34">不当内容</string>
     <string name="x_35">冒充他人</string>
     <string name="x_36">威胁或暴力</string>
-    <string name="x_37">其他</string>
+    <string name="x_37">位置</string>
+    <string name="x_38">此手机的定位功能已关闭。</string>
+    <string name="x_39">其他</string>
 </resources>

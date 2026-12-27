@@ -560,6 +560,202 @@ class FailureTest {
         failsThenArrivesOnce("audio", Db.CHAT_AUDIO)
     }
 
+    /** A photo that failed used to be lost when the chat was closed. "Delete" gives up on it. */
+    @Test
+    fun photoStaysWhenTheChatIsClosed() {
+        val photo = File(context.filesDir, "test-photo2.jpg")
+        photo.outputStream().use { Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFEF6C00.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        val monitor = outside { i -> if (i.action.orEmpty().let { it.contains("PICK") || it.contains("OPEN_DOCUMENT") }) Intent().setData(Uri.fromFile(photo)) else null }
+        val kept = File(context.filesDir, "outbox")
+        fun pick() { find(By.desc("Add"), "Add").click(); find(By.text("Photo"), "Photo").click(); see("Retry") }
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz").click()
+            see("See you at noon")
+            server.lost = "POST /storage/"
+            pick()
+            backToChats()
+            Thread.sleep(500)
+            instrumentation.runOnMainSync { Outbox.init(context) }      // as if Android had closed the app
+            see("Ana Ruiz").click()
+            see("Retry")
+            shot("photo_kept")
+            assertEquals("nothing arrived yet", 0, server.uploads.size)
+            server.lost = null
+            find(By.textContains("Retry"), "Retry").click()
+            until("it arrived") { mine("image").size == 1 && server.uploads.size == 1 }
+            assertTrue("the whole photo: ${server.uploads}", server.uploads.values.first() > 500)
+            gone("Retry")
+            until("no copy stays behind") { kept.listFiles().orEmpty().isEmpty() }
+
+            server.lost = "POST /storage/"
+            pick()
+            find(By.text("Delete"), "Delete").click()
+            gone("Retry")
+            until("deleted from the phone") { Outbox.items.isEmpty() && kept.listFiles().orEmpty().isEmpty() }
+            server.lost = null
+            Thread.sleep(2_500)
+            assertEquals("never sent", 1, mine("image").size)
+        } finally { instrumentation.removeMonitor(monitor); photo.delete() }
+    }
+
+    // ------------------------------------------------------------------ Location and contact cards
+
+    private fun fromAna(id: String, type: String, content: String) = server.add("messages", JSONObject().put("id", id).put("chat_id", Db.chatId(me, ana))
+        .put("sender_id", ana).put("receiver_id", me).put("content", content).put("type", type)
+        .put("timestamp", com.upappllc.lettalk.data.nowIso()).put("metadata", """{"lang":"en"}"""))
+
+    /** What an iPhone sends is shown and can be used; nonsense doesn't close the app. */
+    @Test
+    fun locationAndContactFromAnIphone() {
+        // Exactly what Swift's JSONEncoder makes of Contact.swift (a date is a number there).
+        fromAna("L1", "location", "40.6892494,-74.0445004")
+        fromAna("C1", "contact", """{"id":"9C0D","name":"Bo Chen","phone":"(404) 555-0122","email":"bo@example.com","lastSeen":788918400.5,"isOnline":true}""")
+        val opened = CopyOnWriteArrayList<String>()
+        val monitor = outside { i -> if (i.action == Intent.ACTION_VIEW && i.data != null) { opened += i.data.toString(); Intent() } else null }
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz").click()
+            see("Bo Chen")
+            shot("location_and_contact")
+            see("Tap to Open").click()
+            until("the map opens there") { opened.isNotEmpty() }
+            assertEquals("geo:40.6892494,-74.0445004?q=40.6892494,-74.0445004", opened[0])
+
+            see("Bo Chen").click()
+            see("bo@example.com")
+            server.lost = "POST /rest/v1/contacts"
+            find(By.text("Add Contact"), "Add Contact").click()
+            see("Please check your connection")
+            assertTrue(server.rows("contacts").isEmpty())
+            server.lost = null
+            find(By.text("Add Contact"), "Add Contact").click()
+            see("Added: Bo Chen")
+            shot("contact_added")
+            assertEquals(listOf("(404) 555-0122"), server.rows("contacts").map { it.getString("phone") })
+            find(By.text("Close"), "Close").click()
+
+            fromAna("L2", "location", "999,abc")
+            fromAna("C2", "contact", "not a contact")
+            find(By.text("Location"), "a broken location, without a map")
+            find(By.text("Contact"), "a broken contact")
+            see("Bo Chen")
+        } finally { instrumentation.removeMonitor(monitor) }
+    }
+
+    @Test
+    fun sendingAContact() {
+        signedIn()
+        server.lost = "GET /rest/v1/contacts"
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        fun choose() { find(By.desc("Add"), "Add").click(); find(By.text("Contact"), "Contact").click() }
+        choose()
+        see("Please check your connection")
+        server.lost = null
+        find(By.text("Try Again"), "Try Again").click()
+        see("Add contacts in the Contacts tab first.")
+        find(By.text("Cancel"), "Cancel").click()
+        server.add("contacts", JSONObject().put("id", "K1").put("owner_id", me).put("name", "Cy Young").put("phone", "(404) 555-0133")
+            .put("email", JSONObject.NULL).put("contact_user_id", "00000000-0000-4000-8000-0000000000CC"))
+        choose()
+        see("Cy Young")
+        shot("share_contact")
+        server.lost = "POST /rest/v1/messages"
+        see("Cy Young").click()
+        see("Retry")
+        server.lost = null
+        find(By.textContains("Retry"), "Retry").click()
+        until("it arrived") { mine("contact").size == 1 }
+        val o = JSONObject(mine("contact")[0].getString("content"))
+        // Contact.swift refuses the whole card when one of these is missing or not text.
+        listOf("id", "name", "phone", "email").forEach { assertTrue("$it is text: $o", o.opt(it) is String) }
+        assertTrue("isOnline is true or false: $o", o.opt("isOnline") is Boolean)
+        assertEquals("Cy Young", o.getString("name"))
+        assertEquals("00000000-0000-4000-8000-0000000000cc", o.getString("userId"))
+        backToChats()
+        Thread.sleep(3_500)   // the list refreshes every 3 seconds
+        assertTrue("the chat list says Contact, not the raw data", !device.hasObject(By.textContains("555-0133")))
+        shot("chat_list_contact")
+    }
+
+    @Test
+    fun sendingMyLocation() {
+        val manager = context.getSystemService(android.location.LocationManager::class.java)
+        fun shell(c: String) = device.executeShellCommand(c)
+        fun location(on: Boolean) { shell("settings put secure location_mode ${if (on) 3 else 0}"); shell("cmd location set-location-enabled $on"); until("location is $on") { manager.isLocationEnabled == on } }
+        fun choose() { find(By.desc("Add"), "Add").click(); find(By.text("My Location"), "My Location").click() }
+        shell("appops set ${context.packageName} android:mock_location allow")
+        Thread.sleep(500)
+        val pretend = mutableListOf<String>()
+        var running = true
+        var walker: Thread? = null
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz").click()
+            see("See you at noon")
+            location(false)
+            choose()
+            see("Location is turned off on this phone.")
+            shot("location_off")
+            find(By.text("Cancel"), "Cancel").click()
+
+            location(true)
+            // Every way Android has of finding the place says the same: New York.
+            manager.allProviders.filter { it != "passive" }.forEach { p ->
+                runCatching { manager.addTestProvider(p, false, false, false, false, false, false, false, 1, 1); manager.setTestProviderEnabled(p, true) }
+                    .onSuccess { pretend += p }.onFailure { android.util.Log.w("LetTalkDump", "no pretend $p: $it") }
+            }
+            assertTrue("a pretend place", "gps" in pretend)
+            walker = Thread {
+                while (running) {
+                    pretend.forEach { p -> runCatching { manager.setTestProviderLocation(p, android.location.Location(p).apply {
+                        latitude = 40.7128; longitude = -74.006; accuracy = 5f; time = System.currentTimeMillis(); elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos() }) } }
+                    Thread.sleep(300)
+                }
+            }.also { it.start() }
+            choose()
+            see("ready to send")
+            shot("location_ready")
+            assertTrue("nothing is sent before I say so", mine("location").isEmpty())
+            server.lost = "POST /rest/v1/messages"
+            find(By.text("Send My Location"), "Send My Location").click()
+            see("Retry")
+            shot("location_not_sent")
+            server.lost = null
+            find(By.textContains("Retry"), "Retry").click()
+            until("it arrived") { mine("location").size == 1 }
+            assertEquals("the iPhone's format", "40.7128,-74.006", mine("location")[0].getString("content"))
+            backToChats()
+            see("Location")
+        } finally {
+            running = false; walker?.join(2_000)
+            pretend.forEach { runCatching { manager.removeTestProvider(it) } }
+            shell("appops set ${context.packageName} android:mock_location default")
+            location(true)
+        }
+    }
+
+    /** The notification says "Location", not a row of numbers or JSON. */
+    @Test
+    fun notificationNamesTheKind() {
+        signedIn()
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        fun text() = manager.activeNotifications.firstOrNull { it.id == ana.hashCode() }?.notification?.extras?.getCharSequence("android.text")?.toString()
+        try {
+            listOf("location" to "Location", "contact" to "Contact", "image" to "Photo", "text" to "40,40").forEach { (type, says) ->
+                runBlocking { com.upappllc.lettalk.ready.MessageNotifier.notify(context, JSONObject().put("id", "N-$type").put("sender_id", ana).put("type", type).put("content", "40,40")) }
+                until("$type says $says") { text() == says }
+            }
+        } finally { manager.cancel(ana.hashCode()) }
+    }
+
     // ------------------------------------------------------------------ Password, Google, QR, profile, block, report, delete
 
     @Test

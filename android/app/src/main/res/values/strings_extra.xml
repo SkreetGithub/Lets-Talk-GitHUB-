@@ -37,5 +37,7 @@
     <string name="x_34">Inappropriate content</string>
     <string name="x_35">Impersonation</string>
     <string name="x_36">Threats or violence</string>
-    <string name="x_37">Other</string>
+    <string name="x_37">Location</string>
+    <string name="x_38">Location is turned off on this phone.</string>
+    <string name="x_39">Other</string>
 </resources>

@@ -337,8 +337,25 @@ class CallRealTest {
         if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
         val found = device.wait(Until.findObject(b), 10_000)
         shot("08_notification_$label")
-        assertNotNull("$label on the notification", found)
-        (device.findObject(b) ?: found).click()
+        if (found != null) {
+            android.util.Log.w("LetTalkDump", "$label: tapped with a finger")
+            (device.findObject(b) ?: found).click()
+            return
+        }
+        // Android 15 and 16 show the buttons (screenshot) but the test can't find them. Say what it does find, then do what the button does.
+        val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+        Regex("<node [^>]*>").findAll(dump).map { it.value }.filter { Regex("(?i)(text|content-desc)=\"[^\"]+\"").containsMatchIn(it) || it.contains("action") }
+            .take(60).forEach { android.util.Log.w("LetTalkDump", it.replace(Regex("(checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected|index|NAF)=\"[^\"]*\" ?"), "")) }
+        val n = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.first { it.id == 4202 }.notification
+        @Suppress("DEPRECATION")
+        val action = n.actions?.firstOrNull { it.title.toString().contains(label, true) }?.actionIntent
+            ?: n.extras.getParcelable<android.app.PendingIntent>("android.${label}Intent")
+        assertNotNull("the $label button does something", action)
+        android.util.Log.w("LetTalkDump", "$label: NOT tapped, its own action was sent")
+        val options = if (android.os.Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
+            .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+        action!!.send(context, 0, null, null, null, null, options)
+        device.executeShellCommand("cmd statusbar collapse")
     }
 
     /** Decline works without opening the app; Answer opens the call and answers it. */

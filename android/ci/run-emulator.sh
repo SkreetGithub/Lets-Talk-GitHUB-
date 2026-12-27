@@ -27,7 +27,7 @@ put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
 adb logcat -G 8M || true; adb logcat -b all -c || true
 timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.
-for p in RECORD_AUDIO CAMERA READ_CONTACTS; do
+for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
   adb shell pm revoke com.upappllc.lettalk android.permission.$p
   adb shell pm clear-permission-flags com.upappllc.lettalk android.permission.$p user-set user-fixed >/dev/null 2>&1   # Android 11 has no such command
 done
@@ -35,6 +35,7 @@ timeout 400 adb shell am instrument -w -e class com.upappllc.lettalk.PermissionR
 # Screenshots are in the app's private files (debug build, so run-as can read them).
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
 adb logcat -d > "$OUT/logcat.txt" || true
+grep -h "LetTalkDump" "$OUT/logcat.txt" | cut -c1-400 | head -80   # what a test saw or fell back to
 ok() { grep -qE "^OK \([0-9]+ tests?\)" "$1" && ! grep -q "FAILURES!!!" "$1"; }
 if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt"; then
   A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80; grep -E "LetTalkGroup|LetTalkCall|LetTalkTelecom" "$OUT/logcat.txt" | tail -60

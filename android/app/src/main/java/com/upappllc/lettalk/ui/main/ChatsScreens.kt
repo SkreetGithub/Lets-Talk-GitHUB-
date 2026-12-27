@@ -106,7 +106,18 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
 import com.upappllc.lettalk.data.MessageTranslator
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.data.Contact
 import com.upappllc.lettalk.data.Outbox
+import com.upappllc.lettalk.data.SharedContact
+import com.upappllc.lettalk.data.SharedPlace
+import com.upappllc.lettalk.data.messageLabel
+import com.upappllc.lettalk.ui.components.ShareContactDialog
+import com.upappllc.lettalk.ui.components.ShareLocationDialog
+import com.upappllc.lettalk.ui.components.SharedContactDialog
+import com.upappllc.lettalk.ui.components.openPlace
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Person
 import com.upappllc.lettalk.data.ApiException
 import com.upappllc.lettalk.ui.components.CenteredEmpty
 import com.upappllc.lettalk.ui.components.ErrorNote
@@ -116,13 +127,13 @@ import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatTime
 import com.upappllc.lettalk.ui.components.loadJpeg
 import com.upappllc.lettalk.ui.components.rememberMediaUrl
+import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.util.UUID
 
 /** Big bold page title like the iPhone's large navigation titles, with icons on the right. */
 @Composable
@@ -155,8 +166,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String) 
 /** What a chat row shows for the last message: my text as sent, theirs translated into my language. */
 private fun previewText(chat: ChatSummary, me: String?): String {
     val content = chat.lastContent ?: return ""
-    if (chat.lastType == "image") return t("Photo")
-    if (chat.lastType == "audio") return t("Voice Message")
+    messageLabel(chat.lastType)?.let { return t(it) }
     return MessageTranslator.previewTranslation(content, chat.lastSenderId, me) ?: content
 }
 
@@ -302,12 +312,24 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     val context = LocalContext.current
     val blocked = otherId in AppState.blocked
 
-    val afterSending: (Result<ChatMessage>) -> Unit = { r ->
-        r.onSuccess { sent -> error = null; if (messages.none { it.id == sent.id }) messages.add(sent) }
+    fun sent(r: Result<ChatMessage>, media: Boolean) {
+        r.onSuccess { m -> error = null; if (messages.none { it.id == m.id }) messages.add(m) }
             .onFailure {
-                val refused = it is ApiException && it.status in listOf(400, 403)   // the server said no: trying again won't help
-                problem(t(if (refused) "This message can't be delivered to this person." else "Your message wasn't sent. Check your connection and try again."))
+                val refused = it is ApiException && (it.status == 403 || (it.status == 400 && !media))   // the server said no: trying again won't help
+                when {
+                    refused -> problem(t("This message can't be delivered to this person."))
+                    // The one under this line, or an older one: "Try Again" takes everything that is waiting.
+                    media -> problem(t("Couldn't send it. Please try again."), t("Try Again") to {
+                        error = null
+                        Outbox.forChat(me, otherId).filter { w -> w.failed && w.isMedia }.forEach { w -> Outbox.retry(w.id) { again -> sent(again, true) } }
+                    })
+                    else -> problem(t("Your message wasn't sent. Check your connection and try again."))
+                }
             }
+    }
+    fun retry(id: String) {
+        val media = waiting.firstOrNull { it.id == id }?.isMedia ?: return
+        Outbox.retry(id) { sent(it, media) }
     }
 
     LaunchedEffect(otherId) {
@@ -327,7 +349,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                 val justSent = messages.filter { m -> m.senderId == me && list.none { it.id == m.id } && m.timestamp.isAfter(Supa.serverNow().minusSeconds(10)) }
                 messages.clear(); messages.addAll(list + justSent)
                 // It did arrive, only the answer got lost: let the outbox finish (chat list, the other person's notification).
-                Outbox.forChat(me, otherId).filter { w -> w.failed && list.any { it.id == w.id } }.forEach { Outbox.retry(it.id, afterSending) }
+                Outbox.forChat(me, otherId).filter { w -> w.failed && list.any { it.id == w.id } }.forEach { w -> Outbox.retry(w.id) { sent(it, w.isMedia) } }
                 MessageTranslator.translateIncoming(list, me)
                 val unread = list.filter { it.receiverId == me && it.readAt == null }.map { it.id }
                 if (unread.isNotEmpty()) Db.markRead(unread)
@@ -337,21 +359,13 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         }
     }
 
-    var uploading by remember { mutableStateOf(false) }
+    val uploading = waiting.any { it.isMedia && !it.failed }
+    var shownContact by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
 
-    /**
-     * Uploads a photo, voice note or file and adds it to the chat. Goes on when the chat is closed; when it fails
-     * nothing has to be picked or recorded again: "Try Again" sends the same one, with the same ID.
-     */
-    fun upload(id: String = UUID.randomUUID().toString().uppercase(), block: suspend (id: String) -> ChatMessage) {
-        uploading = true
+    /** A photo, voice note or file. Goes on when the chat is closed; when it fails it stays here with "Retry", same ID. */
+    fun upload(type: String, bytes: ByteArray, name: String? = null, mimeType: String? = null) {
         error = null
-        Outbox.scope.launch {
-            runCatching { block(id) }
-                .onSuccess { m -> if (messages.none { it.id == m.id }) messages.add(m) }
-                .onFailure { problem(t("Couldn't send it. Please try again."), t("Try Again") to { upload(id, block) }) }
-            uploading = false
-        }
+        Outbox.sendMedia(me, otherId, type, bytes, name, mimeType) { sent(it, true) }
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -361,7 +375,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
             val jpeg = loadJpeg(context, uri)
             sendingPhoto = false
             if (jpeg == null) problem(t("Photo unavailable"))
-            else upload { id -> Db.sendImage(otherId, jpeg, id) }
+            else upload("image", jpeg)
         }
     }
 
@@ -376,11 +390,11 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         if (uri == null) return@rememberLauncherForActivityResult
         val picked = readPickedFile(context, uri)
         if (picked == null) { problem(t("That file is too big (25 MB at most) or can't be read.")); return@rememberLauncherForActivityResult }
-        upload { id -> Db.sendFile(otherId, picked.bytes, picked.name, picked.mimeType, id) }
+        upload("file", picked.bytes, picked.name, picked.mimeType)
     }
 
-    fun send(text: String) {
-        Outbox.send(me, otherId, text, afterSending)
+    fun send(text: String, type: String = "text") {
+        Outbox.send(me, otherId, text, type) { sent(it, false) }
         scope.launch { listState.scrollToItem(messages.size + Outbox.forChat(me, otherId).size) }
     }
 
@@ -452,6 +466,12 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                             attachMenu = false
                             openSafely(context) { filePicker.launch(arrayOf("*/*")) }
                         })
+                        DropdownMenuItem(text = { Text(t("My Location")) }, leadingIcon = { Icon(Icons.Filled.LocationOn, null) }, onClick = {
+                            attachMenu = false; dialog = "location"
+                        })
+                        DropdownMenuItem(text = { Text(t("Contact")) }, leadingIcon = { Icon(Icons.Filled.Person, null) }, onClick = {
+                            attachMenu = false; dialog = "contact"
+                        })
                     }
                 }
                 OutlinedTextField(
@@ -467,7 +487,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                     IconButton(onClick = {
                         if (recorder.isRecording) {
                             val audio = recorder.stop()
-                            if (audio != null) upload { id -> Db.sendVoice(otherId, audio, id) }
+                            if (audio != null) upload("audio", audio)
                         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                             if (!recorder.start()) problem(t("Couldn't start recording. Please try again."))
                         } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -506,7 +526,9 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                         failed = waiting.any { it.id == m.id && it.failed },
                         showOriginal = showingOriginal[m.id] == true,
                         onToggle = { showingOriginal[m.id] = showingOriginal[m.id] != true },
-                        onRetry = { Outbox.retry(m.id, afterSending) },
+                        onRetry = { retry(m.id) },
+                        onDiscard = { Outbox.discard(m.id); error = null },
+                        onContact = { shownContact = it to (m.senderId != me && it.userId != me) },
                     )
                 }
                 item { Spacer(Modifier.height(8.dp)) }
@@ -530,7 +552,10 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(t("Cancel")) } }
         )
         "report" -> ReportDialog(userId = otherId, userName = otherName, onDone = { dialog = null })
+        "location" -> ShareLocationDialog(onSend = { send(it.content, "location") }, onDone = { dialog = null })
+        "contact" -> ShareContactDialog(onPick = { send(SharedContact.toContent(it), "contact") }, onDone = { dialog = null })
     }
+    shownContact?.let { (c, canAdd) -> SharedContactDialog(c, canAdd) { shownContact = null } }
 }
 
 /** Report a user (reports table, reviewed within 24 h). */
@@ -586,6 +611,8 @@ private fun MessageBubble(
     showOriginal: Boolean,
     onToggle: () -> Unit,
     onRetry: () -> Unit,
+    onDiscard: () -> Unit,
+    onContact: (Contact) -> Unit,
 ) {
     val translated = if (!fromMe) MessageTranslator.translation(m) else null
     val sourceCode = if (translated != null) MessageTranslator.sourceLanguage(m) else null
@@ -622,6 +649,28 @@ private fun MessageBubble(
                         Column(Modifier.padding(start = 6.dp)) {
                             Text(doc.name.ifBlank { t("Document") }, color = textColor, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (doc.size > 0) Text("%.1f MB".format(doc.size / 1_048_576.0), color = textColor.copy(alpha = 0.7f), fontSize = 11.sp)
+                        }
+                    }
+                } else if (m.type == "location") {
+                    val context = LocalContext.current
+                    val place = remember(m.content) { SharedPlace.from(m.content) }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable(enabled = place != null) { place?.let { openPlace(context, it) } }.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.Map, null, tint = textColor, modifier = Modifier.size(40.dp))
+                        Text(t(if (place != null) "Location · Tap to Open" else "Location"), color = textColor, fontSize = 14.sp)
+                    }
+                } else if (m.type == "contact") {
+                    val contact = remember(m.content) { SharedContact.from(m.content) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = contact != null) { contact?.let(onContact) }
+                    ) {
+                        Icon(Icons.Filled.Person, t("Contact"), tint = textColor, modifier = Modifier.size(32.dp))
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(contact?.name?.ifBlank { null } ?: t("Contact"), color = textColor, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            contact?.number?.ifBlank { null }?.let { Text(ltr(it), color = textColor.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
                 } else if (m.type == "image" && image != null) {
@@ -665,9 +714,12 @@ private fun MessageBubble(
                     )
                     if (fromMe) {
                         when {
-                            failed -> Row(Modifier.clickable(onClick = onRetry), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.ErrorOutline, null, tint = Color.White, modifier = Modifier.padding(start = 4.dp).size(13.dp))
-                                Text(" " + t("Retry"), color = Color.White, fontSize = 11.sp)
+                            failed -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.clickable(onClick = onRetry).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.ErrorOutline, null, tint = Color.White, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                                    Text(" " + t("Retry"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(t("Delete"), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp).clickable(onClick = onDiscard).padding(6.dp))
                             }
                             m.status == "sending" -> Icon(Icons.Filled.Done, null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(start = 4.dp).size(13.dp))
                             else -> Icon(

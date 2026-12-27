@@ -37,5 +37,7 @@
     <string name="x_34">Contenuti inappropriati</string>
     <string name="x_35">Furto d\'identità</string>
     <string name="x_36">Minacce o violenza</string>
-    <string name="x_37">Altro</string>
+    <string name="x_37">Posizione</string>
+    <string name="x_38">La posizione è disattivata su questo telefono.</string>
+    <string name="x_39">Altro</string>
 </resources>

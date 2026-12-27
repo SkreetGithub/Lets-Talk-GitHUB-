@@ -41,5 +41,7 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "Inappropriate content" to R.string.x_34,
     "Impersonation" to R.string.x_35,
     "Threats or violence" to R.string.x_36,
-    "Other" to R.string.x_37,
+    "Location" to R.string.x_37,
+    "Location is turned off on this phone." to R.string.x_38,
+    "Other" to R.string.x_39,
 )

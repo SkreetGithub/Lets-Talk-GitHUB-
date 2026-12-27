@@ -37,5 +37,7 @@
     <string name="x_34">محتوى غير لائق</string>
     <string name="x_35">انتحال شخصية</string>
     <string name="x_36">تهديدات أو عنف</string>
-    <string name="x_37">أخرى</string>
+    <string name="x_37">الموقع</string>
+    <string name="x_38">خدمة الموقع متوقفة على هذا الهاتف.</string>
+    <string name="x_39">أخرى</string>
 </resources>

@@ -42,6 +42,8 @@ T = {
 "Inappropriate content": ["Contenido inapropiado", "Contenu inapproprié", "Unangemessene Inhalte", "Contenuti inappropriati", "Conteúdo impróprio", "Неприемлемый контент", "不適切な内容", "부적절한 콘텐츠", "不当内容", "محتوى غير لائق", "अनुचित सामग्री"],
 "Impersonation": ["Suplantación de identidad", "Usurpation d'identité", "Falsche Identität", "Furto d'identità", "Falsa identidade", "Выдаёт себя за другого", "なりすまし", "사칭", "冒充他人", "انتحال شخصية", "किसी और का रूप धरना"],
 "Threats or violence": ["Amenazas o violencia", "Menaces ou violence", "Drohungen oder Gewalt", "Minacce o violenza", "Ameaças ou violência", "Угрозы или насилие", "脅迫や暴力", "위협 또는 폭력", "威胁或暴力", "تهديدات أو عنف", "धमकी या हिंसा"],
+"Location": ["Ubicación", "Position", "Standort", "Posizione", "Localização", "Местоположение", "位置情報", "위치", "位置", "الموقع", "स्थान"],
+"Location is turned off on this phone.": ["La ubicación está desactivada en este teléfono.", "La localisation est désactivée sur ce téléphone.", "Der Standort ist auf diesem Telefon ausgeschaltet.", "La posizione è disattivata su questo telefono.", "A localização está desativada neste telefone.", "На этом телефоне выключена геолокация.", "このスマートフォンの位置情報がオフになっています。", "이 휴대전화의 위치 기능이 꺼져 있습니다.", "此手机的定位功能已关闭。", "خدمة الموقع متوقفة على هذا الهاتف.", "इस फ़ोन पर लोकेशन बंद है।"],
 "Other": ["Otro", "Autre", "Sonstiges", "Altro", "Outro", "Другое", "その他", "기타", "其他", "أخرى", "अन्य"],
 }
 esc = lambda v: v.replace("&", "&amp;").replace("'", "\\'")

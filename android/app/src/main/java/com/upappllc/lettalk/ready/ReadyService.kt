@@ -260,12 +260,7 @@ object MessageNotifier {
         val senderId = record.optString("sender_id").lowercase()
         if (senderId in AppState.blocked) return
         val name = Db.profiles(listOf(senderId))[senderId]?.name ?: "Let Talk"
-        val body = when (record.optString("type")) {
-            "image" -> t("Photo")
-            "audio" -> t("Voice Message")
-            "file" -> t("Document")
-            else -> record.optString("content")
-        }
+        val body = com.upappllc.lettalk.data.messageLabel(record.optString("type"))?.let { t(it) } ?: record.optString("content")
         val open = PendingIntent.getActivity(
             context, senderId.hashCode(),
             Intent(context, MainActivity::class.java).putExtra("open_chat", senderId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

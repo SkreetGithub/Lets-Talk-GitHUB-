@@ -37,5 +37,7 @@
     <string name="x_34">Неприемлемый контент</string>
     <string name="x_35">Выдаёт себя за другого</string>
     <string name="x_36">Угрозы или насилие</string>
-    <string name="x_37">Другое</string>
+    <string name="x_37">Местоположение</string>
+    <string name="x_38">На этом телефоне выключена геолокация.</string>
+    <string name="x_39">Другое</string>
 </resources>
