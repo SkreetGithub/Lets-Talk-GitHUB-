@@ -17,16 +17,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
 
 fun initials(name: String): String =
@@ -225,5 +229,24 @@ fun CenteredEmpty(icon: ImageVector, title: String, message: String) {
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         Spacer(Modifier.height(4.dp))
         Text(message, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+    }
+}
+
+/** A list that hasn't loaded yet: the spinner, or why it isn't loading. */
+@Composable
+fun LoadingOrOffline(failed: Boolean) {
+    if (failed) CenteredEmpty(Icons.Filled.CloudOff, t("Connection Error"), t("Please check your connection and try again."))
+    else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+}
+
+/** A red line above the content, with a button when something can be done about it. Tap to close. */
+@Composable
+fun ErrorNote(text: String, action: Pair<String, () -> Unit>? = null, onClose: () -> Unit = {}) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().background(LT.Red.copy(alpha = 0.12f)).clickable(onClick = onClose)
+    ) {
+        Text(text, color = LT.Red, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(10.dp))
+        if (action != null) TextButton(onClick = action.second) { Text(action.first) }
     }
 }

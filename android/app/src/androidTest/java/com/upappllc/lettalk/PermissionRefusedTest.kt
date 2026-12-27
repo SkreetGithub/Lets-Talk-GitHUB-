@@ -1,0 +1,97 @@
+package com.upappllc.lettalk
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import com.upappllc.lettalk.call.CallManager
+import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.demo.DemoBackend
+import com.upappllc.lettalk.ui.tour.Tour
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.regex.Pattern
+
+/**
+ * Someone taps "Don't allow" on Android's own questions. Run alone by ci/run-emulator.sh, which takes the
+ * permissions away first (a running app can't lose them without being closed).
+ */
+@RunWith(AndroidJUnit4::class)
+class PermissionRefusedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val context: Context = instrumentation.targetContext
+
+    private fun shot(name: String) {
+        Thread.sleep(700)
+        device.takeScreenshot(File(File(context.filesDir, "screenshots").apply { mkdirs() }, "p_$name.png"))
+    }
+
+    private fun find(s: BySelector, what: String): UiObject2 = device.wait(Until.findObject(s), 15_000) ?: run {
+        shot("FAILED"); fail("not on screen: $what"); throw IllegalStateException()
+    }
+
+    private fun refuse() {
+        find(By.res(Pattern.compile(".*:id/permission_deny.*button")), "Android's Don't allow button").click()
+    }
+
+    private fun has(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    @Test
+    fun everythingRefused() {
+        assertFalse("the microphone must be refused for this test", has(Manifest.permission.RECORD_AUDIO))
+        assertFalse("contacts must be refused for this test", has(Manifest.permission.READ_CONTACTS))
+        instrumentation.runOnMainSync { AppState.changeLanguage("en") }
+        Tour.finish(context, DemoBackend.ME)
+        context.startActivity(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("lettalk_demo", true)
+        )
+        find(By.text("Sign In"), "Sign In")
+        val fields = device.findObjects(By.clazz("android.widget.EditText"))
+        fields[0].text = "demo@lettalk.app"; fields[1].text = "demo1234"
+        find(By.text("Sign In"), "Sign In").click()
+
+        // A call without the microphone: no call, a reason, and the way to turn it on.
+        find(By.textContains("Maria Lopez"), "Maria").click()
+        find(By.desc("Voice Call"), "Voice Call").click()
+        refuse()
+        find(By.text("Let Talk needs the microphone for calls."), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("call_no_microphone")
+        assertFalse(CallManager.isBusy)
+        find(By.text("OK"), "OK").click()
+
+        // A voice message. Android may or may not ask a second time.
+        find(By.desc("Voice Message"), "Voice Message").click()
+        device.wait(Until.findObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 4_000)?.click()
+        find(By.textContains("Microphone access is off"), "the reason")
+        shot("voice_message_no_microphone")
+        find(By.text("Open Settings"), "Open Settings").click()
+        device.wait(Until.hasObject(By.pkg(Pattern.compile(".*settings.*"))), 10_000)
+        assertEquals("the phone's Settings opened", true, device.currentPackageName.contains("settings"))
+        device.pressBack()
+        find(By.desc("Voice Message"), "back in the chat")
+        device.pressBack()
+
+        // Find Friends without the address book.
+        find(By.text("Contacts"), "Contacts").click()
+        find(By.desc("Add Contact"), "Add Contact").click()
+        find(By.textContains("From My"), "From My Phone Contacts").click()
+        find(By.text("Continue"), "Continue").click()
+        refuse()
+        find(By.text("Open Settings"), "Open Settings")
+        shot("contacts_refused")
+    }
+}

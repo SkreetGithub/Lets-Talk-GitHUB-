@@ -70,6 +70,8 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
 import com.upappllc.lettalk.data.UserFacingException
 import com.upappllc.lettalk.ui.components.CenteredEmpty
+import com.upappllc.lettalk.ui.components.ErrorNote
+import com.upappllc.lettalk.ui.components.LoadingOrOffline
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatDuration
 import com.upappllc.lettalk.ui.components.formatTime
@@ -87,13 +89,14 @@ typealias StartCall = (otherId: String, name: String, photo: String?, video: Boo
 @Composable
 fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
     var calls by remember { mutableStateOf<List<CallRecord>?>(null) }
+    var misses by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         while (true) {
-            runCatching { Db.calls() }.onSuccess { calls = it }
+            runCatching { Db.calls() }.onSuccess { calls = it; misses = 0 }.onFailure { misses++ }
             delay(5000)
         }
     }
@@ -102,8 +105,9 @@ fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
         LargeTitle(t("Calls"))
         SearchField(query, { query = it }, t("Search calls"))
         val shown = calls.orEmpty().filter { query.isBlank() || it.otherName.contains(query, true) }
+        if (calls != null && misses > 1) ErrorNote(t("Please check your connection and try again."))
         when {
-            calls == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            calls == null -> LoadingOrOffline(misses > 0)
             shown.isEmpty() -> CenteredEmpty(Icons.Filled.Call, t("No Call History"), t("Your calls will appear here."))
         }
         LazyColumn {
@@ -177,6 +181,7 @@ fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
 fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: StartCall, onGroupCall: ((List<String>) -> Unit)? = null) {
     var pickGroup by remember { mutableStateOf(false) }
     var contacts by remember { mutableStateOf<List<Contact>?>(null) }
+    var misses by remember { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -185,7 +190,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
 
     LaunchedEffect(Unit) {
         while (true) {
-            runCatching { Db.contacts() }.onSuccess { contacts = it }
+            runCatching { Db.contacts() }.onSuccess { contacts = it; misses = 0 }.onFailure { misses++ }
             delay(5000)
         }
     }
@@ -210,13 +215,10 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
             IconButton(onClick = onAdd) { Icon(Icons.Filled.PersonAdd, t("Add Contact"), tint = LT.Green) }
         }
         SearchField(query, { query = it }, t("Search contacts"))
-        error?.let {
-            Surface(color = LT.Red.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().clickable { error = null }) {
-                Text(it, color = LT.Red, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
-            }
-        }
+        error?.let { ErrorNote(it) { error = null } }
+        if (error == null && contacts != null && misses > 1) ErrorNote(t("Please check your connection and try again."))
         when {
-            contacts == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            contacts == null -> LoadingOrOffline(misses > 0)
             list.isEmpty() -> CenteredEmpty(Icons.Filled.People, t("No Contacts"), t("Add contacts to start messaging."))
         }
         LazyColumn {
@@ -256,7 +258,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
                                 onClick = {
                                     menuFor = null
                                     contacts = contacts?.filter { it.id != c.id }
-                                    scope.launch { runCatching { Db.deleteContact(c.id) } }
+                                    scope.launch { runCatching { Db.deleteContact(c.id) }.onFailure { error = t("Please check your connection and try again.") } }
                                 })
                         }
                     }
@@ -293,7 +295,7 @@ fun TranslatorScreen() {
         scope.launch {
             runCatching { Db.translate(input.trim(), from.code, to.code) }
                 .onSuccess { output = it.text }
-                .onFailure { error = "Translation is unavailable right now." }
+                .onFailure { error = t("Translation is unavailable right now.") }
             busy = false
         }
     }
@@ -353,7 +355,7 @@ fun TranslatorScreen() {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     error ?: output.ifBlank { t("Your translation appears here.") },
-                    color = if (output.isBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface,
+                    color = if (error != null) LT.Red else if (output.isBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f) else MaterialTheme.colorScheme.onSurface,
                     fontSize = 17.sp
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

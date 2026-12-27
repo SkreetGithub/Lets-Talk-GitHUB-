@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -65,8 +66,15 @@ class DemoWalkthroughTest {
         device.takeScreenshot(File(shots, String.format(Locale.US, "%s%02d_%s.png", prefix, ++step, name)))
     }
 
+    /**
+     * Android 16's test tool sometimes keeps an old picture of the screen (run 52105972079: "Got it" was on the
+     * screenshot but "not found"). Half way, its memory is emptied and it looks again.
+     */
     private fun waitFor(selector: BySelector, what: String, timeout: Long = 20_000): UiObject2 =
-        device.wait(Until.findObject(selector), timeout) ?: run {
+        device.wait(Until.findObject(selector), timeout / 2) ?: run {
+            if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+            device.wait(Until.findObject(selector), timeout / 2)
+        } ?: run {
             shot("FAILED_waiting_for_" + what.replace(Regex("[^A-Za-z0-9]"), "_").take(40))
             fail("Timed out waiting for: $what"); throw IllegalStateException()
         }
@@ -229,6 +237,64 @@ class DemoWalkthroughTest {
         scrollTo(By.textContains("English"), "English", Direction.UP).click()
         textContains("My Let Talk Number")
         shot("settings_english_again")
+    }
+
+    /** The screens the walkthrough doesn't open, in the dark theme. */
+    @Test
+    fun otherScreensInTheDark() {
+        prefix = "d"
+        device.executeShellCommand("cmd uimode night yes")
+        try {
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    .putExtra("lettalk_demo", true)
+            )
+            if (device.wait(Until.hasObject(By.text("Sign In")), 6_000)) {
+                val fields = editTexts(2)
+                fields[0].text = "demo@lettalk.app"
+                fields[1].text = "demo1234"
+                text("Sign In").click()
+            }
+            if (device.wait(Until.hasObject(By.text("Skip")), 4_000)) text("Skip").click()
+            textContains("Maria Lopez")
+            shot("chats")
+            textContains("Maria Lopez").click()
+            textContains("Show Original")
+            shot("chat")
+            device.pressBack()
+            text("Calls").click()
+            textContains("Missed")
+            shot("calls")
+            text("Translator").click()
+            editTexts(1)[0].text = "ありがとう、また明日！"
+            text("Translate")
+            shot("translator")
+            text("Contacts").click()
+            desc("Add Contact").click()
+            shot("add_contact")
+            textContains("From My").click()
+            textContains("None of your contacts")
+            shot("find_friends")
+            device.pressBack(); textContains("From My"); device.pressBack()
+            text("More").click()
+            textContains("My Let Talk Number")
+            shot("settings")
+            textContains("Language & Translation").click()
+            textContains("Deutsch")
+            shot("language")
+            device.pressBack()
+            textContains("My QR Code").click()
+            textContains("Friends scan this")
+            shot("qr")
+            device.pressBack()
+            scrollTo(By.text("Sign Out"), "Sign Out").click()
+            textContains("Are you sure")
+            shot("sign_out")
+            text("Cancel").click()
+        } finally {
+            device.executeShellCommand("cmd uimode night no")
+        }
     }
 
     /** Group calls (demo mode): New group call from Contacts → 2×2 grid; "Add person" during a 1-on-1 call. */

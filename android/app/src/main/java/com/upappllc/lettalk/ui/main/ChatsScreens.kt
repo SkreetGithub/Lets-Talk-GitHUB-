@@ -104,7 +104,12 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
 import com.upappllc.lettalk.data.MessageTranslator
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.data.Outbox
+import com.upappllc.lettalk.data.ApiException
 import com.upappllc.lettalk.ui.components.CenteredEmpty
+import com.upappllc.lettalk.ui.components.ErrorNote
+import com.upappllc.lettalk.ui.components.LoadingOrOffline
+import com.upappllc.lettalk.ui.openAppSettings
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatTime
 import com.upappllc.lettalk.ui.components.loadJpeg
@@ -159,6 +164,7 @@ private fun previewText(chat: ChatSummary, me: String?): String {
 fun ChatsScreen(onOpenChat: (String) -> Unit, onNewChat: () -> Unit, onSettings: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var chats by remember { mutableStateOf<List<ChatSummary>?>(null) }
+    var misses by remember { mutableStateOf(0) }   // failed refreshes in a row
     var menuFor by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -166,8 +172,9 @@ fun ChatsScreen(onOpenChat: (String) -> Unit, onNewChat: () -> Unit, onSettings:
 
     LaunchedEffect(reload) {
         while (true) {
-            runCatching { Db.chats() }.onSuccess { list ->
+            runCatching { Db.chats() }.onFailure { misses++ }.onSuccess { list ->
                 chats = list
+                misses = 0
                 list.forEach { c -> c.lastContent?.let { if (c.lastType == "text" || c.lastType == null) MessageTranslator.translatePreview(it, c.lastSenderId, me) } }
             }
             delay(3000)
@@ -184,8 +191,9 @@ fun ChatsScreen(onOpenChat: (String) -> Unit, onNewChat: () -> Unit, onSettings:
             IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, t("Settings"), tint = MaterialTheme.colorScheme.primary) }
         }
         SearchField(query, { query = it }, t("Search conversations"))
+        if (chats != null && misses > 1) ErrorNote(t("Please check your connection and try again."))
         when {
-            chats == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            chats == null -> LoadingOrOffline(misses > 0)
             shown.isEmpty() -> CenteredEmpty(Icons.Filled.ChatBubbleOutline, t("No Conversations"), t("Start a conversation with someone."))
         }
         LazyColumn {
@@ -274,19 +282,31 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     var otherPhoto by remember { mutableStateOf(Db.cachedProfile(otherId)?.photoUrl) }
     var otherOnline by remember { mutableStateOf(false) }
     val messages = remember(otherId) { mutableStateListOf<ChatMessage>() }
-    val pending = remember(otherId) { mutableStateListOf<ChatMessage>() }
-    val failed = remember { mutableStateMapOf<String, Boolean>() }
+    // Mine that haven't reached the server yet: kept when this screen closes.
+    val waiting = Outbox.forChat(me, otherId)
+    var loaded by remember(otherId) { mutableStateOf(false) }
+    var misses by remember(otherId) { mutableStateOf(0) }
     val showingOriginal = remember { mutableStateMapOf<String, Boolean>() }
     var draft by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var errorAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
+    fun problem(text: String, action: Pair<String, () -> Unit>? = null) { error = text; errorAction = action }
     var askConsent by remember { mutableStateOf(!AppState.aiConsent && AppState.autoTranslate) }
     var sendingPhoto by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val blocked = otherId in AppState.blocked
+
+    val afterSending: (Result<ChatMessage>) -> Unit = { r ->
+        r.onSuccess { sent -> error = null; if (messages.none { it.id == sent.id }) messages.add(sent) }
+            .onFailure {
+                val refused = it is ApiException && it.status in listOf(400, 403)   // the server said no: trying again won't help
+                problem(t(if (refused) "This message can't be delivered to this person." else "Your message wasn't sent. Check your connection and try again."))
+            }
+    }
 
     LaunchedEffect(otherId) {
         Db.profile(otherId)?.let { otherName = it.name; otherPhoto = it.photoUrl; otherOnline = it.isOnline }
@@ -297,17 +317,38 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
 
     LaunchedEffect(chatId) {
         while (true) {
-            runCatching { Db.messages(chatId) }.onSuccess { list ->
+            runCatching { Db.messages(chatId) }.onFailure { misses++ }.onSuccess { list ->
+                loaded = true; misses = 0
                 val atBottom = !listState.canScrollForward
                 val grew = list.size != messages.size || list.lastOrNull()?.id != messages.lastOrNull()?.id
-                messages.clear(); messages.addAll(list)
-                pending.removeAll { p -> list.any { it.id == p.id } }
+                // Just sent, and this answer was on its way before that: keep it until the next one.
+                val justSent = messages.filter { m -> m.senderId == me && list.none { it.id == m.id } && m.timestamp.isAfter(Supa.serverNow().minusSeconds(10)) }
+                messages.clear(); messages.addAll(list + justSent)
+                // It did arrive, only the answer got lost: let the outbox finish (chat list, the other person's notification).
+                Outbox.forChat(me, otherId).filter { w -> w.failed && list.any { it.id == w.id } }.forEach { Outbox.retry(it.id, afterSending) }
                 MessageTranslator.translateIncoming(list, me)
                 val unread = list.filter { it.receiverId == me && it.readAt == null }.map { it.id }
                 if (unread.isNotEmpty()) Db.markRead(unread)
-                if (grew && (atBottom || messages.size <= 20)) listState.scrollToItem(maxOf(0, messages.size + pending.size))
+                if (grew && (atBottom || messages.size <= 20)) listState.scrollToItem(messages.size + Outbox.forChat(me, otherId).size)
             }
             delay(2000)
+        }
+    }
+
+    var uploading by remember { mutableStateOf(false) }
+
+    /**
+     * Uploads a photo, voice note or file and adds it to the chat. Goes on when the chat is closed; when it fails
+     * nothing has to be picked or recorded again: "Try Again" sends the same one, with the same ID.
+     */
+    fun upload(id: String = UUID.randomUUID().toString().uppercase(), block: suspend (id: String) -> ChatMessage) {
+        uploading = true
+        error = null
+        Outbox.scope.launch {
+            runCatching { block(id) }
+                .onSuccess { m -> if (messages.none { it.id == m.id }) messages.add(m) }
+                .onFailure { problem(t("Couldn't send it. Please try again."), t("Try Again") to { upload(id, block) }) }
+            uploading = false
         }
     }
 
@@ -316,51 +357,29 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         sendingPhoto = true
         scope.launch {
             val jpeg = loadJpeg(context, uri)
-            if (jpeg == null) error = t("Photo unavailable")
-            else runCatching { Db.sendImage(otherId, jpeg) }
-                .onSuccess { messages.add(it) }
-                .onFailure { error = "Couldn't send the photo. Please try again." }
             sendingPhoto = false
+            if (jpeg == null) problem(t("Photo unavailable"))
+            else upload { id -> Db.sendImage(otherId, jpeg, id) }
         }
     }
 
     val recorder = remember { VoiceRecorder(context) }
     var attachMenu by remember { mutableStateOf(false) }
-    var uploading by remember { mutableStateOf(false) }
-
-    /** Uploads a voice note or file in the background and adds it to the chat. */
-    fun upload(failText: String, block: suspend () -> ChatMessage) {
-        uploading = true
-        scope.launch {
-            runCatching { block() }.onSuccess { messages.add(it) }.onFailure { error = failText }
-            uploading = false
-        }
-    }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) error = "Microphone access is off for Let Talk. Turn it on in Settings to send voice messages."
-        else if (!recorder.start()) error = "Couldn't start recording. Please try again."
+        if (!ok) problem(t("Microphone access is off for Let Talk. Turn it on in Settings to send voice messages."), t("Open Settings") to { openAppSettings(context) })
+        else if (!recorder.start()) problem(t("Couldn't start recording. Please try again."))
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val picked = readPickedFile(context, uri)
-        if (picked == null) { error = "That file is too big (25 MB at most) or can't be read."; return@rememberLauncherForActivityResult }
-        upload("Couldn't send the file. Please try again.") { Db.sendFile(otherId, picked.bytes, picked.name, picked.mimeType) }
+        if (picked == null) { problem(t("That file is too big (25 MB at most) or can't be read.")); return@rememberLauncherForActivityResult }
+        upload { id -> Db.sendFile(otherId, picked.bytes, picked.name, picked.mimeType, id) }
     }
 
-    fun send(text: String, id: String = UUID.randomUUID().toString().uppercase()) {
-        val local = ChatMessage(id, chatId, me, otherId, text, "text", "sending", Instant.now(), mapOf("lang" to AppState.language))
-        pending.add(local)
-        failed.remove(id)
-        scope.launch {
-            runCatching { Db.sendMessage(otherId, text, id = id) }
-                .onSuccess { sent -> pending.removeAll { it.id == id }; if (messages.none { it.id == id }) messages.add(sent) }
-                .onFailure {
-                    failed[id] = true
-                    error = "Your message wasn't sent. Check your connection and try again."
-                }
-            listState.scrollToItem(maxOf(0, messages.size + pending.size))
-        }
+    fun send(text: String) {
+        Outbox.send(me, otherId, text, afterSending)
+        scope.launch { listState.scrollToItem(messages.size + Outbox.forChat(me, otherId).size) }
     }
 
     Scaffold(
@@ -390,7 +409,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                                 DropdownMenuItem(
                                     text = { Text(t("Unblock")) },
                                     leadingIcon = { Icon(Icons.Filled.Block, null) },
-                                    onClick = { menuOpen = false; scope.launch { runCatching { Db.unblock(otherId) } } }
+                                    onClick = { menuOpen = false; scope.launch { runCatching { Db.unblock(otherId) }.onFailure { problem(t("Please check your connection and try again.")) } } }
                                 )
                             } else {
                                 DropdownMenuItem(
@@ -446,9 +465,9 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                     IconButton(onClick = {
                         if (recorder.isRecording) {
                             val audio = recorder.stop()
-                            if (audio != null) upload("Couldn't send the voice message. Please try again.") { Db.sendVoice(otherId, audio) }
+                            if (audio != null) upload { id -> Db.sendVoice(otherId, audio, id) }
                         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            if (!recorder.start()) error = "Couldn't start recording. Please try again."
+                            if (!recorder.start()) problem(t("Couldn't start recording. Please try again."))
                         } else micPermission.launch(Manifest.permission.RECORD_AUDIO)
                     }, enabled = !blocked && !uploading) {
                         if (recorder.isRecording) Icon(Icons.Filled.Stop, t("Send"), tint = LT.Red)
@@ -466,13 +485,11 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            error?.let {
-                Surface(color = LT.Red.copy(alpha = 0.12f), modifier = Modifier.fillMaxWidth().clickable { error = null }) {
-                    Text(it, color = LT.Red, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
-                }
-            }
-            if (messages.isEmpty() && pending.isEmpty()) {
-                CenteredEmpty(Icons.Filled.ChatBubbleOutline, t("No messages yet"), t("Every message arrives in the reader's language, with the original one tap away."))
+            error?.let { ErrorNote(it, errorAction) { error = null } }
+            if (error == null && loaded && misses > 1) ErrorNote(t("Please check your connection and try again."))
+            if (messages.isEmpty() && waiting.isEmpty()) {
+                if (!loaded) LoadingOrOffline(misses > 0)
+                else CenteredEmpty(Icons.Filled.ChatBubbleOutline, t("No messages yet"), t("Every message arrives in the reader's language, with the original one tap away."))
             }
             LazyColumn(
                 state = listState,
@@ -480,14 +497,14 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                 modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)
             ) {
                 item { Spacer(Modifier.height(8.dp)) }
-                items(messages + pending.filter { p -> messages.none { it.id == p.id } }, key = { it.id }) { m ->
+                items(messages + waiting.filter { p -> messages.none { it.id == p.id } }.map { it.asMessage() }, key = { it.id }) { m ->
                     MessageBubble(
                         m = m,
                         fromMe = m.senderId == me,
-                        failed = failed[m.id] == true,
+                        failed = waiting.any { it.id == m.id && it.failed },
                         showOriginal = showingOriginal[m.id] == true,
                         onToggle = { showingOriginal[m.id] = showingOriginal[m.id] != true },
-                        onRetry = { pending.removeAll { it.id == m.id }; send(m.content) },
+                        onRetry = { Outbox.retry(m.id, afterSending) },
                     )
                 }
                 item { Spacer(Modifier.height(8.dp)) }
@@ -505,7 +522,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
             confirmButton = {
                 TextButton(onClick = {
                     dialog = null
-                    scope.launch { runCatching { Db.block(otherId) }.onFailure { error = t("Please check your connection and try again.") } }
+                    scope.launch { runCatching { Db.block(otherId) }.onFailure { problem(t("Please check your connection and try again.")) } }
                 }) { Text(t("Block"), color = LT.Red) }
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(t("Cancel")) } }

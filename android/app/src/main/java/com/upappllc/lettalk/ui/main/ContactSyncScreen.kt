@@ -37,6 +37,9 @@ import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.upappllc.lettalk.ui.openAppSettings
+import androidx.compose.material3.TextButton
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,7 +77,13 @@ fun ContactSyncScreen(onBack: () -> Unit) {
     var people by remember { mutableStateOf<List<PhonePerson>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    var refused by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it; refused = !it }
+    // Back from the phone's Settings with the permission turned on.
+    LifecycleResumeEffect(Unit) {
+        granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        onPauseOrDispose { }
+    }
 
     LaunchedEffect(granted) {
         if (!granted) return@LaunchedEffect
@@ -109,6 +118,8 @@ fun ContactSyncScreen(onBack: () -> Unit) {
             Button(onClick = { permission.launch(Manifest.permission.READ_CONTACTS) }, modifier = Modifier.padding(horizontal = 24.dp)) {
                 Text(t("Continue"))
             }
+            // Refused: Android may never ask again, so Continue alone would do nothing.
+            if (refused) TextButton(onClick = { openAppSettings(context) }, modifier = Modifier.padding(horizontal = 24.dp)) { Text(t("Open Settings")) }
             return@SubPage
         }
         error?.let { Text(it, modifier = Modifier.padding(24.dp)) }
@@ -131,7 +142,7 @@ fun ContactSyncScreen(onBack: () -> Unit) {
                     Text(p.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
                     if (m.userId in added) Text(t("Added"), color = MaterialTheme.colorScheme.primary)
                     else Button(onClick = {
-                        scope.launch { runCatching { Db.addContactByUserId(m.userId) }.onSuccess { added = added + m.userId } }
+                        scope.launch { runCatching { Db.addContactByUserId(m.userId) }.onSuccess { added = added + m.userId; error = null }.onFailure { error = t("Couldn't Save Contact") } }
                     }) { Text(t("Add")) }
                 }
             }

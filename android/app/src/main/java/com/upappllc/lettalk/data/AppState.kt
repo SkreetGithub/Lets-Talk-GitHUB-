@@ -45,6 +45,9 @@ object AppState {
     /** People I've blocked (blocks table). */
     var blocked by mutableStateOf<Set<String>>(emptySet())
 
+    /** The server ended this sign-in (password changed elsewhere, account removed…): the app goes to Sign In and says so. */
+    var sessionEnded by mutableStateOf(false)
+
     val myId: String? get() = Supa.userId
 
     fun init(context: Context) {

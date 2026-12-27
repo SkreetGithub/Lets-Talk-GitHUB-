@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.demo.DemoBackend
+import com.upappllc.lettalk.ui.t
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -65,7 +66,10 @@ object Db {
     suspend fun signUp(name: String, gender: String, email: String, password: String): Boolean {
         if (Demo.on) { Supa.demoSignIn(); loadProfile(); return true }
         val meta = JSONObject().put("name", name).put("phone", "").put("gender", gender)
-        val session = Supa.signUp(email, password, meta) ?: return false
+        // The account was made but saving the profile failed (internet lost): carry on from there. Asking the
+        // server for the same account again would only answer "already exists".
+        val session = Supa.session?.takeIf { it.email.equals(email.trim(), true) }
+            ?: Supa.signUp(email, password, meta) ?: return false
         val row = JSONObject()
             .put("id", session.userId)
             .put("email", email.trim())
@@ -100,13 +104,13 @@ object Db {
         val text = e.message.orEmpty()
         return when {
             text.contains("23505") || text.contains("profiles_number_unique") || text.contains("duplicate key") ->
-                "Someone just took that number. Here are new ones to pick from."
+                t("Someone just took that number. Here are new ones to pick from.")
             text.contains("NUMBER_CHANGE_LIMIT") -> {
                 val date = Regex("NUMBER_CHANGE_LIMIT:(\\d{4}-\\d{2}-\\d{2})").find(text)?.groupValues?.get(1)
                 if (date != null) "You can change your number once a year. Your next change is available on $date."
                 else "You can change your number once a year."
             }
-            else -> "Couldn't save your number. Check your connection and try again."
+            else -> t("Couldn't save your number. Check your connection and try again.")
         }
     }
 
@@ -178,14 +182,24 @@ object Db {
         if (Demo.on) { Supa.clearSession(); AppState.signedOut(); return }
         Supa.function("delete-account")
         Supa.clearSession()
-        AppState.signedOut()
+        forgetMe()
     }
 
     suspend fun signOut() {
         if (Demo.on) { Supa.clearSession(); AppState.signedOut(); return }
         setOnline(false)
         Supa.signOut()
+        forgetMe()
+    }
+
+    /** Nothing of mine stays behind for the next person who signs in on this phone. */
+    private fun forgetMe() {
         AppState.signedOut()
+        Outbox.clear()
+        MessageTranslator.clear()
+        profileCache.clear()
+        signedCache.clear()
+        opened.clear()
     }
 
     // ================================================================ People
@@ -243,6 +257,9 @@ object Db {
 
     // ================================================================ Chats & messages
 
+    /** Chats this phone knows exist on the server (a chat first opened without internet isn't there yet). */
+    private val opened: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /** Opens (creating if needed) the 1:1 chat with a Let Talk user. Returns the chat ID. */
     suspend fun openChat(otherUserId: String): String {
         if (Demo.on) return chatId(DemoBackend.ME, otherUserId)
@@ -252,6 +269,7 @@ object Db {
         val id = chatId(me, other)
         val row = JSONObject().put("id", id).put("participants", JSONArray(listOf(me, other))).put("last_updated", nowIso())
         Supa.insert("chats", row, onConflict = "id", merge = true)
+        opened += id
         return id
     }
 
@@ -343,7 +361,8 @@ object Db {
         val me = me()
         val other = otherUserId.lowercase()
         val chatId = chatId(me, other)
-        val now = Instant.now()
+        if (chatId !in opened) openChat(other)
+        val now = Supa.serverNow()
         val metadata = JSONObject().put("lang", AppState.language)
         val row = JSONObject()
             .put("id", id)
@@ -357,7 +376,12 @@ object Db {
             .put("is_encrypted", true)
             .put("metadata", metadata.toString())
         if (attachments != null) row.put("attachments", JSONArray(attachments.map { it.toJson() }).toString())
-        Supa.insert("messages", row)
+        try {
+            Supa.insert("messages", row)
+        } catch (e: ApiException) {
+            // Sent before, but the answer got lost and this is the retry: it's already there.
+            if (e.status != 409 || !e.body.contains("23505")) throw e
+        }
 
         val last = JSONObject().put("content", content).put("sender_id", me).put("timestamp", now.toString())
             .put("type", type).put("is_read", false)
@@ -372,37 +396,43 @@ object Db {
         return ChatMessage(id, chatId, me, other, content, type, "sent", now, mapOf("lang" to AppState.language), attachments ?: emptyList())
     }
 
+    /** The path holds the message's own ID, so "already there" means an earlier try got through. */
+    private suspend fun uploadOnce(bucket: String, path: String, bytes: ByteArray, contentType: String) {
+        try {
+            Supa.upload(bucket, path, bytes, contentType)
+        } catch (e: ApiException) {
+            if (!e.body.contains("Duplicate", true) && !e.body.contains("already exists", true)) throw e
+        }
+    }
+
     /** Photo message: chat-files/<chat id>/<message id>.jpg, stored as a lettalk-media:// reference. */
-    suspend fun sendImage(otherUserId: String, jpeg: ByteArray): ChatMessage {
-        if (Demo.on) return DemoBackend.send(otherUserId, "Sent an image", "image", null, newId())
-        val id = newId()
+    suspend fun sendImage(otherUserId: String, jpeg: ByteArray, id: String = newId()): ChatMessage {
+        if (Demo.on) return DemoBackend.send(otherUserId, "Sent an image", "image", null, id)
         val chatId = chatId(me(), otherUserId)
         val path = "$chatId/$id.jpg"
-        Supa.upload(CHAT_FILES, path, jpeg, "image/jpeg")
+        uploadOnce(CHAT_FILES, path, jpeg, "image/jpeg")
         val att = Attachment(id, MEDIA_SCHEME + CHAT_FILES + "/" + path, "image", jpeg.size, "Image")
         return sendMessage(otherUserId, "Sent an image", "image", listOf(att), id)
     }
 
     /** Voice message: chat-audio/<chat id>/<message id>.m4a (AAC, like the iPhone's recorder). */
-    suspend fun sendVoice(otherUserId: String, m4a: ByteArray): ChatMessage {
-        val id = newId()
+    suspend fun sendVoice(otherUserId: String, m4a: ByteArray, id: String = newId()): ChatMessage {
         val att = Attachment(id, "", "audio", m4a.size, "Voice Message")
         if (Demo.on) return DemoBackend.send(otherUserId, "Sent a voice message", "audio", listOf(att), id)
         val chatId = chatId(me(), otherUserId)
         val path = "$chatId/$id.m4a"
-        Supa.upload(CHAT_AUDIO, path, m4a, "audio/mp4")
+        uploadOnce(CHAT_AUDIO, path, m4a, "audio/mp4")
         return sendMessage(otherUserId, "Sent a voice message", "audio", listOf(att.copy(url = MEDIA_SCHEME + CHAT_AUDIO + "/" + path)), id)
     }
 
     /** A file: chat-files/<chat id>/<message id>_<name>, opened later through a signed URL (iOS sendDocument). */
-    suspend fun sendFile(otherUserId: String, bytes: ByteArray, fileName: String, mimeType: String?): ChatMessage {
-        val id = newId()
+    suspend fun sendFile(otherUserId: String, bytes: ByteArray, fileName: String, mimeType: String?, id: String = newId()): ChatMessage {
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "file" }
         val att = Attachment(id, "", "document", bytes.size, fileName)
         if (Demo.on) return DemoBackend.send(otherUserId, "Sent a document", "file", listOf(att), id)
         val chatId = chatId(me(), otherUserId)
         val path = "$chatId/${id}_$safeName"
-        Supa.upload(CHAT_FILES, path, bytes, mimeType ?: "application/octet-stream")
+        uploadOnce(CHAT_FILES, path, bytes, mimeType ?: "application/octet-stream")
         return sendMessage(otherUserId, "Sent a document", "file", listOf(att.copy(url = MEDIA_SCHEME + CHAT_FILES + "/" + path)), id)
     }
 

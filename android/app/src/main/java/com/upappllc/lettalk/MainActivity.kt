@@ -92,6 +92,7 @@ import com.upappllc.lettalk.ui.main.RecentsScreen
 import com.upappllc.lettalk.ui.main.SettingsScreen
 import com.upappllc.lettalk.ui.main.StartCall
 import com.upappllc.lettalk.ui.main.TranslatorScreen
+import com.upappllc.lettalk.ui.openAppSettings
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LetTalkTheme
 import kotlinx.coroutines.launch
@@ -148,6 +149,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val NEEDS_MIC = "Let Talk needs the microphone for calls."
+
 private object Routes {
     const val SPLASH = "splash"
     const val SIGN_IN = "signin"
@@ -178,7 +181,7 @@ private fun rememberCallStarter(): StartCall {
         val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val cam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (mic) CallManager.startCall(p[0] as String, p[1] as String, p[2] as String?, (p[3] as Boolean) && cam)
-        else CallManager.errorMessage = "Let Talk needs the microphone for calls."
+        else CallManager.cantStart(NEEDS_MIC)
     }
     return { id, name, photo, video ->
         val needed = buildList {
@@ -203,6 +206,7 @@ fun LetTalkApp() {
 
     /** After any sign-in: number picker for new accounts, else the app. */
     fun routeAfterSignIn() {
+        googleError = null
         scope.launch {
             val profile = runCatching { Db.loadProfile() }.getOrNull()
             ReadyService.start(context)
@@ -230,6 +234,18 @@ fun LetTalkApp() {
         if (Supa.session == null) return@LaunchedEffect
         AuthCallback.openChat = null
         nav.navigate(Routes.chat(other))
+    }
+
+    // The server ended this sign-in: say so, instead of an app where nothing loads and no call arrives.
+    LaunchedEffect(AppState.sessionEnded) {
+        if (!AppState.sessionEnded) return@LaunchedEffect
+        AppState.sessionEnded = false
+        CallManager.stopWatchingIncoming()
+        GroupCallManager.stopWatchingIncoming()
+        ReadyService.stop(context)
+        AppState.signedOut()
+        googleError = t("You were signed out. Please sign in again.")
+        nav.goTo(Routes.SIGN_IN)
     }
 
     // Calls ring over the lock screen.
@@ -309,8 +325,11 @@ fun LetTalkApp() {
             AlertDialog(
                 onDismissRequest = close,
                 title = { Text(t(if (CallManager.errorMessage != null && CallManager.wasLost) "Call Failed" else "Can't Start Call")) },
-                text = { Text(callError) },
-                confirmButton = { TextButton(onClick = close) { Text(t("OK")) } }
+                text = { Text(t(callError)) },
+                confirmButton = { TextButton(onClick = close) { Text(t("OK")) } },
+                dismissButton = if (callError != NEEDS_MIC) null else {
+                    { TextButton(onClick = { close(); openAppSettings(context) }) { Text(t("Open Settings")) } }
+                }
             )
         }
     }
@@ -337,7 +356,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
     fun has(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     fun goGroup(people: List<String>) {
         if (has(Manifest.permission.RECORD_AUDIO)) GroupCallManager.startNew(people, video = has(Manifest.permission.CAMERA))
-        else GroupCallManager.problem = "Let Talk needs the microphone for calls."
+        else GroupCallManager.problem = NEEDS_MIC
     }
     val groupPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { goGroup(groupPeople) }
     fun startGroup(people: List<String>) {

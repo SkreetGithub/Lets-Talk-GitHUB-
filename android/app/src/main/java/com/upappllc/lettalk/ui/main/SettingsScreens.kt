@@ -451,7 +451,7 @@ private fun EditProfilePage(onBack: () -> Unit) {
                 if (AppState.profile?.photoUrl != null) {
                     TextButton(onClick = {
                         busy = true
-                        scope.launch { runCatching { Db.removeProfilePhoto() }; busy = false }
+                        scope.launch { runCatching { Db.removeProfilePhoto() }.onFailure { error = t("Please check your connection and try again.") }; busy = false }
                     }) { Text(t("Remove Photo"), color = LT.Red) }
                 }
             }
@@ -540,12 +540,14 @@ private fun MyQrPage(onBack: () -> Unit) {
 private fun BlockedPage(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var people by remember { mutableStateOf<Map<String, Profile>>(emptyMap()) }
+    var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(AppState.blocked) {
         Db.refreshBlocks()
         people = Db.profiles(AppState.blocked)
     }
     SubPage(t("Blocked Users"), onBack) {
         Footnote(t("Blocked people can't call you or message you. To report someone, open their chat or contact card and tap Report."))
+        error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
         if (AppState.blocked.isEmpty()) {
             Footnote(t("No Blocked Users"))
         } else SettingsGroup {
@@ -554,7 +556,7 @@ private fun BlockedPage(onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     PersonAvatar(p?.name ?: "?", p?.photoUrl, 40.dp)
                     Text(p?.name ?: t("Let Talk User"), modifier = Modifier.weight(1f).padding(start = 12.dp))
-                    TextButton(onClick = { scope.launch { runCatching { Db.unblock(id) } } }) { Text(t("Unblock")) }
+                    TextButton(onClick = { error = null; scope.launch { runCatching { Db.unblock(id) }.onFailure { error = t("Please check your connection and try again.") } } }) { Text(t("Unblock")) }
                 }
             }
         }
@@ -574,7 +576,7 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val contents = result.contents ?: return@rememberLauncherForActivityResult
         val userId = LetTalkQR.userId(contents)
-        if (userId == null) { message = "That isn't a Let Talk QR code."; return@rememberLauncherForActivityResult }
+        if (userId == null) { message = t("That isn't a Let Talk QR code."); return@rememberLauncherForActivityResult }
         busy = true
         scope.launch {
             runCatching { Db.addContactByUserId(userId) }

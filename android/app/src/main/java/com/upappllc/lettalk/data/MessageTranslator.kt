@@ -70,6 +70,12 @@ object MessageTranslator {
         }
     }
 
+    /** Signing out: other people's messages don't stay on this phone. */
+    fun clear() {
+        entries.clear()
+        file?.delete()
+    }
+
     private fun previewKey(text: String) = "preview:$text"
 
     fun previewTranslation(text: String, senderId: String?, myId: String?): String? {

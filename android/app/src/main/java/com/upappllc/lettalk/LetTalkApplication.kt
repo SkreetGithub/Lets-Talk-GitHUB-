@@ -11,6 +11,7 @@ import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.MessageTranslator
+import com.upappllc.lettalk.data.Outbox
 import com.upappllc.lettalk.data.Supa
 
 class LetTalkApplication : Application() {
@@ -19,6 +20,7 @@ class LetTalkApplication : Application() {
         Supa.init(this)
         AppState.init(this)
         MessageTranslator.init(this)
+        Outbox.init(this)
         CallManager.init(this)
         LiveTranslation.init(this)
         VoicePlayer.init(this)

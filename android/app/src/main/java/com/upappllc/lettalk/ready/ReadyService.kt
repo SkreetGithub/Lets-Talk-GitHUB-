@@ -196,11 +196,14 @@ class ReadyService : Service() {
     private suspend fun checkNewMessages() {
         val me = Supa.userId ?: return
         val since = lastMessageCheck
-        lastMessageCheck = Instant.now()
+        val asked = Supa.serverNow()
         runCatching {
             Supa.select("messages", "select" to "*", "receiver_id" to "eq.$me", "read_at" to "is.null",
                 "timestamp" to "gt.$since", "order" to "timestamp.asc", "limit" to "20").objects()
-        }.getOrNull()?.forEach { notifyMessage(it) }
+        }.getOrNull()?.let { new ->
+            lastMessageCheck = asked   // only when it worked: messages from while the internet was gone still notify
+            new.forEach { notifyMessage(it) }
+        }
     }
 
     private suspend fun notifyMessage(record: JSONObject) = MessageNotifier.notify(this, record)

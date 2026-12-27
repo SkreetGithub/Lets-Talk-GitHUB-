@@ -102,6 +102,7 @@ object CallManager {
     /** The error is about a call that was already going, not one that couldn't start. */
     var wasLost by mutableStateOf(false)
         private set
+    fun cantStart(why: String) { wasLost = false; errorMessage = why }
 
     /** Bumped when a video track arrives, so the call screen re-attaches its renderers. */
     var tracksVersion by mutableStateOf(0)

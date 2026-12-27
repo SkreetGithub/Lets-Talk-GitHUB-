@@ -47,8 +47,12 @@ data class Session(
  * is ever used here; every request runs as the signed-in user, under the same RLS rules.
  */
 object Supa {
-    val url: String = BuildConfig.SUPABASE_URL.trimEnd('/')
-    val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
+    @Volatile
+    var url: String = BuildConfig.SUPABASE_URL.trimEnd('/')
+        private set
+    @Volatile
+    var anonKey: String = BuildConfig.SUPABASE_ANON_KEY
+        private set
 
     /** Where Supabase sends the user back after Google (already allowed for the iPhone app). */
     const val AUTH_CALLBACK = "lettalk://auth-callback"
@@ -57,11 +61,29 @@ object Supa {
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
-    val http: OkHttpClient = OkHttpClient.Builder()
+    private val realHttp: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    @Volatile
+    var http: OkHttpClient = realHttp
+        private set
+
+    /** Emulator tests only: the app's real requests go to a pretend server (null = back to normal). Forgets the session. */
+    @androidx.annotation.VisibleForTesting
+    internal fun useServerForTests(testUrl: String?, client: OkHttpClient? = null) {
+        saveSession(null)
+        clockOffsetMs = 0
+        url = testUrl ?: BuildConfig.SUPABASE_URL.trimEnd('/')
+        anonKey = if (testUrl != null) "test-key" else BuildConfig.SUPABASE_ANON_KEY
+        http = client ?: realHttp
+    }
+
+    /** Emulator tests only: as if this session had been saved by an earlier launch. */
+    @androidx.annotation.VisibleForTesting
+    internal fun useSessionForTests(s: Session) = saveSession(s)
 
     private lateinit var prefs: SharedPreferences
     private val refreshLock = Mutex()
@@ -121,23 +143,40 @@ object Supa {
     /** A valid access token, refreshed if it expires within a minute. */
     suspend fun accessToken(): String {
         val s = session ?: throw NotSignedInException()
-        if (s.expiresAt - 60 > System.currentTimeMillis() / 1000) return s.accessToken
-        return refreshLock.withLock {
-            val current = session ?: throw NotSignedInException()
-            if (current.expiresAt - 60 > System.currentTimeMillis() / 1000) return@withLock current.accessToken
-            try {
-                val body = JSONObject().put("refresh_token", current.refreshToken)
-                val text = execute(base("/auth/v1/token?grant_type=refresh_token", null).post(body.json()).build())
-                val refreshed = parseSession(JSONObject(text))
-                saveSession(refreshed)
-                refreshed.accessToken
-            } catch (e: ApiException) {
-                if (e.status in 400..499) {
-                    saveSession(null)
-                    throw NotSignedInException()
-                }
-                throw e
+        return if (s.expiresAt - 60 > serverNow().epochSecond) s.accessToken else refresh(s.accessToken)
+    }
+
+    /** Swaps [old] for a new token, once, however many requests ask at the same time. */
+    private suspend fun refresh(old: String): String = refreshLock.withLock {
+        val current = session ?: throw NotSignedInException()
+        if (current.accessToken != old) return@withLock current.accessToken
+        try {
+            val body = JSONObject().put("refresh_token", current.refreshToken)
+            val text = execute(base("/auth/v1/token?grant_type=refresh_token", null).post(body.json()).build())
+            val refreshed = parseSession(JSONObject(text))
+            // Signed out while we were asking: stay signed out.
+            if (session?.refreshToken != current.refreshToken) throw NotSignedInException()
+            saveSession(refreshed)
+            refreshed.accessToken
+        } catch (e: ApiException) {
+            // Only a real "no" ends the session. "Too many requests" (429) or a server problem doesn't.
+            if (e.status !in listOf(400, 401, 403)) throw e
+            if (session?.refreshToken == current.refreshToken) {
+                saveSession(null)
+                AppState.sessionEnded = true
             }
+            throw NotSignedInException()
+        }
+    }
+
+    /** Runs a request as the signed-in user. If the server says the token is too old, gets a new one and tries once more. */
+    private suspend fun asUser(build: (token: String) -> Request): String {
+        val token = accessToken()
+        return try {
+            execute(build(token))
+        } catch (e: ApiException) {
+            if (e.status != 401) throw e
+            execute(build(refresh(token)))
         }
     }
 
@@ -185,8 +224,7 @@ object Supa {
 
     /** The auth user (for metadata such as name/full_name from Google). */
     suspend fun authUser(): JSONObject {
-        val token = accessToken()
-        return JSONObject(execute(base("/auth/v1/user", token).get().build()))
+        return JSONObject(asUser { token -> base("/auth/v1/user", token).get().build() })
     }
 
     suspend fun signOut() {
@@ -243,17 +281,16 @@ object Supa {
 
     /** GET /rest/v1/<table>?<query>. `query` is a list of (name, value) pairs, values unencoded. */
     suspend fun select(table: String, vararg query: Pair<String, String>): JSONArray {
-        val token = accessToken()
         val u = "$url/rest/v1/$table".toHttpUrl().newBuilder()
         query.forEach { (k, v) -> u.addQueryParameter(k, v) }
-        val req = Request.Builder().url(u.build())
-            .header("apikey", anonKey).header("Authorization", "Bearer $token")
-            .get().build()
-        return JSONArray(execute(req))
+        return JSONArray(asUser { token ->
+            Request.Builder().url(u.build())
+                .header("apikey", anonKey).header("Authorization", "Bearer $token")
+                .get().build()
+        })
     }
 
     suspend fun insert(table: String, row: JSONObject, onConflict: String? = null, ignoreDuplicates: Boolean = false, merge: Boolean = false) {
-        val token = accessToken()
         val u = "$url/rest/v1/$table".toHttpUrl().newBuilder()
         onConflict?.let { u.addQueryParameter("on_conflict", it) }
         val prefer = buildList {
@@ -261,81 +298,77 @@ object Supa {
             if (ignoreDuplicates) add("resolution=ignore-duplicates")
             else if (merge) add("resolution=merge-duplicates")
         }.joinToString(",")
-        val req = Request.Builder().url(u.build())
-            .header("apikey", anonKey).header("Authorization", "Bearer $token")
-            .header("Prefer", prefer)
-            .post(row.json()).build()
-        execute(req)
+        asUser { token ->
+            Request.Builder().url(u.build())
+                .header("apikey", anonKey).header("Authorization", "Bearer $token")
+                .header("Prefer", prefer)
+                .post(row.json()).build()
+        }
     }
 
     suspend fun update(table: String, values: JSONObject, vararg filters: Pair<String, String>) {
-        val token = accessToken()
         val u = "$url/rest/v1/$table".toHttpUrl().newBuilder()
         filters.forEach { (k, v) -> u.addQueryParameter(k, v) }
-        val req = Request.Builder().url(u.build())
-            .header("apikey", anonKey).header("Authorization", "Bearer $token")
-            .header("Prefer", "return=minimal")
-            .patch(values.json()).build()
-        execute(req)
+        asUser { token ->
+            Request.Builder().url(u.build())
+                .header("apikey", anonKey).header("Authorization", "Bearer $token")
+                .header("Prefer", "return=minimal")
+                .patch(values.json()).build()
+        }
     }
 
     suspend fun delete(table: String, vararg filters: Pair<String, String>) {
-        val token = accessToken()
         val u = "$url/rest/v1/$table".toHttpUrl().newBuilder()
         filters.forEach { (k, v) -> u.addQueryParameter(k, v) }
-        val req = Request.Builder().url(u.build())
-            .header("apikey", anonKey).header("Authorization", "Bearer $token")
-            .header("Prefer", "return=minimal")
-            .delete().build()
-        execute(req)
+        asUser { token ->
+            Request.Builder().url(u.build())
+                .header("apikey", anonKey).header("Authorization", "Bearer $token")
+                .header("Prefer", "return=minimal")
+                .delete().build()
+        }
     }
 
     /** POST /rest/v1/rpc/<fn>. Returns the raw JSON text ("" for void functions). */
     suspend fun rpc(fn: String, params: JSONObject): String {
-        val token = accessToken()
-        return execute(base("/rest/v1/rpc/$fn", token).post(params.json()).build())
+        return asUser { token -> base("/rest/v1/rpc/$fn", token).post(params.json()).build() }
     }
 
     // ---------------------------------------------------------------- Edge Functions
 
     /** POST /functions/v1/<name> with the user's JWT, like iOS `Backend.call`. */
     suspend fun function(name: String, body: JSONObject = JSONObject()): JSONObject {
-        val token = accessToken()
-        val text = execute(base("/functions/v1/$name", token).post(body.json()).build())
+        val text = asUser { token -> base("/functions/v1/$name", token).post(body.json()).build() }
         return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
     // ---------------------------------------------------------------- Storage
 
     suspend fun upload(bucket: String, path: String, bytes: ByteArray, contentType: String, upsert: Boolean = false) {
-        val token = accessToken()
-        val req = base("/storage/v1/object/$bucket/${encodePath(path)}", token)
-            .header("x-upsert", upsert.toString())
-            .post(bytes.toRequestBody(contentType.toMediaType())).build()
-        execute(req)
+        asUser { token ->
+            base("/storage/v1/object/$bucket/${encodePath(path)}", token)
+                .header("x-upsert", upsert.toString())
+                .post(bytes.toRequestBody(contentType.toMediaType())).build()
+        }
     }
 
     /** A signed URL that works for `seconds` (private buckets: chat-files, chat-audio, profile-photos). */
     suspend fun signedUrl(bucket: String, path: String, seconds: Int = 3600): String {
-        val token = accessToken()
         val body = JSONObject().put("expiresIn", seconds)
-        val text = execute(base("/storage/v1/object/sign/$bucket/${encodePath(path)}", token).post(body.json()).build())
+        val text = asUser { token -> base("/storage/v1/object/sign/$bucket/${encodePath(path)}", token).post(body.json()).build() }
         val signed = JSONObject(text).optString("signedURL", JSONObject(text).optString("signedUrl"))
         return if (signed.startsWith("http")) signed else "$url/storage/v1$signed"
     }
 
     suspend fun list(bucket: String, prefix: String): List<String> {
-        val token = accessToken()
         val body = JSONObject().put("prefix", prefix).put("limit", 100).put("offset", 0)
-        val arr = JSONArray(execute(base("/storage/v1/object/list/$bucket", token).post(body.json()).build()))
+        val arr = JSONArray(asUser { token -> base("/storage/v1/object/list/$bucket", token).post(body.json()).build() })
         return (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").ifBlank { null } }
     }
 
     suspend fun remove(bucket: String, paths: List<String>) {
         if (paths.isEmpty()) return
-        val token = accessToken()
         val body = JSONObject().put("prefixes", JSONArray(paths))
-        execute(base("/storage/v1/object/$bucket", token).delete(body.json()).build())
+        asUser { token -> base("/storage/v1/object/$bucket", token).delete(body.json()).build() }
     }
 
     private fun encodePath(path: String) = path.split("/").joinToString("/") { Uri.encode(it) }

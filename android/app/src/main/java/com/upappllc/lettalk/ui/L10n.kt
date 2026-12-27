@@ -39,7 +39,7 @@ object L10n {
 
     fun get(key: String, vararg args: Any): String {
         val r = res
-        val id = L10N_KEYS[key]
+        val id = L10N_KEYS[key] ?: EXTRA_KEYS[key]
         val text = if (r != null && id != null) {
             runCatching { if (args.isEmpty()) r.getString(id) else r.getString(id, *args) }.getOrNull()
         } else null

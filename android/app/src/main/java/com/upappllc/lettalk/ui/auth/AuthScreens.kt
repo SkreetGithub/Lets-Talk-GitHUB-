@@ -141,7 +141,7 @@ fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> U
             (error ?: googleError)?.let { ErrorBanner(it) }
             if (busy) CircularProgressIndicator(color = Color.White)
             WhiteButton(t("Sign In")) {
-                if (email.isBlank() || password.isBlank()) { error = "Please fill in all required fields."; return@WhiteButton }
+                if (email.isBlank() || password.isBlank()) { error = t("Please fill in all required fields."); return@WhiteButton }
                 if (busy) return@WhiteButton
                 busy = true; error = null
                 scope.launch {
@@ -185,13 +185,13 @@ const val SUPPORT_URL = "https://lettalkapp.com/support"
 fun authMessage(e: Throwable): String {
     val body = (e as? ApiException)?.body.orEmpty()
     return when {
-        e is ApiException && body.contains("invalid_credentials", true) -> "Wrong email or password."
-        e is ApiException && body.contains("Invalid login credentials", true) -> "Wrong email or password."
-        e is ApiException && body.contains("email_not_confirmed", true) -> "Please confirm your email first (check your inbox), then sign in."
+        e is ApiException && body.contains("invalid_credentials", true) -> t("Wrong email or password.")
+        e is ApiException && body.contains("Invalid login credentials", true) -> t("Wrong email or password.")
+        e is ApiException && body.contains("email_not_confirmed", true) -> t("Please confirm your email first (check your inbox), then sign in.")
         e is ApiException && (body.contains("user_already_exists", true) || body.contains("already registered", true)) ->
-            "An account with this email already exists. Sign in instead."
-        e is ApiException && body.contains("weak_password", true) -> "Please choose a stronger password (at least 6 characters)."
-        e is ApiException && body.contains("over_email_send_rate_limit", true) -> "Too many attempts. Please wait a minute and try again."
+            t("An account with this email already exists. Sign in instead.")
+        e is ApiException && body.contains("weak_password", true) -> t("Please choose a stronger password (at least 6 characters).")
+        e is ApiException && (e.status == 429 || body.contains("rate_limit", true)) -> t("Too many attempts. Please wait a minute and try again.")
         e is ApiException && e.status in 500..599 -> t("Please check your connection and try again.")
         e is java.io.IOException -> t("Please check your connection and try again.")
         else -> e.message ?: t("An error occurred")
@@ -209,7 +209,7 @@ fun ResetPasswordDialog(initialEmail: String, onDismiss: () -> Unit) {
         title = { Text(t("Reset Password")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (sent) "Check your email for the reset link." else t("We'll send a password reset link to your email address."))
+                Text(if (sent) t("Check your email for the reset link.") else t("We'll send a password reset link to your email address."))
                 if (!sent) OutlinedTextField(email, { email = it }, label = { Text(t("Email")) }, singleLine = true)
                 error?.let { Text(it, color = Color(0xFFE53950)) }
             }
@@ -272,15 +272,15 @@ fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> U
                 PillField(confirm, { confirm = it }, t("Confirm Password"), Icons.Filled.Lock, isPassword = true)
                 error?.let { ErrorBanner(it) }
                 if (confirmEmail) {
-                    ErrorBanner("Check your email and tap the link to confirm your account, then sign in.")
+                    ErrorBanner(t("Check your email and tap the link to confirm your account, then sign in."))
                 }
                 if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
                 WhiteButton(t("Create Account")) {
                     error = when {
-                        name.isBlank() || email.isBlank() || password.isBlank() -> "Please fill in all required fields."
-                        voice == null -> "Choose a voice for your translated speech."
-                        password != confirm -> "Passwords don't match."
-                        password.length < 6 -> "Please choose a stronger password (at least 6 characters)."
+                        name.isBlank() || email.isBlank() || password.isBlank() -> t("Please fill in all required fields.")
+                        voice == null -> t("Choose a voice for your translated speech.")
+                        password != confirm -> t("Passwords don't match.")
+                        password.length < 6 -> t("Please choose a stronger password (at least 6 characters).")
                         else -> null
                     }
                     if (error != null || busy) return@WhiteButton
@@ -315,7 +315,7 @@ private fun StepHeader(step: Int, title: String) {
                 .clip(RoundedCornerShape(3.dp))
         )
         Spacer(Modifier.height(8.dp))
-        Text("$step / 2 · $title", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
+        Text("$step / 2 · ${t(title)}", color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
     }
 }
 
