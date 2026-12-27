@@ -36,6 +36,7 @@ object Db {
         val id = me()
         val rows = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
         if (rows.length() > 0) {
+            AppState.useAccountSettings(rows.getJSONObject(0).optJSONObject("settings"))
             return Profile.from(rows.getJSONObject(0)).also { AppState.profile = it }
         }
         val user = runCatching { Supa.authUser() }.getOrNull()
@@ -161,11 +162,23 @@ object Db {
         runCatching { Supa.update("profiles", JSONObject().put("language", code), "id" to "eq.${me()}") }
     }
 
+    /** One on/off setting of my account. Changes only that one: the iPhone keeps its other settings in the same place. */
+    suspend fun saveSetting(group: String, key: String, on: Boolean) {
+        if (Demo.on) return
+        val rows = Supa.select("profiles", "select" to "settings", "id" to "eq.${me()}", "limit" to "1")
+        val all = (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("settings") else null) ?: JSONObject()
+        val part = all.optJSONObject(group) ?: JSONObject().also { all.put(group, it) }
+        part.put(key, on)
+        Supa.update("profiles", JSONObject().put("settings", all), "id" to "eq.${me()}")
+        AppState.useAccountSettings(all)
+        if (key == "showOnlineStatus") setOnline(true)      // hides me at once, or shows me again
+    }
+
     suspend fun setOnline(online: Boolean) {
         if (Demo.on) return
         val id = Supa.userId ?: return
         runCatching {
-            Supa.update("profiles", JSONObject().put("is_online", online).put("last_seen", nowIso()), "id" to "eq.$id")
+            Supa.update("profiles", JSONObject().put("is_online", online && AppState.showOnline).put("last_seen", nowIso()), "id" to "eq.$id")
         }
     }
 

@@ -463,7 +463,7 @@ class GroupCallRealTest {
         return p to id
     }
 
-    private fun assertMoved(a: Person, oneToOne: String) {
+    private fun assertMoved(a: GroupPerson, oneToOne: String) {
         assertTalking(a)
         until("the 1-on-1 call is over") { calls.status(oneToOne) == "ended" && ui { CallManager.status } == CallStatus.Idle }
         assertEquals(GroupStatus.InCall, status())

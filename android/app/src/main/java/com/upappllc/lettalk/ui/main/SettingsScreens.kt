@@ -159,6 +159,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
         "qr" -> { MyQrPage(onBack = { page = null }); return }
         "profile" -> { EditProfilePage(onBack = { page = null }); return }
         "voice" -> { VoicePage(onBack = { page = null }); return }
+        "privacy" -> { PrivacyPage(onBack = { page = null }); return }
         "blocked" -> { BlockedPage(onBack = { page = null }); return }
         "audio" -> { AudioPage(onBack = { page = null }); return }
     }
@@ -187,6 +188,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             SettingsRow(Icons.Filled.Language, LT.Blue, t("Language & Translation"), Languages.named(AppState.language)?.native) { page = "language" }
             SettingsRow(Icons.Filled.RecordVoiceOver, LT.Purple, t("Translated Voice"), voiceLabel(profile?.effectiveVoiceId)) { page = "voice" }
             SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, t("Audio & Video")) { page = "audio" }
+            SettingsRow(Icons.Filled.PrivacyTip, Color(0xFF5856D6), t("Privacy & Safety")) { page = "privacy" }
             SettingsRow(Icons.Filled.Block, Color(0xFF5856D6), t("Blocked Users"), showDivider = false) { page = "blocked" }
         }
         SettingsGroup(L10n.string(R.string.tour_help)) {
@@ -550,6 +552,34 @@ private fun MyQrPage(onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(t("Friends scan this in Let Talk (Contacts → + → Scan QR Code) to add your photo, number and email."))
         }
+    }
+}
+
+@Composable
+private fun PrivacyPage(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    // The switch moves when the server has it: "hidden" must not be shown while others still see me.
+    fun save(group: String, key: String, on: Boolean) {
+        if (saving) return
+        saving = true; error = null
+        scope.launch { runCatching { Db.saveSetting(group, key, on) }.onFailure { error = t("Please check your connection and try again.") }; saving = false }
+    }
+    SubPage(t("Privacy & Safety"), onBack) {
+        error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
+        SettingsGroup(t("Visibility")) {
+            ToggleRow(t("Show Online Status"), AppState.showOnline) { save("privacy", "showOnlineStatus", it) }
+            ToggleRow(t("Allow Incoming Calls"), AppState.allowCalls) { save("privacy", "allowCalls", it) }
+        }
+        Footnote(t("Show Online Status controls whether others see you as online. With Allow Incoming Calls off, calls are declined automatically."))
+        SettingsGroup(t("Show Notifications For")) {
+            ToggleRow(t("Messages"), AppState.notifyMessages) { save("notifications", "messages", it) }
+        }
+        TextButton(onClick = {
+            openSafely(context) { context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+        }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Open Settings")) }
     }
 }
 

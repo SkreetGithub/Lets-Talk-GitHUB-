@@ -207,7 +207,7 @@ object CallManager {
     private suspend fun ring(row: CallRow) {
         if (row.id in handledIncoming || isBusy || GroupCallManager.isBusy) return
         handledIncoming += row.id
-        if (row.callerId in AppState.blocked || server.isBlocked(row.callerId)) {
+        if (!AppState.allowCalls || row.callerId in AppState.blocked || server.isBlocked(row.callerId)) {
             tellServer { server.reject(row.id) }
             return
         }

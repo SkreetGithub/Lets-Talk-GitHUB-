@@ -271,6 +271,14 @@ class RealServerJourneyTest {
         fun bytes(i: Int) = raw("GET", app { Db.mediaUrl(got[i].attachments[0].url) }!!, null).second
         assertArrayEquals(photo, bytes(1)); assertArrayEquals(voice, bytes(2)); assertArrayEquals(file, bytes(3))
 
+        // The notification is in his language too.
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        val shade = context.getSystemService(android.app.NotificationManager::class.java)
+        app { com.upappllc.lettalk.ready.MessageNotifier.notify(context, table("messages", "id=eq.$id").single()) }
+        until("a translated notification") { shade.activeNotifications.any { it.id == ana.id.hashCode() && it.notification.extras.getCharSequence("android.text").toString() == "[en] Hola Ben" } }
+        shade.cancel(ana.id.hashCode())
+
         // The real screens: her message arrives translated, is marked read, and he answers.
         openApp()
         see("Ana").click()
@@ -335,6 +343,14 @@ class RealServerJourneyTest {
         until("declined on the server") { state(third) == "rejected" }
         he.vanish(); idle()
 
+        app { Db.saveSetting("privacy", "allowCalls", false); Db.saveSetting("privacy", "showOnlineStatus", false) }
+        val refusedCall = he.call(ana.id)
+        until("no calls wanted: turned away") { state(refusedCall) == "rejected" }
+        assertEquals("without ringing", CallStatus.Idle, ui { CallManager.status })
+        assertFalse("others see me as away", table("profiles", "id=eq.${ana.id}").single().getBoolean("is_online"))
+        he.vanish()
+        app { Db.saveSetting("privacy", "allowCalls", true) }
+
         app { Db.block(ben.id) }
         val fourth = he.call(ana.id)
         until("a blocked caller is turned away") { state(fourth) == "rejected" }
@@ -347,7 +363,7 @@ class RealServerJourneyTest {
         assertTrue("how long we talked: ${history[first]!!.durationSec}", history[first]!!.durationSec in 1..60)
         app { Db.hideCall(first) }
         assertNull("deleted for me", app { Db.calls() }.firstOrNull { it.id == first })
-        assertEquals("not for him", 4, JSONArray(String(raw("GET", "/rest/v1/calls?select=id", ben.token).second)).length())
+        assertEquals("not for him", 5, JSONArray(String(raw("GET", "/rest/v1/calls?select=id", ben.token).second)).length())
     }
 
     @Test

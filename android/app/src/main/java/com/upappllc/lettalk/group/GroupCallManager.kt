@@ -180,7 +180,7 @@ object GroupCallManager {
                         val key = "${invite.callId}@${invite.invitedAt}"
                         if (key in announced || isBusy || CallManager.isBusy) return@forEach
                         announced += key
-                        if (server.isBlocked(invite.inviterId)) {
+                        if (!AppState.allowCalls || server.isBlocked(invite.inviterId)) {
                             runCatching { server.setState(invite.callId, "declined") }
                             return@forEach
                         }

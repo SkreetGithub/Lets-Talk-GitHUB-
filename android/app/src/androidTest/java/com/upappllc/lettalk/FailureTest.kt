@@ -782,6 +782,39 @@ class FailureTest {
         } finally { manager.cancel(ana.hashCode()) }
     }
 
+    /** Hidden is only shown when the server has it, the iPhone's other settings stay, and it holds for calls and notifications. */
+    @Test
+    fun privacySettings() {
+        server.rows("profiles")[0].put("settings", JSONObject("""{"theme":"dark","privacy":{"showOnlineStatus":true,"shareLocation":false}}""")).put("is_online", true)
+        fun saved() = server.rows("profiles")[0].getJSONObject("settings")
+        signedIn()
+        open()
+        find(By.text("More"), "More").click()
+        scrollFor(By.text("Privacy & Safety"), "Privacy & Safety").click()
+        server.lost = "PATCH /rest/v1/profiles"
+        find(By.text("Show Online Status"), "Show Online Status").click()
+        see("Please check your connection")
+        assertTrue("still shown as on", AppState.showOnline)
+        server.lost = null
+        find(By.text("Show Online Status"), "Show Online Status").click()
+        until("others see me as away") { !AppState.showOnline && !server.rows("profiles")[0].getBoolean("is_online") }
+        gone("Please check your connection")
+        find(By.text("Messages"), "Messages").click()
+        until("saved") { saved().optJSONObject("notifications")?.optBoolean("messages", true) == false }
+        find(By.text("Allow Incoming Calls"), "Allow Incoming Calls").click()
+        until("saved too") { !saved().getJSONObject("privacy").optBoolean("allowCalls", true) }
+        shot("privacy")
+        assertEquals("the rest is untouched", listOf("dark", "false", "false"), listOf(saved().getString("theme"), saved().getJSONObject("privacy").getString("shareLocation"), saved().getJSONObject("privacy").getString("showOnlineStatus")))
+
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        runBlocking { com.upappllc.lettalk.ready.MessageNotifier.notify(context, JSONObject().put("id", "N-off").put("sender_id", ana).put("type", "text").put("content", "Quiet")) }
+        Thread.sleep(1_000)
+        assertTrue("no notification", context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.none { it.id == ana.hashCode() })
+        instrumentation.runOnMainSync { AppState.signedOut() }
+        assertTrue("the next person starts with everything on", AppState.showOnline && AppState.allowCalls && AppState.notifyMessages)
+    }
+
     // ------------------------------------------------------------------ Password, Google, QR, profile, block, report, delete
 
     @Test

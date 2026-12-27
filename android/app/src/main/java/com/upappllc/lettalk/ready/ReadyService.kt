@@ -254,13 +254,13 @@ object MessageNotifier {
     private val notified = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     suspend fun notify(context: Context, record: JSONObject) {
-        if (IncomingCallNotifier.appInForeground) return
+        if (IncomingCallNotifier.appInForeground || !AppState.notifyMessages) return
         val id = record.optString("id")
         if (!notified.add(id)) return
         val senderId = record.optString("sender_id").lowercase()
         if (senderId in AppState.blocked) return
         val name = Db.profiles(listOf(senderId))[senderId]?.name ?: "Let Talk"
-        val body = com.upappllc.lettalk.data.messageLabel(record.optString("type"))?.let { t(it) } ?: record.optString("content")
+        val body = com.upappllc.lettalk.data.messageLabel(record.optString("type"))?.let { t(it) } ?: inMyLanguage(record)
         val open = PendingIntent.getActivity(
             context, senderId.hashCode(),
             Intent(context, MainActivity::class.java).putExtra("open_chat", senderId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -281,6 +281,15 @@ object MessageNotifier {
         runCatching { NotificationManagerCompat.from(context).notify(senderId.hashCode(), n) }
     }
 
+    /** iPhones get this from the server. The original after 8 seconds or without internet: a message is never held back. */
+    private suspend fun inMyLanguage(record: JSONObject): String {
+        val original = record.optString("content")
+        if (!AppState.autoTranslate || !AppState.aiConsent || record.optString("type", "text") != "text") return original
+        val meta = record.optJSONObject("metadata") ?: runCatching { JSONObject(record.optString("metadata")) }.getOrNull()
+        val from = meta?.optString("lang")?.ifBlank { null }
+        if (original.isBlank() || from == null || from.take(2) == AppState.language) return original
+        return runCatching { kotlinx.coroutines.withTimeout(8_000) { Db.translate(original, from, AppState.language).text } }.getOrNull()?.ifBlank { null } ?: original
+    }
 }
 
 /** Brings "Always ready for calls" back after the phone restarts or Let Talk is updated. */

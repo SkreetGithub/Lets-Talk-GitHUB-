@@ -42,6 +42,24 @@ object AppState {
     var batteryAsked by mutableStateOf(false)
         private set
 
+    /** Settings › Privacy & Safety. Kept with the account (profiles.settings, the iPhone's names), so it's the same on every phone. */
+    var showOnline by mutableStateOf(true)
+        private set
+    var allowCalls by mutableStateOf(true)
+        private set
+    var notifyMessages by mutableStateOf(true)
+        private set
+
+    /** What the account has saved; anything missing is on, like the iPhone. */
+    fun useAccountSettings(o: org.json.JSONObject?) {
+        fun on(group: String, key: String) = o?.optJSONObject(group)?.optBoolean(key, true) ?: true
+        showOnline = on("privacy", "showOnlineStatus")
+        allowCalls = on("privacy", "allowCalls")
+        notifyMessages = on("notifications", "messages")
+        // Also on the phone: a call can come in right after Android started the app, before the profile is loaded.
+        prefs.edit().putBoolean("showOnline", showOnline).putBoolean("allowCalls", allowCalls).putBoolean("notifyMessages", notifyMessages).apply()
+    }
+
     /** People I've blocked (blocks table). */
     var blocked by mutableStateOf<Set<String>>(emptySet())
 
@@ -63,6 +81,9 @@ object AppState {
         // On by default; when Google push wake-ups are built in, off by default (can be turned back on).
         alwaysReady = prefs.getBoolean("alwaysReady", !com.upappllc.lettalk.BuildConfig.FCM_ENABLED)
         batteryAsked = prefs.getBoolean("batteryAsked", false)
+        showOnline = prefs.getBoolean("showOnline", true)
+        allowCalls = prefs.getBoolean("allowCalls", true)
+        notifyMessages = prefs.getBoolean("notifyMessages", true)
     }
 
     /** The saved language for a Context that isn't created yet (MainActivity.attachBaseContext). */
@@ -88,5 +109,6 @@ object AppState {
     fun signedOut() {
         profile = null
         blocked = emptySet()
+        useAccountSettings(null)
     }
 }
