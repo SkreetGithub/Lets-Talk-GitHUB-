@@ -11,8 +11,19 @@ for i in $(seq 1 36); do
   sleep 5
 done
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), memory page $(adb shell getconf PAGE_SIZE | tr -d '\r') bytes"
-adb install -r -g "$(find "$APKS" -name app-debug.apk | head -1)"
-adb install -r -g "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
+# The 16 KB emulator's own Android sometimes crashes and restarts itself before Let Talk is even installed
+# (run 52147424721: "Can't find service: package"). Only installing is tried again, never a failed test.
+put() {
+  for n in 1 2 3 4; do
+    adb install -r -g "$1" && return 0
+    echo "INSTALL FAILED, try $n: waiting for Android"
+    for w in $(seq 1 24); do sleep 5; adb shell pm path android 2>/dev/null | grep -q package: && [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; done
+    sleep 20
+  done
+  return 1
+}
+put "$(find "$APKS" -name app-debug.apk | head -1)"
+put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
 adb logcat -G 8M || true; adb logcat -b all -c || true
 timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.

@@ -165,8 +165,6 @@ These were found by reading the code; the old code was not run against the new t
 
 Still **UNTESTED**: the real server, two real phones, real voices and cameras, airplane mode when I was the one called,
 answering from a headset or the lock screen, microphone permission refused.
-Seen in the screenshots, not fixed: on a small phone the "Before we translate" box covers the Translate button and the
-person's picture; the ringing notification has no Answer / Decline buttons. New error texts are English only.
 
 ## When something goes wrong (Dec 27, 2026) — run 52124732095 (commit 082f837)
 
@@ -204,6 +202,38 @@ Bugs found by reading the code and fixed (the old code was not run against the n
 
 Not confirmed: smaller state names in the number picker on small phones ("Washington" broke in two), changed after that run.
 Not fixed: long names are cut in the chat title on small phones; a sign-in ended while the app is in the background gives no notification.
+
+## Notification buttons and the remaining failure cases (Dec 27, 2026) — run 52147424721 (commit 27accc4)
+
+| Phone | Result |
+|---|---|
+| Android 11 | 41 of 42 tests and both "Don't allow" tests PASS. `editProfileWithoutInternet` **FAILED**: Save was below the edge of the small screen and the test didn't scroll |
+| Android 16 | 41 of 42 tests, both "Don't allow" tests and the store code check PASS. `answerAndDeclineOnTheNotification` **FAILED**: the buttons are on the screenshot, the test didn't find them, so tapping them is **not confirmed on Android 16** (it passed on Android 11) |
+| Android 15, 16 KB pages | **NOTHING TESTED**: that emulator's own Android crashed before Let Talk was installed. More evidence that the emulator image is at fault, not our app |
+
+Both tests and the installing on the 16 KB emulator were changed afterwards; **not confirmed yet**, read the newest run.
+The run before it (52128071322, commit 075585b) passed everything on all three phones, including "Don't allow" on 16 KB.
+
+New and tested on the phones above, except where it says otherwise:
+- Android's own **Answer** and **Decline** buttons on the ringing notification. Decline works without opening the app.
+- "Before we translate" in a call no longer covers the person or the Translate button, and has "Not Now".
+- Photo, file and voice message: fail, "Try Again", lost answers: one upload, one message.
+- Forgot password; coming back from Google (cancelled, no internet, in; the code is used once); QR codes (wrong, my own, deleted
+  account, no internet, twice); edit profile (Android 16 only); report, block, unblock; delete account; camera refused; microphone refused when answering.
+
+Bugs fixed on the way (found by reading; the old code was not run against the new tests):
+- Turning the phone or changing the language replayed the last Google sign-in link or notification tap.
+- A failed Google sign-in started from Sign Up showed nothing; unknown server errors showed raw technical text.
+- A QR code scanned without internet said the account no longer exists.
+- "Delete account failed" was written below the edge of the page; several buttons could be tapped twice.
+- Blocking asked the server for an update it has no rule for (would matter when blocking the same person again).
+- Refusing the microphone when answering ended the call without a word. Refusing it for a group call too (**UNTESTED**).
+- Group call: with the camera already allowed, answering "video" after the microphone question joined without camera (**UNTESTED**).
+- Report reasons and notification texts were English only (12 new texts, not read by native speakers).
+
+Still **UNTESTED**: the notification buttons for group calls, on a locked phone, or after Android closed the app; the browser part of
+Google sign-in; the real camera scanner; changing the profile photo.
+Not fixed: a photo, file or voice message that fails **after the chat was closed** is lost without a message (text messages are kept).
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 

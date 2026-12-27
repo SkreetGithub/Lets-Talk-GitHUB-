@@ -638,12 +638,12 @@ class FailureTest {
         see("Tap to edit profile").click()
         fields(1)[0].text = "New Name"
         server.lost = "PATCH /rest/v1/profiles"
-        find(By.text("Save"), "Save").click()
+        scrollFor(By.text("Save"), "Save").click()       // below the fold on a small phone
         see("Please check your connection")
         shot("edit_profile")
         assertEquals("Demo User", server.rows("profiles")[0].getString("name"))
         server.lost = null
-        find(By.text("Save"), "Save").click()
+        scrollFor(By.text("Save"), "Save").click()       // below the fold on a small phone
         see("Tap to edit profile")
         see("New Name")
         assertEquals("New Name", server.rows("profiles")[0].getString("name"))

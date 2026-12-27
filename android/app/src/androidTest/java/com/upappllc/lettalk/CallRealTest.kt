@@ -331,8 +331,10 @@ class CallRealTest {
 
     /** Heads-up first (it goes away by itself), else the notification shade. */
     private fun onTheNotification(label: String) {
-        val b = By.text(java.util.regex.Pattern.compile("(?i)$label"))
+        val b = By.text(java.util.regex.Pattern.compile("(?is).*\\b$label\\b.*"))     // newer Androids put a phone icon inside the text
         if (device.wait(Until.hasObject(b), 3_000) != true) device.openNotification()
+        Thread.sleep(1_500)
+        if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
         val found = device.wait(Until.findObject(b), 10_000)
         shot("08_notification_$label")
         assertNotNull("$label on the notification", found)
