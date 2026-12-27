@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +73,7 @@ import com.upappllc.lettalk.group.GroupTranslation
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
+import com.upappllc.lettalk.ui.theme.LightStatusBarIcons
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
 
@@ -204,7 +206,11 @@ fun GroupCallScreen() {
     val status = GroupCallManager.status
     val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
+    LightStatusBarIcons()
     BackHandler(enabled = true) {}
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok && !GroupCallManager.cameraOn) GroupCallManager.toggleCamera()
+    }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         if (granted[Manifest.permission.RECORD_AUDIO] == true) GroupCallManager.accept(granted[Manifest.permission.CAMERA] == true)
@@ -262,7 +268,7 @@ fun GroupCallScreen() {
                 Small(if (GroupCallManager.cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff, GroupCallManager.cameraOn, t("Video")) {
                     if (GroupCallManager.cameraOn || ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                         GroupCallManager.toggleCamera()
-                    }
+                    } else cameraPermission.launch(Manifest.permission.CAMERA)
                 }
                 Small(Icons.Filled.Headset, GroupCallManager.audioOnly, "Audio only") { GroupCallManager.toggleAudioOnly() }
                 Small(Icons.AutoMirrored.Filled.VolumeUp, GroupCallManager.speakerOn, t("Speaker Mode")) { GroupCallManager.setSpeaker(!GroupCallManager.speakerOn) }
@@ -291,7 +297,7 @@ fun GroupCallScreen() {
 @Composable
 private fun Small(icon: ImageVector, active: Boolean, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(50.dp).clip(CircleShape).background(if (active) Color.White else Color.White.copy(alpha = 0.2f)).clickable(onClick = onClick),
+        Modifier.size(if (LocalConfiguration.current.screenWidthDp < 360) 44.dp else 50.dp).clip(CircleShape).background(if (active) Color.White else Color.White.copy(alpha = 0.2f)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = if (active) Color.Black else Color.White) }
 }
@@ -299,7 +305,7 @@ private fun Small(icon: ImageVector, active: Boolean, label: String, onClick: ()
 @Composable
 private fun Round(icon: ImageVector, color: Color, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(64.dp).clip(CircleShape).background(color).clickable(onClick = onClick),
+        Modifier.size(if (LocalConfiguration.current.screenWidthDp < 360) 56.dp else 64.dp).clip(CircleShape).background(color).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(30.dp)) }
 }

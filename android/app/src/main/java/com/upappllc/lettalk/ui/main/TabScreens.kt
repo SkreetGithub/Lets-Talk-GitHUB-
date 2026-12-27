@@ -73,6 +73,7 @@ import com.upappllc.lettalk.ui.components.CenteredEmpty
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatDuration
 import com.upappllc.lettalk.ui.components.formatTime
+import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.tour.tourTarget
 import com.upappllc.lettalk.ui.theme.LT
@@ -239,7 +240,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
                             PersonAvatar(c.name, c.photoUrl ?: c.userId?.let { Db.cachedProfile(it)?.photoUrl }, 42.dp, c.online)
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(c.name, fontWeight = FontWeight.SemiBold)
-                                Text(c.number, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                                Text(ltr(c.number), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                             }
                         }
                         DropdownMenu(expanded = menuFor == c.id, onDismissRequest = { menuFor = null }) {

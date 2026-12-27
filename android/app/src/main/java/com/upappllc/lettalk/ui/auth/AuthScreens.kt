@@ -69,10 +69,12 @@ import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.components.PillField
 import com.upappllc.lettalk.ui.components.WhiteButton
 import com.upappllc.lettalk.ui.theme.LT
+import com.upappllc.lettalk.ui.theme.LightStatusBarIcons
 import kotlinx.coroutines.launch
 
 @Composable
 private fun AuthBackground(content: @Composable () -> Unit) {
+    LightStatusBarIcons()
     Box(
         Modifier
             .fillMaxSize()

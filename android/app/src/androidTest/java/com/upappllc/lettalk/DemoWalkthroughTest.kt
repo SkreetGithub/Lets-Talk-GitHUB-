@@ -10,6 +10,7 @@ import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -70,9 +71,23 @@ class DemoWalkthroughTest {
             fail("Timed out waiting for: $what"); throw IllegalStateException()
         }
 
-    private fun text(t: String) = waitFor(By.text(t), t)
-    private fun textContains(t: String) = waitFor(By.textContains(t), t)
-    private fun desc(d: String) = waitFor(By.desc(d), d)
+    /** Finds it and taps it; looks again if the screen redrew between the two (still fails if it isn't there). */
+    private inner class Target(private val selector: BySelector, private val what: String) {
+        private val first = waitFor(selector, what)
+        val text: String get() = first.text
+        val visibleCenter get() = first.visibleCenter
+        fun click() {
+            var o = first
+            repeat(3) {
+                try { o.click(); return } catch (e: StaleObjectException) { o = waitFor(selector, what) }
+            }
+            o.click()
+        }
+    }
+
+    private fun text(t: String) = Target(By.text(t), t)
+    private fun textContains(t: String) = Target(By.textContains(t), t)
+    private fun desc(d: String) = Target(By.desc(d), d)
 
     // Compose merges a clickable row's texts into one accessibility node ("Maria Lopez, 3:05 PM, …"),
     // so rows are found with textContains; single labels with text.
@@ -232,7 +247,7 @@ class DemoWalkthroughTest {
             fields[1].text = "demo1234"
             text("Sign In").click()
         }
-        device.wait(Until.findObject(By.text("Skip")), 4_000)?.click()
+        if (device.wait(Until.hasObject(By.text("Skip")), 4_000)) text("Skip").click()
         text("Contacts").click()
         desc("New group call").click()
         textContains("Maria Lopez").click()

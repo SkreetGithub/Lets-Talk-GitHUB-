@@ -75,6 +75,7 @@ import com.upappllc.lettalk.group.GroupFlag
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
+import com.upappllc.lettalk.ui.theme.LightStatusBarIcons
 import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -122,6 +123,7 @@ fun CallScreen() {
     var needsConsent by remember { mutableStateOf(!AppState.aiConsent) }
     var addingPerson by remember { mutableStateOf(false) }
 
+    LightStatusBarIcons()
     BackHandler(enabled = true) { /* stay on the call screen; End closes it */ }
 
     LaunchedEffect(CallManager.connectedAt) {

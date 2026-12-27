@@ -16,7 +16,11 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
@@ -377,7 +381,12 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                         selected = selected == i,
                         onClick = { selected = i },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1) }
+                        label = {
+                            // Small phones: smaller letters instead of cut-off words.
+                            val narrow = LocalConfiguration.current.screenWidthDp < 360
+                            Text(tab.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible,
+                                fontSize = if (narrow) 10.sp else 12.sp, letterSpacing = if (narrow) 0.sp else 0.3.sp)
+                        }
                     )
                 }
             }
@@ -388,6 +397,7 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding)
+                .consumeWindowInsets(padding)   // pages inside a tab don't add the status bar a second time
         ) {
             when (selected) {
                 0 -> ChatsScreen(

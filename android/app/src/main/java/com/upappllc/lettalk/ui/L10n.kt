@@ -49,5 +49,8 @@ object L10n {
     }
 }
 
+/** A phone number for display: keeps "(404) 555-0100" in order inside Arabic (right-to-left) text. */
+fun ltr(number: String): String = if (number.isEmpty()) number else "\u2066$number\u2069"
+
 /** A UI string in the app's language. */
 fun t(key: String, vararg args: Any): String = L10n.get(key, *args)

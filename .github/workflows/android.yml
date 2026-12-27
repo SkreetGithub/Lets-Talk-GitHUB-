@@ -96,6 +96,8 @@ jobs:
         include:
           - { api: 30, target: google_apis, profile: '', store: 'false', pages: '' }
           - { api: 36, target: google_apis, profile: pixel_6, store: 'true', pages: '' }
+          # A phone with 16 KB memory pages: the real thing, not only the file check above.
+          - { api: 35, target: google_apis_ps16k, profile: pixel_6, store: 'true', pages: ', 16 KB pages' }
     defaults:
       run:
         working-directory: android

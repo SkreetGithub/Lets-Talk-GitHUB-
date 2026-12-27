@@ -98,6 +98,7 @@ import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.SettingsRow
 import com.upappllc.lettalk.ui.components.loadJpeg
+import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.R
@@ -172,7 +173,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             }
         }
         SettingsGroup {
-            SettingsRow(Icons.Filled.PhoneAndroid, LT.Green, t("My Let Talk Number"), profile?.phone?.ifBlank { null } ?: t("No number yet")) { page = "number" }
+            SettingsRow(Icons.Filled.PhoneAndroid, LT.Green, t("My Let Talk Number"), profile?.phone?.ifBlank { null }?.let(::ltr) ?: t("No number yet")) { page = "number" }
             SettingsRow(Icons.Filled.QrCode2, Color.Black, t("My QR Code"), showDivider = false) { page = "qr" }
         }
         SettingsGroup {
@@ -489,7 +490,7 @@ private fun MyNumberPage(onBack: () -> Unit, onChange: () -> Unit) {
     SubPage(t("My Let Talk Number"), onBack) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(24.dp)) {
             Text(t("Let Talk Number"), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-            Text(number.ifBlank { t("No number yet") }, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Text(if (number.isBlank()) t("No number yet") else ltr(number), fontSize = 32.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(t("People call and message you on this number in Let Talk."), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
             if (copied) Text(t("Number Copied"), color = LT.Green)
@@ -527,7 +528,7 @@ private fun MyQrPage(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Text(AppState.profile?.name ?: "", fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
-            Text(AppState.profile?.phone ?: "")
+            Text(ltr(AppState.profile?.phone ?: ""))
             Spacer(Modifier.height(16.dp))
             Text(t("Friends scan this in Let Talk (Contacts → + → Scan QR Code) to add your photo, number and email."))
         }
@@ -685,7 +686,7 @@ fun NewMessageScreen(onBack: () -> Unit, onOpenChat: (String) -> Unit) {
                     PersonAvatar(c.name, c.photoUrl, 42.dp)
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(c.name, fontWeight = FontWeight.SemiBold)
-                        Text(c.number, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                        Text(ltr(c.number), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                     }
                 }
             }
