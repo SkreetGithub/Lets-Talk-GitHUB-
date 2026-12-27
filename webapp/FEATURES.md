@@ -1,6 +1,6 @@
 # Feature list: iPhone app and desktop version
 
-Updated Dec 27, 2026, run 1. "Journey" = `npm run e2e`: three made-up people in real browser windows, on a
+Updated Dec 27, 2026, run 2. "Group journey" = `npm run e2e:group`, five people, group switch on. "Journey" = `npm run e2e`: three made-up people in real browser windows, on a
 throwaway database built from this repo's SQL files. PASS = that test was seen passing. Anything else is UNTESTED.
 
 | Feature | iPhone | Desktop | Tested |
@@ -32,10 +32,10 @@ throwaway database built from this repo's SQL files. PASS = that test was seen p
 | Light, dark, system | Yes, plus color themes | Yes (switch new). No color themes | PASS, Journey |
 | Microphone, speaker, camera, video quality, mirror | Partly | Yes (new), with a test view | Test view PASS. Changing devices in a call: UNTESTED |
 | Translated voice choice | Yes | Yes | Saving at sign-up fixed and seen working; the voice page UNTESTED |
-| 12 app languages, Arabic right to left | Yes | Yes | PASS: every text has all 12 (`scripts/i18n-check.mjs`), Arabic in Journey. New texts were not read by native speakers. Plans, company sign-in and group calls are still English only |
+| 12 app languages, Arabic right to left | Yes | Yes | PASS: every text has all 12 (`scripts/i18n-check.mjs`), Arabic in Journey. New texts were not read by native speakers. Plans and company sign-in are still English only |
 | Delete account | Yes | Yes | PASS, Journey, runs the repo's real delete-account code |
 | No internet: banner, opening, retry | Yes | Yes (new) | PASS, Journey |
-| Group calls up to 4 | No | Behind a switch, off | PASS with pretend signaling (`scripts/group-loopback.mjs`). Not yet on the real database rules |
+| Group calls up to 4: start, add someone, leave, be added back, subtitles per person, background alert, 12 languages | Written, not released | Finished, behind a switch, off | PASS, Group journey, on the real group call SQL. With Android or an iPhone: UNTESTED. Needs `server-changes/GROUP_CALLS_WHAT_IT_NEEDS.md` |
 | Install from the browser | n/a | Yes | UNTESTED this run |
 | Mac and Windows packages | n/a | No | Not started |
 | Paid plan screens | n/a | Yes, waitlist only, no payment | Screens render, `scripts/smoke.mjs` |

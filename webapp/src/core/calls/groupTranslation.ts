@@ -62,7 +62,7 @@ export class GroupTranslation {
     if (this.debounce) clearTimeout(this.debounce);
     this.queue = []; this.player?.pause(); this.playing = false;
     globalThis.speechSynthesis?.cancel();
-    this.state.set((s) => ({ ...s, active: false, mySpeech: "", lines: {}, speaking: null }));
+    this.state.set((s) => ({ ...s, active: false, muted: false, mySpeech: "", lines: {}, speaking: null }));
   }
 
   setMuted(muted: boolean) {

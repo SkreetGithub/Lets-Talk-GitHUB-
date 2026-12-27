@@ -7,6 +7,10 @@ import type { GroupMember, GroupRoster, GroupSignal, GroupSignalingApi } from ".
 export const GROUP_MAX = 4;
 const RING_MS = 45_000;
 const CONNECT_GIVE_UP_MS = 20_000;
+/** An invite nobody answered stops counting after this (the ring is 45 s, plus a little for slow phones). */
+const UNANSWERED_MS = 50_000;
+/** Someone whose connection died and never came back (computer crashed, battery empty) is treated as gone. */
+const GONE_MS = 15_000;
 
 export type GroupStatus = "idle" | "incoming" | "joining" | "active" | "ended";
 export type LinkStatus = "connecting" | "connected" | "reconnecting" | "failed";
@@ -31,13 +35,15 @@ export interface GroupState {
   cameraOn: boolean;
   audioOnly: boolean;
   autoAudioOnly: boolean;
+  /** The camera was refused or missing, so this person joined by voice. */
+  cameraUnavailable: boolean;
   activeSpeaker: string | null;
   error: string | null;
 }
 
 export const GROUP_IDLE: GroupState = {
   status: "idle", callId: null, kind: "video", hostId: null, members: [], peers: {}, localStream: null,
-  muted: false, cameraOn: false, audioOnly: false, autoAudioOnly: false, activeSpeaker: null, error: null,
+  muted: false, cameraOn: false, audioOnly: false, autoAudioOnly: false, cameraUnavailable: false, activeSpeaker: null, error: null,
 };
 
 interface Link {
@@ -52,6 +58,8 @@ interface Link {
   disconnectTimer: ReturnType<typeof setTimeout> | null;
   stream: MediaStream;
   audio: HTMLAudioElement | null;
+  wasConnected: boolean;
+  goneTimer: ReturnType<typeof setTimeout> | null;
 }
 
 type Events = { data: { from: string; text: string }; channelOpen: string; peerConnected: string; ended: void };
@@ -63,6 +71,10 @@ export interface GroupEngineDeps {
   iceServers: () => Promise<RTCIceServer[]>;
   /** True while a 1-on-1 call is ringing or active (incoming group invites wait then). */
   otherCallBusy: () => boolean;
+  /** Settings › Allow Incoming Calls. */
+  allowIncoming?: () => Promise<boolean>;
+  /** The microphone, camera and speaker picked in Settings. */
+  media?: () => { micId: string; cameraId: string; speakerId: string };
   /** Optional: get local media (tests inject fake streams). */
   getUserMedia?: (c: MediaStreamConstraints) => Promise<MediaStream>;
 }
@@ -82,6 +94,12 @@ export class GroupCallEngine {
   private lowSince = 0;
   private goodSince = 0;
   private joinedAt = 0;
+  /** Goes up whenever a call starts or ends, so work left over from an earlier call can tell it's stale. */
+  private attempt = 0;
+  /** When each unanswered invite was first seen here (user id + invite time). */
+  private waiting = new Map<string, number>();
+  /** People whose connection died for good; not called back unless they reconnect or are added again. */
+  private goneFor = new Set<string>();
 
   constructor(private deps: GroupEngineDeps) {}
 
@@ -91,37 +109,48 @@ export class GroupCallEngine {
 
   listenForInvites() {
     this.incomingSub?.();
-    this.incomingSub = this.deps.signaling.watchIncoming((r) => this.onInvite(r));
+    this.incomingSub = this.deps.signaling.watchIncoming((r) => void this.onInvite(r));
   }
   stopListening() { this.incomingSub?.(); this.incomingSub = null; }
 
   // MARK: start / join
 
-  /** New group call from Contacts, or "Add person" (fromCallId = the 1-on-1 calls.id). */
-  async start(invitees: string[], video: boolean, fromCallId: string | null = null): Promise<string> {
-    if (this.busy) throw new Error("You're already in a group call.");
+  /** Returns the call id, or "" when it didn't start (the reason is in state.error).
+   *  New group call from Contacts, or "Add person" (fromCallId = the 1-on-1 calls.id). */
+  async start(invitees: string[], video: boolean, fromCallId: string | null = null, muted = false): Promise<string> {
+    if (this.busy) throw new Error("You're already in a call.");
     if (invitees.length < 1 || invitees.length > GROUP_MAX - 1) throw new Error(`Pick 1 to ${GROUP_MAX - 1} people.`);
-    this.state.set({ ...GROUP_IDLE, status: "joining", kind: video ? "video" : "audio", cameraOn: video, hostId: this.me });
+    const attempt = ++this.attempt;
+    this.state.set({ ...GROUP_IDLE, status: "joining", kind: video ? "video" : "audio", cameraOn: video, hostId: this.me, muted });
     try {
-      await this.prepareMedia(video);
+      if (!(await this.prepareMedia(video, attempt))) return "";
       const callId = await this.deps.signaling.createCall(invitees, video ? "video" : "audio", fromCallId, this.deps.myLanguage());
+      if (attempt !== this.attempt) { void this.deps.signaling.setState(callId, "left").catch(() => {}); return ""; }
       void this.deps.signaling.ring(callId).catch(() => {});
-      await this.enter(callId, false);
+      await this.enter(callId, false, attempt);
       return callId;
     } catch (e) {
+      if (attempt !== this.attempt) return "";
+      const id = this.state.get().callId;
+      if (id) void this.deps.signaling.setState(id, "left").catch(() => {});
       this.finish(errorText(e));
-      throw e;
+      return "";
     }
   }
 
-  private onInvite(r: GroupRoster) {
+  private async onInvite(r: GroupRoster) {
     if (this.busy || this.deps.otherCallBusy()) return;
+    if (this.deps.allowIncoming && !(await this.deps.allowIncoming())) { await this.deps.signaling.setState(r.callId, "declined").catch(() => {}); return; }
+    if (this.busy || this.deps.otherCallBusy()) return;
+    this.attempt++;
     this.state.set({ ...GROUP_IDLE, status: "incoming", callId: r.callId, kind: r.kind, hostId: r.hostId, members: r.members, cameraOn: r.kind === "video" });
     void this.deps.signaling.setState(r.callId, "ringing").catch(() => {});
     this.subs.push(this.deps.signaling.watchRoster(r.callId, (roster) => {
       if (this.state.get().status !== "incoming") return;
       this.state.set((s) => ({ ...s, members: roster.members }));
-      if (roster.endedAt) this.finish(null);
+      // Over, or answered / turned down on this person's other phone or computer.
+      const mine = roster.members.find((m) => m.userId === this.me)?.state;
+      if (roster.endedAt || (mine && mine !== "invited" && mine !== "ringing")) this.finish(null);
     }));
     this.ringTimer = setTimeout(() => {
       if (this.state.get().status === "incoming") { void this.deps.signaling.setState(r.callId, "missed").catch(() => {}); this.finish(null); }
@@ -135,15 +164,18 @@ export class GroupCallEngine {
   }
 
   /** Join without ringing: after accepting, or when the 1-on-1 peer sends {"type":"group"} (spec §6). */
-  async joinExisting(callId: string, video: boolean) {
+  async joinExisting(callId: string, video: boolean, muted = false) {
     this.clearRing();
     this.subs.splice(0).forEach((u) => u());
-    this.state.set((s) => ({ ...(s.status === "incoming" ? s : GROUP_IDLE), status: "joining", callId, cameraOn: video }));
+    const attempt = ++this.attempt;
+    this.state.set((s) => ({ ...(s.status === "incoming" ? s : GROUP_IDLE), status: "joining", callId, cameraOn: video, muted }));
     try {
-      await this.prepareMedia(video);
+      if (!(await this.prepareMedia(video, attempt))) return;
       await this.deps.signaling.setState(callId, "joined", this.deps.myLanguage());
-      await this.enter(callId, true);
+      await this.enter(callId, true, attempt);
     } catch (e) {
+      if (attempt !== this.attempt) return;
+      void this.deps.signaling.setState(callId, "declined").catch(() => {}); // don't leave the others waiting for me
       this.finish(errorText(e));
     }
   }
@@ -158,24 +190,30 @@ export class GroupCallEngine {
     const id = this.state.get().callId;
     if (!id) return;
     await this.deps.signaling.invite(id, userId);
+    this.goneFor.delete(userId);
     void this.deps.signaling.ring(id).catch(() => {});
   }
 
-  async leave() {
+  async leave(reason: string | null = null) {
     const id = this.state.get().callId;
+    this.attempt++;
     if (id) {
       for (const peerId of this.links.keys()) void this.deps.signaling.send({ callId: id, toId: peerId, type: "bye", sdp: null, candidate: null, sdpMLineIndex: null, sdpMid: null });
       await this.deps.signaling.setState(id, "left").catch(() => {});
     }
-    this.finish(null);
+    this.finish(reason);
   }
 
   /** Spec §3: the newest joiner offers to everyone already joined. The creator never offers at start. */
-  private async enter(callId: string, asNewcomer: boolean) {
+  private async enter(callId: string, asNewcomer: boolean, attempt: number) {
     this.joinedAt = Date.now();
+    this.waiting.clear(); this.goneFor.clear();
+    this.state.set((s) => ({ ...s, callId }));
     this.ice = await this.deps.iceServers();
+    if (attempt !== this.attempt) return;
     this.subs.push(this.deps.signaling.watchSignals(callId, (sig) => void this.onSignal(sig)));
     const roster = await this.deps.signaling.roster(callId);
+    if (attempt !== this.attempt) return; // hung up meanwhile
     this.state.set((s) => ({ ...s, status: "active", callId, hostId: roster?.hostId ?? s.hostId, kind: roster?.kind ?? s.kind, members: roster?.members ?? s.members }));
     if (asNewcomer && roster) {
       for (const m of roster.members) if (m.state === "joined" && m.userId !== this.me) void this.offerTo(m.userId);
@@ -184,21 +222,33 @@ export class GroupCallEngine {
     this.statsTimer = setInterval(() => void this.sampleStats(), 1000);
   }
 
-  private onRoster(r: GroupRoster) {
+  /** An invite that nobody picked up in time counts as missed here, so nobody waits for it forever. */
+  private settle(m: GroupMember): GroupMember {
+    if (m.state !== "invited" && m.state !== "ringing") return m;
+    const key = m.userId + m.invitedAt, since = this.waiting.get(key) ?? Date.now();
+    this.waiting.set(key, since); // this computer's own clock: the server's may differ
+    return Date.now() - since > UNANSWERED_MS ? { ...m, state: "missed" } : m;
+  }
+
+  private onRoster(latest: GroupRoster) {
     if (this.state.get().status !== "active") return;
+    const r = { ...latest, members: latest.members.map((m) => this.settle(m)) };
     this.state.set((s) => ({ ...s, members: r.members }));
-    if (r.endedAt) { this.finish(null); return; }
+    if (r.endedAt) { this.finish(!this.metAnyone && r.members.some((m) => m.state === "declined") ? "Call declined" : null); return; }
     const joined = new Set(r.members.filter((m) => m.state === "joined").map((m) => m.userId));
     for (const peerId of [...this.links.keys()]) if (!joined.has(peerId)) this.dropLink(peerId);
     // Someone joined before me but their link never formed (lost signal): offer after a grace period.
     for (const m of r.members) {
-      if (m.state !== "joined" || m.userId === this.me || this.links.has(m.userId)) continue;
+      if (m.state !== "joined" || m.userId === this.me || this.links.has(m.userId) || this.goneFor.has(m.userId)) continue;
       const theyFirst = m.joinedAt ? new Date(m.joinedAt).getTime() < this.joinedAt : false;
       if (theyFirst && Date.now() - this.joinedAt > 3000) void this.offerTo(m.userId);
     }
-    const others = r.members.filter((m) => m.userId !== this.me && ["joined", "invited", "ringing"].includes(m.state));
-    if (!others.length && Date.now() - this.joinedAt > 5000) void this.leave();
+    const others = r.members.filter((m) => m.userId !== this.me && ["joined", "invited", "ringing"].includes(m.state) && !this.goneFor.has(m.userId));
+    if (!others.length && Date.now() - this.joinedAt > 5000) void this.leave(this.metAnyone ? null : r.members.some((m) => m.state === "missed") ? "No answer" : r.members.some((m) => m.state === "declined") ? "Call declined" : null);
   }
+
+  private get metAnyone() { return this.met; }
+  private met = false;
 
   // MARK: peer links
 
@@ -207,7 +257,10 @@ export class GroupCallEngine {
     const stream = new MediaStream();
     const audio = typeof Audio !== "undefined" ? new Audio() : null;
     if (audio) { audio.autoplay = true; audio.srcObject = stream; }
-    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, pending: [], restarts: 0, disconnectTimer: null, stream, audio };
+    const out = audio as (HTMLAudioElement & { setSinkId?(id: string): Promise<void> }) | null, speaker = this.deps.media?.().speakerId;
+    if (speaker && out?.setSinkId) void out.setSinkId(speaker).catch(() => {}); // unplugged: keep the default
+    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, pending: [], restarts: 0, disconnectTimer: null, stream, audio, wasConnected: false, goneTimer: null };
+    this.goneFor.delete(peerId);
     this.links.set(peerId, link);
     this.setPeer(peerId, { status: "connecting", stream, videoOn: false, level: 0 });
 
@@ -311,7 +364,8 @@ export class GroupCallEngine {
     const st = link.pc.iceConnectionState;
     if (st === "connected" || st === "completed") {
       if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
-      link.restarts = 0;
+      if (link.goneTimer) clearTimeout(link.goneTimer);
+      link.goneTimer = null; link.restarts = 0; link.wasConnected = true; this.met = true;
       this.setPeer(link.peerId, { status: "connected" });
       this.events.emit("peerConnected", link.peerId);
       this.applyQuality();
@@ -319,9 +373,21 @@ export class GroupCallEngine {
       this.setPeer(link.peerId, { status: "reconnecting" });
       if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
       link.disconnectTimer = setTimeout(() => this.restart(link), 5000);
+      this.watchGone(link);
     } else if (st === "failed") {
+      this.watchGone(link);
       this.restart(link);
     }
+  }
+
+  /** A connection that worked, broke and stays broken: take the frozen picture away. */
+  private watchGone(link: Link) {
+    if (!link.wasConnected || link.goneTimer) return;
+    link.goneTimer = setTimeout(() => {
+      if (this.links.get(link.peerId) !== link) return;
+      this.goneFor.add(link.peerId);
+      this.dropLink(link.peerId);
+    }, GONE_MS);
   }
 
   /** Spec §3: the side that offered the link restarts ICE, at most twice. */
@@ -338,6 +404,7 @@ export class GroupCallEngine {
     if (!link) return;
     this.links.delete(peerId);
     if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
+    if (link.goneTimer) clearTimeout(link.goneTimer);
     link.channel?.close();
     link.pc.close();
     if (link.audio) link.audio.srcObject = null;
@@ -387,14 +454,30 @@ export class GroupCallEngine {
 
   // MARK: media
 
-  private async prepareMedia(video: boolean) {
-    const stream = await this.gum({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 15, max: 30 } } : false,
-    });
+  /** False when the person hung up while the browser was still asking. */
+  private async prepareMedia(video: boolean, attempt: number): Promise<boolean> {
+    if (!this.deps.getUserMedia && !navigator.mediaDevices?.getUserMedia) throw new Error("This browser can't make calls. Use Chrome, Edge or Safari.");
+    const micId = this.deps.media?.().micId;
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(micId ? { deviceId: { ideal: micId } } : {}) };
+    let stream: MediaStream;
+    try {
+      stream = await this.gum({ audio, video: video ? { ...this.camera(), frameRate: { ideal: 15, max: 30 } } : false });
+    } catch (e) {
+      if (!video || attempt !== this.attempt) throw e;
+      stream = await this.gum({ audio, video: false }); // camera refused or missing: join by voice
+      this.state.set((s) => ({ ...s, cameraUnavailable: true }));
+    }
+    if (attempt !== this.attempt) { stream.getTracks().forEach((t) => t.stop()); return false; }
     this.audioTrack = stream.getAudioTracks()[0] ?? null;
     this.videoTrack = stream.getVideoTracks()[0] ?? null;
+    if (this.audioTrack) this.audioTrack.enabled = !this.state.get().muted; // muted before being added: still muted
     this.state.set((s) => ({ ...s, localStream: stream, cameraOn: video && !!this.videoTrack }));
+    return true;
+  }
+
+  private camera(): MediaTrackConstraints {
+    const id = this.deps.media?.().cameraId;
+    return { width: { ideal: 640 }, height: { ideal: 360 }, ...(id ? { deviceId: { ideal: id } } : {}) };
   }
 
   setMuted(muted: boolean) {
@@ -404,7 +487,9 @@ export class GroupCallEngine {
 
   async setCamera(on: boolean) {
     if (on && (!this.videoTrack || this.videoTrack.readyState === "ended")) {
-      const cam = await this.gum({ video: { width: { ideal: 640 }, height: { ideal: 360 } } });
+      let cam: MediaStream;
+      try { cam = await this.gum({ video: this.camera() }); } catch { this.state.set((s) => ({ ...s, cameraUnavailable: true })); return; }
+      if (!this.busy) { cam.getTracks().forEach((t) => t.stop()); return; } // the call ended while the browser was asking
       this.videoTrack = cam.getVideoTracks()[0];
       this.state.get().localStream?.addTrack(this.videoTrack);
     }
@@ -413,7 +498,7 @@ export class GroupCallEngine {
       this.state.get().localStream?.removeTrack(this.videoTrack);
       this.videoTrack = null;
     }
-    this.state.set((s) => ({ ...s, cameraOn: on, localStream: s.localStream ? new MediaStream(s.localStream.getTracks()) : null }));
+    this.state.set((s) => ({ ...s, cameraOn: on, cameraUnavailable: false, localStream: s.localStream ? new MediaStream(s.localStream.getTracks()) : null }));
     await this.pushVideoTrack();
   }
 
@@ -503,6 +588,8 @@ export class GroupCallEngine {
   private clearRing() { if (this.ringTimer) clearTimeout(this.ringTimer); this.ringTimer = null; }
 
   private finish(error: string | null) {
+    this.attempt++;
+    this.met = false;
     this.clearRing();
     if (this.statsTimer) clearInterval(this.statsTimer);
     this.statsTimer = null;
@@ -513,16 +600,25 @@ export class GroupCallEngine {
     this.lowSince = 0; this.goodSince = 0;
     this.state.set((s) => ({ ...s, status: "ended", error, localStream: null, peers: {} }));
     this.events.emit("ended", undefined);
-    setTimeout(() => { if (this.state.get().status === "ended") this.state.set(GROUP_IDLE); }, 1500);
+    const ended = this.attempt;
+    setTimeout(() => { if (this.attempt === ended && this.state.get().status === "ended") this.state.set(GROUP_IDLE); }, error ? 3500 : 1500);
   }
+}
+
+/** What the database says when it refuses, in words. Null when it's something else. */
+export function groupErrorText(msg: string): string | null {
+  if (/GROUP_FULL/.test(msg)) return "Group calls can have up to 4 people.";
+  if (/GROUP_ENDED|not in this call|not invited/.test(msg)) return "That call has ended.";
+  if (/GROUP_NO_INVITEES|GROUP_BLOCKED/.test(msg)) return "This person can't be added to a call.";
+  return null;
 }
 
 function errorText(e: unknown): string {
   const name = (e as { name?: string })?.name;
   const msg = String((e as { message?: string })?.message ?? e);
   if (name === "NotAllowedError") return "Allow microphone (and camera) access in your browser to call.";
-  if (/GROUP_FULL/.test(msg)) return "Group calls can have up to 4 people.";
-  if (/GROUP_ENDED/.test(msg)) return "That call has ended.";
-  if (/GROUP_NO_INVITEES/.test(msg)) return "Those people can't be added to a call.";
-  return msg || "The group call couldn't be started.";
+  if (name === "NotFoundError") return "No microphone or camera was found.";
+  const known = groupErrorText(msg);
+  if (known) return known;
+  return msg && !/^(TypeError|undefined)/.test(msg) ? msg : "The group call couldn't be started.";
 }

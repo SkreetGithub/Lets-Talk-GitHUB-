@@ -29,8 +29,10 @@ export function Shell({ me }: { me: Profile }) {
   useEffect(() => core.data.watchChats((c) => { setChats(c); setListError(false); }, 3000, () => setListError(true)), [core]);
   useEffect(() => {
     const vis = () => core.setVisible(document.visibilityState === "visible");
+    const closing = () => core.closing();
     document.addEventListener("visibilitychange", vis);
-    return () => document.removeEventListener("visibilitychange", vis);
+    window.addEventListener("pagehide", closing);
+    return () => { document.removeEventListener("visibilitychange", vis); window.removeEventListener("pagehide", closing); };
   }, [core]);
   useMessageAlerts(chats, (id) => { setSection("chats"); setChatId(id); });
 

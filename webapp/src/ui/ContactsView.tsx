@@ -27,7 +27,7 @@ export function ContactsPane({ selected, onSelect }: { selected: string | null; 
       <header className="pane-head">
         <h1>{t("Contacts")}</h1>
         <div className="head-actions">
-          {core.groupCallsEnabled && <button className="icon-btn" onClick={() => setGroup(true)} aria-label="New group call" title="New group call" data-tour="group"><Icon name="users" /></button>}
+          {core.groupCallsEnabled && <button className="icon-btn" onClick={() => setGroup(true)} aria-label={t("New group call")} title={t("New group call")} data-tour="group"><Icon name="users" /></button>}
           <button className="icon-btn" onClick={() => setQr(true)} aria-label={t("My QR Code")} title={t("My QR Code")}><Icon name="qr" /></button>
           <button className="icon-btn accent" onClick={() => setAdding(true)} aria-label={t("Add Contact")} title={t("Add Contact")}><Icon name="plus" /></button>
         </div>
@@ -46,7 +46,7 @@ export function ContactsPane({ selected, onSelect }: { selected: string | null; 
       </div>
       {adding && <AddContactModal onClose={() => setAdding(false)} onAdded={(c) => { setAdding(false); void reload(); onSelect(c); }} />}
       {qr && <MyQrModal onClose={() => setQr(false)} />}
-      {group && <PickPeople max={3} withKind title="New group call" onClose={() => setGroup(false)}
+      {group && <PickPeople max={3} withKind title={t("New group call")} onClose={() => setGroup(false)}
         onPick={async (ids, video) => { setGroup(false); try { await core.group.start(ids, video); } catch (e) { toast(errText(e), "error"); } }} />}
     </div>
   );

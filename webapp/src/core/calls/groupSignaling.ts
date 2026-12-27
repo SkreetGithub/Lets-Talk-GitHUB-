@@ -63,15 +63,37 @@ const mapMember = (r: Row): GroupMember => ({
 
 export class SupabaseGroupSignaling implements GroupSignalingApi {
   private announced = new Set<string>();
-  constructor(private supabase: SupabaseClient, private me: () => string | null, private kv: KeyValueStore) {}
+  /** Messages from the last time I was in a call, by call id: must not be replayed when I'm added back. */
+  private old = new Map<string, string[]>();
+  private token: string | null = null;
+  constructor(private supabase: SupabaseClient, private me: () => string | null, private kv: KeyValueStore, private server?: { url: string; anonKey: string }) {
+    supabase.auth.onAuthStateChange((_e, session) => { this.token = session?.access_token ?? null; });
+  }
+
+  /** The window is closing: say so in one last request that outlives the page. */
+  leaveNow(callId: string) {
+    if (!this.server || !this.token) return;
+    void fetch(`${this.server.url}/rest/v1/rpc/set_group_call_state`, {
+      method: "POST", keepalive: true, body: JSON.stringify({ p_call_id: callId, p_state: "left", p_language: null }),
+      headers: { apikey: this.server.anonKey, authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+    }).catch(() => {});
+  }
 
   /** Marks this install as group-capable (spec §1). Web has no push token. */
   async registerDevice(appVersion: string) {
     const me = this.me();
     if (!me) return;
-    let id = await this.kv.getItem(DEVICE_KEY);
-    if (!id) { id = uuid(); await this.kv.setItem(DEVICE_KEY, id); }
+    // One id per person on this computer: the row belongs to whoever made it, so the next person needs their own.
+    const key = `${DEVICE_KEY}.${me}`;
+    let id = await this.kv.getItem(key);
+    if (!id) { id = uuid(); await this.kv.setItem(key, id); }
     await this.supabase.from("group_call_devices").upsert({ device_id: id, user_id: me, platform: "web", app_version: appVersion, updated_at: new Date().toISOString() });
+  }
+
+  /** Signing out here: stop group calls from being offered to this computer. */
+  async unregisterDevice() {
+    const me = this.me(), id = me && (await this.kv.getItem(`${DEVICE_KEY}.${me}`));
+    if (id) await this.supabase.from("group_call_devices").delete().eq("device_id", id);
   }
 
   async createCall(invitees: string[], kind: "audio" | "video", fromCallId: string | null, language: string) {
@@ -86,6 +108,10 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
   }
 
   async setState(callId: string, state: Exclude<GroupMemberState, "invited">, language?: string) {
+    if (state === "joined") {
+      const { data } = await this.supabase.from("group_call_signals").select("id").eq("call_id", callId).eq("to_id", this.me());
+      this.old.set(callId, (data ?? []).map((r) => String(r.id)));
+    }
     const { data, error } = await this.supabase.rpc("set_group_call_state", { p_call_id: callId, p_state: state, p_language: language ?? null });
     if (error) throw error;
     return data === "ended" ? "ended" : "active";
@@ -112,12 +138,13 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
       const me = this.me();
       if (!me) return;
       const cutoff = new Date(Date.now() - INVITE_MAX_AGE_MS).toISOString();
-      const { data } = await this.supabase.from("group_call_participants").select("call_id")
+      const { data } = await this.supabase.from("group_call_participants").select("call_id, invited_at")
         .eq("user_id", me).eq("state", "invited").gte("invited_at", cutoff).limit(5);
       for (const r of data ?? []) {
         const id = String(r.call_id);
-        if (this.announced.has(id)) continue;
-        this.announced.add(id);
+        const invite = id + r.invited_at; // being added back to the same call is a new invite
+        if (this.announced.has(invite)) continue;
+        this.announced.add(invite);
         const roster = await this.roster(id);
         if (roster && !roster.endedAt) onInvite(roster);
       }
@@ -137,7 +164,7 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
   }
 
   watchSignals(callId: string, onSignal: (s: GroupSignal) => void): Unsubscribe {
-    const seen = new Set<string>();
+    const seen = new Set<string>(this.old.get(callId));
     return poll(500, async () => {
       const me = this.me();
       const { data } = await this.supabase.from("group_call_signals").select("*").eq("call_id", callId).eq("to_id", me).order("created_at").limit(500);

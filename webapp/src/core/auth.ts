@@ -151,7 +151,11 @@ export class AuthService {
     this.passwordRecovery.set(false);
   }
 
+  /** Runs while still signed in, just before signing out. */
+  beforeSignOut: () => Promise<void> = async () => {};
+
   async signOut() {
+    await this.beforeSignOut().catch(() => {});
     await this.setOnline(false).catch(() => {});
     await this.config.storage.removeItem(PROFILE_KEY);
     const { error } = await this.supabase.auth.signOut();

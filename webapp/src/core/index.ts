@@ -28,7 +28,7 @@ export type { SessionState } from "./auth";
 export type { CallState, CallStatus } from "./calls/callEngine";
 export type { LiveTranslationState, SpeechToText } from "./calls/liveTranslation";
 export type { GroupState, GroupPeerView, GroupStatus } from "./calls/groupEngine";
-export { GROUP_MAX } from "./calls/groupEngine";
+export { GROUP_MAX, groupErrorText } from "./calls/groupEngine";
 export type { GroupTranslationState, GroupLine } from "./calls/groupTranslation";
 export type { GroupMember } from "./calls/groupSignaling";
 export { NotOnLetTalkError } from "./data";
@@ -96,13 +96,15 @@ export class LetTalkCore {
 
     // Group calls (spec: docs/GROUP_CALLS_SPEC.md). Separate engine; the 1-on-1 engine only learns
     // that it shouldn't ring while a group call is on.
-    this.groupSignaling = new SupabaseGroupSignaling(this.supabase, () => this.auth.userId, config.storage);
+    this.groupSignaling = new SupabaseGroupSignaling(this.supabase, () => this.auth.userId, config.storage, { url: config.supabaseUrl, anonKey: config.supabaseAnonKey });
     this.group = new GroupCallEngine({
       signaling: this.groupSignaling,
       me: () => this.auth.userId,
       myLanguage: () => this.prefs.get().language,
       iceServers: () => this.calls.getIceServers(),
       otherCallBusy: () => this.calls.busy,
+      allowIncoming: () => this.calls.allowIncoming(),
+      media: () => this.prefs.get(),
     });
     this.calls.externalBusy = () => this.group.busy;
     this.groupLive = new GroupTranslation(this.group, this.backend, opts.speechToText ?? new WebSpeechToText(), {
@@ -118,7 +120,8 @@ export class LetTalkCore {
         const p = JSON.parse(text);
         if (p?.type === "group" && typeof p.call_id === "string" && !this.group.busy) {
           this.pendingUpgradePeer = this.calls.state.get().otherUserId;
-          void this.group.joinExisting(p.call_id, this.calls.state.get().cameraOn);
+          const c = this.calls.state.get();
+          void this.group.joinExisting(p.call_id, c.cameraOn, c.muted);
         }
       } catch { /* not ours */ }
     });
@@ -126,11 +129,18 @@ export class LetTalkCore {
     this.group.events.on("peerConnected", (peer) => {
       if (peer && peer === this.pendingUpgradePeer && this.calls.busy) { this.pendingUpgradePeer = null; void this.calls.hangUp(); }
     });
+    this.auth.beforeSignOut = async () => { if (this.groupCallsEnabled) await this.groupSignaling.unregisterDevice(); };
+    let groupWas = "idle", callWas = "idle", resumeLive = false; // only a call that has just connected turns translation on, so "off" stays off
     this.group.state.subscribe(() => {
       const g = this.group.state.get();
       const p = this.prefs.get();
-      if (g.status === "active" && p.translateCalls && this.translator.consent.get() && !this.groupLive.state.get().active) {
+      const started = g.status === "active" && groupWas !== "active";
+      groupWas = g.status;
+      if (started && this.live.state.get().active) { this.live.stop(); resumeLive = true; } // moving from a one-to-one call: a browser only listens for one thing at a time
+      if (g.status === "ended" && resumeLive) { resumeLive = false; if (this.calls.state.get().status === "connected") this.live.start(); } // it didn't work out: back to the one-to-one call
+      if (started && p.translateCalls && this.translator.consent.get() && !this.groupLive.state.get().active) {
         this.groupLive.setSpeakAloud(p.speakTranslations);
+        this.groupLive.setMuted(g.muted);
         this.groupLive.start();
       }
     });
@@ -164,7 +174,9 @@ export class LetTalkCore {
     this.calls.state.subscribe(() => {
       const st = this.calls.state.get().status;
       const p = this.prefs.get();
-      if (st === "connected" && p.translateCalls && this.translator.consent.get() && !this.live.state.get().active) {
+      const started = st === "connected" && callWas !== "connected" && callWas !== "reconnecting";
+      callWas = st;
+      if (started && p.translateCalls && this.translator.consent.get() && !this.live.state.get().active) {
         this.live.setMyLanguage(p.language);
         this.live.setSpeakAloud(p.speakTranslations);
         this.live.start();
@@ -246,17 +258,24 @@ export class LetTalkCore {
     for (const id of [c.otherUserId, userId]) {
       if (!ok.includes(id.toLowerCase())) {
         const p = await this.data.profile(id);
-        throw new Error(`${p?.name ?? "This person"} needs the latest Let Talk to join group calls.`);
+        throw new Error(`${p?.name ?? "Let Talk User"} needs the latest Let Talk to join group calls.`);
       }
     }
     const partner = c.otherUserId;
-    const callId = await this.group.start([partner, userId], c.cameraOn, c.call.id);
+    const callId = await this.group.start([partner, userId], c.cameraOn, c.call.id, c.muted);
+    if (!callId) return;
     this.pendingUpgradePeer = partner;
     this.calls.sendData(JSON.stringify({ type: "group", call_id: callId }));
     setTimeout(() => {
       const joined = this.group.state.get().members.some((m) => m.userId === partner && m.state === "joined");
-      if (!joined && this.pendingUpgradePeer === partner) { this.pendingUpgradePeer = null; void this.group.leave(); }
+      if (!joined && this.pendingUpgradePeer === partner) { this.pendingUpgradePeer = null; void this.group.leave("Couldn't add people right now."); }
     }, 15_000);
+  }
+
+  /** The window is closing. */
+  closing() {
+    const g = this.group.state.get();
+    if (g.callId && (g.status === "active" || g.status === "joining")) this.groupSignaling.leaveNow(g.callId);
   }
 
   /** Mute the call AND live translation together (iOS behaviour). */

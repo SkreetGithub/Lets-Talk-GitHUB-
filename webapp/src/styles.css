@@ -426,6 +426,9 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 .grid-tiles.g1 { grid-template-columns: 1fr; }
 .grid-tiles.g2 { grid-template-columns: 1fr 1fr; }
 .grid-tiles.g4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.grid-tiles.g3 { grid-template-columns: repeat(4, 1fr); }
+.grid-tiles.g3 .tile { grid-column: span 2; }
+.grid-tiles.g3 .tile:last-child { grid-column: 2 / span 2; }
 .tile { position: relative; border-radius: 20px; overflow: hidden; background: rgba(255,255,255,.07); border: 2px solid transparent; min-height: 0; display: grid; transition: border-color .2s, box-shadow .2s; }
 .tile video { width: 100%; height: 100%; object-fit: cover; background: #000; }
 .tile video.mirror { transform: scaleX(-1); }

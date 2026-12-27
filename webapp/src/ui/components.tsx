@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useMediaUrl, useCore, useStore } from "./hooks";
 import { Icon } from "./icons";
 import { t, currentLanguage } from "../i18n";
-import { Store } from "../core";
+import { Store, groupErrorText } from "../core";
 
 const hues = [38, 265, 205, 15, 150, 320];
 
@@ -70,6 +70,10 @@ export const errText = (e: unknown) => {
   if (m && /failed to fetch|networkerror|load failed|network request failed|failed to send a request/i.test(m)) return t("Please check your connection and try again.");
   if (m && /invalid login credentials/i.test(m)) return t("That email and password don't match. Check them and try again.");
   if (m && /already registered|already exists/i.test(m)) return t("There's already an account with that email. Sign in instead.");
+  const oldApp = m?.match(/^(.*) needs the latest Let Talk to join group calls\.$/);
+  if (oldApp) return t("{0} needs the latest Let Talk to join group calls.", oldApp[1]);
+  const group = m && groupErrorText(m);
+  if (group) return t(group);
   const notHere = m?.match(/^(.*) isn't on Let Talk yet\.$/);
   if (notHere) return t("{0} isn't on Let Talk yet.", notHere[1]);
   if (m?.startsWith("The server returned an error")) return t("The server returned an error. Please try again.");
