@@ -16,6 +16,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.demo.DemoBackend
 import com.upappllc.lettalk.ui.tour.Tour
 import org.junit.After
@@ -131,6 +132,8 @@ class DemoWalkthroughTest {
     fun demoWalkthrough() {
         // The first-run tour shows once per user: make sure it shows in this run.
         Tour.resetSeen(context, DemoBackend.ME)
+        // Starts at Sign In, whatever ran before it in this process.
+        instrumentation.runOnMainSync { Demo.disable() }
         // Launch in demo mode.
         context.startActivity(
             Intent(context, MainActivity::class.java)

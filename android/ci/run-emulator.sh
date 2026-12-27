@@ -18,7 +18,7 @@ timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.Permiss
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.
 for p in RECORD_AUDIO CAMERA READ_CONTACTS; do
   adb shell pm revoke com.upappllc.lettalk android.permission.$p
-  adb shell pm clear-permission-flags com.upappllc.lettalk android.permission.$p user-set user-fixed 2>/dev/null
+  adb shell pm clear-permission-flags com.upappllc.lettalk android.permission.$p user-set user-fixed >/dev/null 2>&1   # Android 11 has no such command
 done
 timeout 400 adb shell am instrument -w -e class com.upappllc.lettalk.PermissionRefusedTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/refused.txt"
 # Screenshots are in the app's private files (debug build, so run-as can read them).

@@ -46,6 +46,7 @@ private val Light = lightColorScheme(
 
 private val Dark = darkColorScheme(
     primary = Color(0xFF4C8DF8),
+    onPrimary = Color(0xFF00142E),   // the default purple was hard to read on the blue buttons
     secondary = Color(0xFFB07CF0),
     background = Color(0xFF000000),
     surface = Color(0xFF1C1C1E),

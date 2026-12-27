@@ -292,7 +292,8 @@ class FailureTest {
     @Test
     fun signUpGoesOnAfterLosingTheInternet() {
         open()
-        see("Don't have an account").click()
+        find(By.text("Sign In"), "Sign In")
+        scrollFor(By.textContains("Don't have an account"), "Sign Up").click()   // below the fold on a small phone
         see("Create your account")
         shot("sign_up")
         fields(1)[0].text = "New Person"
