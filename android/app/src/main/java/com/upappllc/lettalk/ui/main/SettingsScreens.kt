@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
@@ -139,6 +142,9 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
     val context = LocalContext.current
     val profile = AppState.profile
 
+    // The phone's Back goes from a Settings page to Settings, not out of the app.
+    BackHandler(enabled = page != null) { page = null }
+
     when (page) {
         "language" -> { LanguagePage(onBack = { page = null }); return }
         "number" -> { MyNumberPage(onBack = { page = null }, onChange = onChangeNumber); return }
@@ -250,7 +256,7 @@ fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) 
             )
         }
     ) { p ->
-        Column(Modifier.padding(p).fillMaxSize().verticalScroll(rememberScrollState())) { content() }
+        Column(Modifier.padding(p).consumeWindowInsets(p).imePadding().fillMaxSize().verticalScroll(rememberScrollState())) { content() }
     }
 }
 

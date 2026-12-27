@@ -190,6 +190,13 @@ class DemoWalkthroughTest {
         textContains("My Let Talk Number")
         shot("settings")
 
+        // 6b. The phone's Back from a Settings page returns to Settings (it used to close the app).
+        textContains("Audio & Video").click()
+        device.wait(Until.gone(By.textContains("My Let Talk Number")), 5_000)
+        shot("settings_audio_video")
+        device.pressBack()
+        textContains("My Let Talk Number")
+
         // 7. Language switch to Arabic (right-to-left) and back
         textContains("Language & Translation").click()
         scrollTo(By.textContains("العربية"), "Arabic").click()

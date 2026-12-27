@@ -90,7 +90,7 @@ class ReadyService : Service() {
             this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Let Talk")
             .setContentText("Ready for calls")
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -272,7 +272,7 @@ object MessageNotifier {
                 .createNotificationChannel(NotificationChannel(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH))
         }
         val n = NotificationCompat.Builder(context, MESSAGES)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
             .setContentText(body)
             .setAutoCancel(true)

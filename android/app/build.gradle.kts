@@ -29,25 +29,46 @@ val supabaseAnonKey = clientValue("LETTALK_SUPABASE_ANON_KEY")
 
 android {
     namespace = "com.upappllc.lettalk"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.upappllc.lettalk"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
+        targetSdk = 36        // Google Play: new apps must target Android 16
+        versionCode = 3
         versionName = "1.0"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
         buildConfigField("boolean", "FCM_ENABLED", fcmEnabled.toString())
         // Group calls (up to 4) need docs/NOT_APPLIED_09_group_calls.sql on the server: off by default.
         buildConfigField("boolean", "GROUP_CALLS", clientValue("LETTALK_GROUP_CALLS", "false").equals("true", true).toString())
+        // The sample-data mode can only be opened in test builds. The store version ignores it unless
+        // CI builds a throwaway copy with LETTALK_DEMO_ALLOWED=true to check that it opens.
+        buildConfigField("boolean", "DEMO_ALLOWED", clientValue("LETTALK_DEMO_ALLOWED", "false").equals("true", true).toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // The upload key belongs to the owner and never lives in this repo (android/SIGNING.md).
+    // With no key set, the store bundle stays unsigned.
+    val uploadKey = System.getenv("LETTALK_UPLOAD_KEYSTORE").orEmpty()
+    signingConfigs {
+        if (uploadKey.isNotEmpty()) create("upload") {
+            storeFile = file(uploadKey)
+            storePassword = System.getenv("LETTALK_UPLOAD_STORE_PASSWORD")
+            keyAlias = System.getenv("LETTALK_UPLOAD_KEY_ALIAS") ?: "upload"
+            keyPassword = System.getenv("LETTALK_UPLOAD_KEY_PASSWORD") ?: System.getenv("LETTALK_UPLOAD_STORE_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("upload")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        debug {
+            buildConfigField("boolean", "DEMO_ALLOWED", "true")
         }
     }
     compileOptions {
@@ -96,7 +117,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // Calls (same WebRTC as the iPhone app, Google's libwebrtc).
-    implementation("io.getstream:stream-webrtc-android:1.1.1")
+    implementation("io.getstream:stream-webrtc-android:1.3.10")
     // Optional Google push wake-up (inactive unless google-services.json is added). Nothing is stored in Firebase.
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-messaging")

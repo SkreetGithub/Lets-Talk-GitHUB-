@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         // Demo mode (emulator tests / showing the app without a server): only with this launch extra.
-        if (intent?.getBooleanExtra("lettalk_demo", false) == true) Demo.enable(applicationContext)
+        if (BuildConfig.DEMO_ALLOWED && intent?.getBooleanExtra("lettalk_demo", false) == true) Demo.enable(applicationContext)
         intent?.getStringExtra("open_chat")?.let { AuthCallback.openChat = it }
         val data = intent?.data
         if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data

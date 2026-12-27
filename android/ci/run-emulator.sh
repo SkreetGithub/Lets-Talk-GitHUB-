@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: run-emulator.sh <apks dir> <out dir> <true|false: also check the shrunk store code>
+# Waits for a calm home screen first ("booted" is not "ready" on Android 16), then runs the tests.
+set -uo pipefail
+APKS="$1"; OUT="$2"; mkdir -p "$OUT"; A=0; B=0
+for i in $(seq 1 36); do
+  LOAD=$(adb shell cat /proc/loadavg 2>/dev/null | cut -d. -f1 | tr -d '\r')
+  FOCUS=$(adb shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r')
+  echo "settling $i: load=$LOAD $FOCUS"
+  case "$FOCUS" in *auncher*) [ "${LOAD:-99}" -lt 6 ] && break;; esac
+  sleep 5
+done
+echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), memory page $(adb shell getconf PAGE_SIZE | tr -d '\r') bytes"
+adb install -r -g "$(find "$APKS" -name app-debug.apk | head -1)"
+adb install -r -g "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
+adb logcat -c || true
+timeout 1500 adb shell am instrument -w com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+# Screenshots are in the app's private files (debug build, so run-as can read them).
+adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
+adb logcat -d > "$OUT/logcat.txt" || true
+if ! grep -qE "^OK \([0-9]+ tests?\)" "$OUT/instrumentation.txt" || grep -q "FAILURES!!!" "$OUT/instrumentation.txt"; then
+  A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80
+fi
+if [ "$3" = true ]; then python3 ci/store-code-check.py "$(find "$APKS" -name store-check.apk | head -1)" "$OUT" || B=1; fi
+bash ci/print-shots.sh "$OUT" "api$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+echo "RESULT app-tests=$([ $A = 0 ] && echo PASS || echo FAIL) store-code=$([ "$3" != true ] && echo SKIPPED || ([ $B = 0 ] && echo PASS || echo FAIL))"
+exit $((A || B))

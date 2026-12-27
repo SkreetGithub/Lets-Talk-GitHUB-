@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Opens the shrunk (R8) store code with sample data and the network off, walks through the main
+screens, then taps at random. Proves it starts and doesn't crash. It does NOT prove real sign-in or calls."""
+import os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+APK, OUT = sys.argv[1], sys.argv[2]
+PKG = "com.upappllc.lettalk"
+os.makedirs(OUT, exist_ok=True)
+
+def adb(*a, **k):
+    return subprocess.run(["adb", *a], capture_output=True, text=True, **k)
+
+def shot(name):
+    with open(f"{OUT}/s_{name}.png", "wb") as f:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f)
+
+def stop(why):
+    shot("FAILED")
+    log = adb("logcat", "-d").stdout
+    print("\n".join(l for l in log.splitlines() if "AndroidRuntime" in l or "libc" in l and "Fatal" in l)[:6000])
+    print(f"::error::Store code check: {why}")
+    sys.exit(1)
+
+def nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    x = adb("shell", "cat", "/sdcard/ui.xml").stdout
+    try:
+        return list(ET.fromstring(x[x.index("<?xml"):]).iter("node"))
+    except Exception:
+        return []
+
+def find(what, timeout=30, cls=None, index=0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if not adb("shell", "pidof", PKG).stdout.strip():
+            stop(f"closed while waiting for {what}")
+        hits = [n for n in nodes() if (n.get("class") == cls if cls else what in (n.get("text"), n.get("content-desc")) or
+                (what.endswith("*") and what[:-1] in (n.get("text", "") + "|" + n.get("content-desc", ""))))]
+        if len(hits) > index:
+            return hits[index]
+        time.sleep(1)
+    stop(f"didn't find '{what}'")
+
+def tap(what, **k):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(what, **k).get("bounds")))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    time.sleep(1)
+
+for p in (PKG + ".test", PKG):
+    adb("uninstall", p)
+adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable")
+r = adb("install", "-g", APK)
+if "Success" not in r.stdout:
+    stop("did not install: " + r.stdout + r.stderr)
+adb("logcat", "-c")
+adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity", "--ez", "lettalk_demo", "true")
+FIELD = "android.widget.EditText"
+tap("email", cls=FIELD); adb("shell", "input", "text", "demo@lettalk.app")
+tap("password", cls=FIELD, index=1); adb("shell", "input", "text", "demo1234")
+shot("1_sign_in_keyboard")
+adb("shell", "input", "keyevent", "111"); time.sleep(1)   # Esc closes the keyboard, never the app
+tap("Sign In")
+tap("Skip")
+tap("Maria Lopez*")
+find("Show Original*"); shot("2_chat")
+tap("Voice Call"); find("Connected*"); shot("3_call")
+tap("End call")
+mk = adb("shell", "monkey", "-p", PKG, "-s", "7", "--throttle", "150", "--pct-syskeys", "0", "--pct-appswitch", "0", "1500")
+shot("4_after_random_taps")
+log = adb("logcat", "-d").stdout
+if mk.returncode or "// CRASH" in mk.stdout or "// NOT RESPONDING" in mk.stdout or "FATAL EXCEPTION" in log:
+    print(mk.stdout[-3000:]); stop("crashed or froze during random taps")
+print("STORE CODE CHECK: PASS (opened, signed in to sample data, chat, demo call, 1500 random taps)")

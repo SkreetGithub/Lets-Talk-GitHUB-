@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -122,6 +123,7 @@ fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> U
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 32.dp)
         ) {
@@ -239,7 +241,7 @@ fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> U
     val scope = rememberCoroutineScope()
 
     AuthBackground {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             StepHeader(step = 1, title = "Your details")
             Column(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -370,7 +372,7 @@ fun NumberPickerScreen(onDone: () -> Unit, changing: Boolean = false, onCancel: 
     }
 
     AuthBackground {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             if (changing) {
                 Row(Modifier.padding(horizontal = 8.dp)) {
                     TextButton(onClick = { onCancel?.invoke() }) { Text(t("Cancel"), color = Color.White) }

@@ -49,7 +49,7 @@ object IncomingCallNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(appContext, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(callerName)
             .setContentText(if (video) "Video Call" else "Voice Call")
             .setPriority(NotificationCompat.PRIORITY_MAX)

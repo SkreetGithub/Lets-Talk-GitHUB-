@@ -7,9 +7,17 @@ on:
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: android
@@ -21,55 +29,101 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
-      - name: Build test app (APK)
+          gradle-version: '8.14.3'
+      - name: Build test app and its UI tests
         # Public client key only (same value the iPhone app ships). Add it in GitHub:
         # Settings > Secrets and variables > Actions > LETTALK_SUPABASE_ANON_KEY. Without it the app
         # builds but shows "Server key missing" on the sign-in screen.
         env:
           LETTALK_SUPABASE_ANON_KEY: ${{ secrets.LETTALK_SUPABASE_ANON_KEY }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: LetTalk-android-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      # The shrunk store code with sample data, signed with a throwaway key made here, so it can never be
+      # mistaken for or uploaded as the real store file. Opened on the emulator below.
+      - name: Build the store code for the opening check (sample data, throwaway key)
+        run: |
+          gradle assembleRelease -PLETTALK_DEMO_ALLOWED=true --no-daemon --stacktrace
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storepass throwaway -keypass throwaway -alias t -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI throwaway"
+          mkdir -p check
+          "$BT/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk check/aligned.apk
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --out check/store-check.apk check/aligned.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk check/
+          rm check/aligned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-emulator-do-not-publish
+          path: android/check/*.apk
+          retention-days: 3
+      # The file Google Play takes. Signed only when the owner has added his upload key as secrets (android/SIGNING.md).
+      - name: Build the store bundle
+        env:
+          LETTALK_SUPABASE_ANON_KEY: ${{ secrets.LETTALK_SUPABASE_ANON_KEY }}
+          KEY_B64: ${{ secrets.LETTALK_UPLOAD_KEYSTORE_BASE64 }}
+          LETTALK_UPLOAD_STORE_PASSWORD: ${{ secrets.LETTALK_UPLOAD_STORE_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            export LETTALK_UPLOAD_KEYSTORE="$RUNNER_TEMP/upload.jks"
+          fi
+          gradle bundleRelease --no-daemon --stacktrace
+          rm -f "$RUNNER_TEMP/upload.jks"
+          if [ -n "$KEY_B64" ]; then jarsigner -verify app/build/outputs/bundle/release/*.aab | grep "jar verified"; else echo "STORE BUNDLE: UNSIGNED (no upload key set)"; fi
+          if [ -n "$LETTALK_SUPABASE_ANON_KEY" ]; then echo "SERVER KEY: present"; else echo "SERVER KEY: MISSING (the app can't sign in)"; fi
+          ls -la app/build/outputs/bundle/release
+      - name: Check native libraries for 16 KB memory pages (Google Play rule)
+        run: bash ci/check-16kb.sh app/build/outputs/bundle/release/*.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LetTalk-store-bundle
+          path: |
+            android/app/build/outputs/bundle/release/*.aab
+            android/app/build/outputs/mapping/release/mapping.txt
 
-  # Prototype test run: boots an Android emulator, installs the app and walks through it in DEMO
-  # MODE (no server, no key), saving a screenshot of every screen.
+  # Boots Android emulators and walks through the app in DEMO MODE (no server, no key), saving a
+  # screenshot of every screen. Android 16 also opens the shrunk store code.
   emulator-test:
+    name: Emulator tests (Android API ${{ matrix.api }}${{ matrix.pages }})
+    needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, target: google_apis, profile: '', store: 'false', pages: '' }
+          - { api: 36, target: google_apis, profile: pixel_6, store: 'true', pages: '' }
     defaults:
       run:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+          name: for-emulator-do-not-publish
+          path: android/apks
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build app and UI tests
-        run: gradle assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
-      - name: Run the demo walkthrough on an emulator
+      - name: Run the tests on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
+          api-level: ${{ matrix.api }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           working-directory: android
-          script: bash tools/emulator-test.sh
+          script: bash ci/run-emulator.sh apks build/emulator-screens ${{ matrix.store }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: LetTalk-android-screenshots
+          name: LetTalk-android-screenshots-api${{ matrix.api }}
           path: android/build/emulator-screens
