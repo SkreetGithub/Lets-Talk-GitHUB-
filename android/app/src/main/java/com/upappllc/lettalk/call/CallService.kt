@@ -44,6 +44,8 @@ class CallService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         runCatching { ServiceCompat.startForeground(this, ID, notification, type) }
             .onFailure { stopSelf() }
+        if (starting > 0) starting--
+        if (!wanted && starting == 0) stopSelf()     // hung up before the service was up
         return START_NOT_STICKY
     }
 
@@ -51,14 +53,22 @@ class CallService : Service() {
         private const val CHANNEL = "lettalk_calls"
         private const val ID = 4201
 
+        // Main thread only. Android closes the whole app when a foreground service is stopped before it has
+        // shown its notification, so a hang-up right after the start waits for onStartCommand.
+        private var wanted = false
+        private var starting = 0
+
         fun start(context: Context, name: String) {
+            wanted = true
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, CallService::class.java).putExtra("name", name))
+                starting++
             }
         }
 
         fun stop(context: Context) {
-            runCatching { context.stopService(Intent(context, CallService::class.java)) }
+            wanted = false
+            if (starting == 0) runCatching { context.stopService(Intent(context, CallService::class.java)) }
         }
     }
 }

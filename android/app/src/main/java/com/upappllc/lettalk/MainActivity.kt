@@ -308,7 +308,7 @@ fun LetTalkApp() {
             val close = { CallManager.errorMessage = null; GroupCallManager.problem = null }
             AlertDialog(
                 onDismissRequest = close,
-                title = { Text(t("Can't Start Call")) },
+                title = { Text(t(if (CallManager.errorMessage != null && CallManager.wasLost) "Call Failed" else "Can't Start Call")) },
                 text = { Text(callError) },
                 confirmButton = { TextButton(onClick = close) { Text(t("OK")) } }
             )

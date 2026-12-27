@@ -8,6 +8,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.UiDevice
 import com.upappllc.lettalk.call.CallManager
+import com.upappllc.lettalk.call.CallStatus
+import com.upappllc.lettalk.call.Signaling
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Profile
 import com.upappllc.lettalk.demo.Demo
@@ -618,5 +620,61 @@ class GroupCallRealTest {
         ui { app.startNew(listOf(ben), video = false) }
         until("a clear message") { status() == GroupStatus.Idle && ui { app.problem } == "Couldn't start the group call. Please try again." }
         shot("07_could_not_start")
+    }
+
+    // ================================================================= "Add person": a 1-on-1 call becomes a group call
+
+    private val calls = CallWorld(names)
+
+    private fun oneToOneWithAna(): Pair<CallPerson, String> {
+        ui { CallManager.server = calls.client(me); CallManager.startCall(ana, "Ana Ruiz", null, false) }
+        val id = ui { CallManager.call }!!.id
+        until("the 1-on-1 call on the server") { calls.status(id) == "initiated" }
+        val p = CallPerson(ana, calls)
+        p.answer(id)
+        until("talking 1-on-1") { ui { CallManager.status } == CallStatus.Connected && p.connected }
+        return p to id
+    }
+
+    private fun assertMoved(a: Person, oneToOne: String) {
+        assertTalking(a)
+        until("the 1-on-1 call is over") { calls.status(oneToOne) == "ended" && ui { CallManager.status } == CallStatus.Idle }
+        assertEquals(GroupStatus.InCall, status())
+        assertNull(ui { CallManager.errorMessage })
+        val service = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.any { it.id == 4201 }
+        assertTrue("the microphone service keeps running for the group call", service)
+        Thread.sleep(3000)
+        assertTalking(a)
+    }
+
+    /** I add Ben during a call with Ana: we both move, Ben is rung, the old call ends. */
+    @Test
+    fun iAddAPersonToACall() {
+        val a = Person(ana); val b = Person(ben)
+        val (old, id) = oneToOneWithAna()
+        try {
+            ui { app.upgradeFromOneToOne(ben, "Ben Cole") }
+            until("Ana is told where to go") { old.last("group") != null }
+            val group = old.last("group")!!.getString("call_id")
+            a.join(group)
+            assertMoved(a, id)
+            b.join(group)
+            assertTalking(b)
+            shot("08_added_a_person")
+        } finally { old.stop(); ui { CallManager.hangUp() }; Thread.sleep(1500); ui { CallManager.server = Signaling } }
+    }
+
+    /** Ana adds Ben: my phone moves by itself, without ringing. */
+    @Test
+    fun sheAddsAPersonToOurCall() {
+        val a = Person(ana)
+        val (old, id) = oneToOneWithAna()
+        try {
+            val group = a.host(listOf(me, ben))
+            old.say(JSONObject().put("type", "group").put("call_id", group))
+            assertTalking(a)
+            old.hangUp()                                       // her phone ends the old call once we're connected
+            assertMoved(a, id)
+        } finally { old.stop(); ui { CallManager.hangUp() }; Thread.sleep(1500); ui { CallManager.server = Signaling } }
     }
 }

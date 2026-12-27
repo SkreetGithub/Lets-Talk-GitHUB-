@@ -121,6 +121,7 @@ class LetTalkConnection(val callId: String) : Connection() {
     override fun onShowIncomingCallUi() {
         if (group) { IncomingCallNotifier.show(GroupCallManager.hostName, GroupCallManager.kind == "video", callId); return }
         val c = CallManager.call ?: return
+        if (c.id != callId || CallManager.status != CallStatus.Incoming) return     // answered or over before Android got here
         IncomingCallNotifier.show(c.otherName, c.isVideo, c.id)
     }
 
@@ -159,7 +160,7 @@ class LetTalkConnectionService : ConnectionService() {
         val callId = Telecom.callIdOf(request) ?: return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
         // The call may already have ended before Telecom got here.
         val isGroup = callId.startsWith("group:")
-        if (if (isGroup) !GroupCallManager.isBusy else CallManager.status in setOf(CallStatus.Idle, CallStatus.Ended, CallStatus.Failed)) {
+        if (if (isGroup) !GroupCallManager.isBusy else CallManager.status in setOf(CallStatus.Idle, CallStatus.Ended, CallStatus.Failed) || CallManager.call?.id != callId) {
             return Connection.createCanceledConnection()
         }
         val name = request?.extras?.getString("name") ?: (if (isGroup) GroupCallManager.hostName else CallManager.call?.otherName) ?: "Let Talk"

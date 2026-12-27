@@ -1,17 +1,19 @@
 package com.upappllc.lettalk.call
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import com.upappllc.lettalk.data.AppState
-import com.upappllc.lettalk.data.Db
-import com.upappllc.lettalk.data.Supa
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.group.GroupFlag
@@ -24,7 +26,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
@@ -74,6 +75,14 @@ data class ActiveCall(
 object CallManager {
     private const val TAG = "LetTalkCall"
     private const val RING_TIMEOUT_MS = 45_000L
+    /** Answered, but the two phones can't reach each other. */
+    private const val CONNECT_TIMEOUT_MS = 30_000L
+    /** A lost connection is kept (and repaired) this long before the call ends. */
+    private const val LOST_MS = 40_000L
+
+    /** Supabase in the app; an in-memory server in the emulator tests. */
+    @VisibleForTesting
+    internal var server: CallServer = Signaling
 
     var status by mutableStateOf(CallStatus.Idle)
         private set
@@ -90,6 +99,9 @@ object CallManager {
     var connectedAt by mutableStateOf<Long?>(null)
         private set
     var errorMessage by mutableStateOf<String?>(null)
+    /** The error is about a call that was already going, not one that couldn't start. */
+    var wasLost by mutableStateOf(false)
+        private set
 
     /** Bumped when a video track arrives, so the call screen re-attaches its renderers. */
     var tracksVersion by mutableStateOf(0)
@@ -118,7 +130,16 @@ object CallManager {
     private var capturing = false
 
     private var activeCallId: String? = null
+    /** Goes up whenever a call starts or ends, so slow answers and late events for an old call are ignored. */
+    private var session = 0
     private var hasRemoteDescription = false
+    private var remoteOffer: String? = null
+    /** My candidates wait here until my offer/answer is on the server. */
+    private var sdpSent = false
+    private val outbox = mutableListOf<IceCandidate>()
+    private var iceFailed = false
+    private var lastServerOk = 0L
+    private var lostJob: Job? = null
     private val pendingCandidates = mutableListOf<IceCandidate>()
     private val processedSignals = mutableSetOf<String>()
     private val handledIncoming = mutableSetOf<String>()
@@ -166,16 +187,8 @@ object CallManager {
         if (incomingJob?.isActive == true) return
         incomingJob = scope.launch {
             while (isActive) {
-                if (Supa.userId != null && !isBusy && !GroupCallManager.isBusy) {
-                    runCatching { Signaling.incomingCalls() }.getOrNull()?.forEach { row ->
-                        if (row.id in handledIncoming) return@forEach
-                        handledIncoming += row.id
-                        if (Signaling.isBlocked(row.callerId)) {
-                            runCatching { Signaling.reject(row.id) }
-                        } else if (!isBusy) {
-                            showIncoming(row)
-                        }
-                    }
+                if (server.myId != null && !Demo.on && !isBusy && !GroupCallManager.isBusy) {
+                    runCatching { server.incomingCalls() }.getOrNull()?.forEach { ring(it) }
                 }
                 delay(1500)
             }
@@ -187,8 +200,17 @@ object CallManager {
         incomingJob = null
     }
 
-    private suspend fun showIncoming(row: CallRow) {
-        val p = Db.profiles(listOf(row.callerId))[row.callerId]
+    /** Rings for this call once, unless the caller is blocked or I'm in another call. */
+    private suspend fun ring(row: CallRow) {
+        if (row.id in handledIncoming || isBusy || GroupCallManager.isBusy) return
+        handledIncoming += row.id
+        if (row.callerId in AppState.blocked || server.isBlocked(row.callerId)) {
+            tellServer { server.reject(row.id) }
+            return
+        }
+        val p = runCatching { server.profile(row.callerId) }.getOrNull()
+        // Another call may have started while we asked for the name: this one rings later if it still can.
+        if (isBusy || GroupCallManager.isBusy) { handledIncoming -= row.id; return }
         resetState()
         activeCallId = row.id
         call = ActiveCall(row.id, row.callerId, p?.name ?: "Let Talk User", p?.photoUrl, row.isVideo, incoming = true)
@@ -199,57 +221,106 @@ object CallManager {
         IncomingCallNotifier.show(call?.otherName ?: "Let Talk", row.isVideo, row.id)
         Telecom.reportIncoming(row.id, call?.otherName ?: "Let Talk", row.isVideo)
         watchCall(row.id)
-        startTimeout(row.id) { finish(CallStatus.Ended) }
+        startTimeout(RING_TIMEOUT_MS) { finish(CallStatus.Ended) }
     }
 
     /** Incoming call reported by ReadyService (Realtime) or a notification tap: ring now. */
     fun onIncomingPush(callId: String) {
         scope.launch {
-            if (call?.id == callId || isBusy || callId in handledIncoming) return@launch
-            val row = runCatching { Signaling.call(callId) }.getOrNull() ?: return@launch
-            if (row.status != "initiated") return@launch
-            handledIncoming += row.id
-            showIncoming(row)
+            if (callId in handledIncoming || isBusy) return@launch
+            val row = runCatching { server.call(callId) }.getOrNull() ?: return@launch
+            if (row.status == "initiated" && row.calleeId == server.myId) ring(row)
         }
     }
 
     // ------------------------------------------------------------------ Outgoing
 
     fun startCall(otherUserId: String, otherName: String, otherPhoto: String?, isVideo: Boolean) {
-        if (isBusy) { errorMessage = "You're already in a call."; return }
-        if (otherUserId.lowercase() == Supa.userId) { errorMessage = "You can't call your own number."; return }
+        if (isBusy || GroupCallManager.isBusy) { wasLost = false; errorMessage = "You're already in a call."; return }
+        if (otherUserId.lowercase() == server.myId) { wasLost = false; errorMessage = "You can't call your own number."; return }
         if (Demo.on) { demoCall(otherUserId, otherName, otherPhoto, isVideo); return }
+        // Everything up to here happens at once: a second tap must not start a second call.
+        resetState()
+        val id = server.newCallId()
+        activeCallId = id
+        call = ActiveCall(id, otherUserId.lowercase(), otherName, otherPhoto, isVideo, incoming = false)
+        videoOn = isVideo
+        remoteVideoOn = isVideo
+        status = CallStatus.Initiating
+        setSpeaker(isVideo || AppState.speakerMode)
+        val s = session
+        scope.launch { dial(id, otherUserId.lowercase(), otherName, isVideo, s) }
+    }
+
+    private suspend fun dial(id: String, otherId: String, otherName: String, isVideo: Boolean, s: Int) {
+        var asked = false
+        try {
+            val config = server.iceConfiguration()
+            if (s != session) return                         // hung up before anything was sent
+            asked = true
+            server.createCall(id, otherId, isVideo)
+            if (s != session) { tellServer { server.end(id) }; return }     // hung up meanwhile: stop their ringing
+            scope.launch { runCatching { server.wakeCallee(id, otherId, isVideo, AppState.profile?.name ?: "Let Talk") } }
+            startTimeout(RING_TIMEOUT_MS) {
+                tellServer { server.markMissed(id) }
+                finish(CallStatus.Ended)
+            }
+            CallService.start(appContext, otherName)
+            Telecom.placeOutgoing(id, otherName, isVideo)
+            createPeer(config)
+            createTracks()
+            createDataChannel()
+            listenForSignals(id)
+            watchCall(id)
+            sendOffer(id, s, iceRestart = false)
+        } catch (e: Exception) {
+            Log.w(TAG, "startCall failed", e)
+            // The request may have arrived even though its answer got lost.
+            if (asked) tellServer { server.end(id) }
+            if (s == session) fail("The call couldn't be started. Check your internet and try again.")
+        }
+    }
+
+    private suspend fun sendOffer(id: String, s: Int, iceRestart: Boolean) {
+        sdpSent = false
+        val offer = createSdp(offer = true, iceRestart = iceRestart)
+        if (s != session) return
+        setLocal(offer)
+        if (s != session) return
+        if (!sendReliably(s) { server.sendSdp(id, "offer", offer.description) }) {
+            if (s == session) error("offer not sent") else return
+        }
+        flushCandidates(id, s)
+    }
+
+    /** A dropped request must not cost the call: up to 5 tries, while this call is still going. */
+    private suspend fun sendReliably(s: Int, request: suspend () -> Unit): Boolean {
+        repeat(5) {
+            if (runCatching { request() }.isSuccess) return s == session
+            delay(600L * (it + 1))
+            if (s != session) return false
+        }
+        return false
+    }
+
+    private fun flushCandidates(id: String, s: Int) {
+        if (s != session) return
+        sdpSent = true
+        val waiting = outbox.toList()
+        outbox.clear()
+        waiting.forEach { sendCandidate(id, s, it) }
+    }
+
+    private fun sendCandidate(id: String, s: Int, c: IceCandidate) {
+        scope.launch { sendReliably(s) { server.sendCandidate(id, c.sdp, c.sdpMLineIndex, c.sdpMid) } }
+    }
+
+    /** Ending, declining, missed: goes on in the background after the screen has closed, also when the internet is slow. */
+    private fun tellServer(request: suspend () -> Unit) {
         scope.launch {
-            resetState()
-            status = CallStatus.Initiating
-            videoOn = isVideo
-            remoteVideoOn = isVideo
-            setSpeaker(isVideo || AppState.speakerMode)
-            call = ActiveCall("", otherUserId.lowercase(), otherName, otherPhoto, isVideo, incoming = false)
-            try {
-                val config = IceServers.configuration()
-                val name = AppState.profile?.name ?: "Let Talk"
-                val callId = Signaling.createCall(otherUserId, isVideo, name)
-                activeCallId = callId
-                call = call?.copy(id = callId)
-                CallService.start(appContext, otherName)
-                Telecom.placeOutgoing(callId, otherName, isVideo)
-                createPeer(config)
-                createTracks(isVideo)
-                createDataChannel()
-                listenForSignals(callId)
-                watchCall(callId)
-                val offer = createSdp(offer = true)
-                setLocal(offer)
-                Signaling.sendSdp(callId, "offer", offer.description)
-                startTimeout(callId) {
-                    runCatching { Signaling.markMissed(callId) }
-                    finish(CallStatus.Ended)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "startCall failed", e)
-                errorMessage = "The call couldn't be started."
-                finish(CallStatus.Failed)
+            repeat(10) {
+                if (runCatching { request() }.isSuccess) return@launch
+                delay(3000)
             }
         }
     }
@@ -259,44 +330,62 @@ object CallManager {
     fun answer() {
         val c = call ?: return
         if (status != CallStatus.Incoming) return
+        status = CallStatus.Answering          // at once: a second tap must not answer twice
         stopRinging()
-        cancelTimeout()
+        val s = session
+        startTimeout(CONNECT_TIMEOUT_MS) { couldNotConnect(c.id) }
+        // Answered without the camera permission: it's a voice call from my side.
+        if (videoOn && ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) videoOn = false
+        setSpeaker(c.isVideo || AppState.speakerMode)
         scope.launch {
-            status = CallStatus.Answering
-            setSpeaker(c.isVideo || AppState.speakerMode)
             try {
-                val config = IceServers.configuration()
+                val config = server.iceConfiguration()
+                if (s != session) return@launch
                 CallService.start(appContext, c.otherName)
                 createPeer(config)
-                createTracks(c.isVideo)
-                Signaling.answer(c.id, c.isVideo)
+                createTracks()
+                val told = sendReliably(s) { server.answer(c.id, c.isVideo) }
+                if (s != session) return@launch
+                if (!told) error("answer not sent")
+                // The caller may have given up in the same second.
+                val row = runCatching { server.call(c.id) }.getOrNull()
+                if (s != session) return@launch
+                if (row != null && row.status != "answered") { finish(CallStatus.Ended); return@launch }
                 listenForSignals(c.id)
                 if (status == CallStatus.Answering) status = CallStatus.Connecting
             } catch (e: Exception) {
                 Log.w(TAG, "answer failed", e)
-                finish(CallStatus.Failed)
+                if (s == session) couldNotConnect(c.id)
             }
         }
     }
 
     fun decline() {
         val c = call ?: return
-        stopRinging()
-        scope.launch {
-            runCatching { Signaling.reject(c.id) }
-            finish(CallStatus.Ended)
-        }
+        if (status != CallStatus.Incoming) return
+        tellServer { server.reject(c.id) }
+        finish(CallStatus.Ended)
     }
 
+    /** Hangs up at once; the server is told in the background, even if the internet is slow or gone. */
     fun hangUp() {
-        if (Demo.on) { scope.launch { finish(CallStatus.Ended) }; return }
-        val id = activeCallId ?: call?.id
-        if (!isBusy || id.isNullOrEmpty()) { scope.launch { finish(CallStatus.Ended) }; return }
-        status = CallStatus.Ending
-        scope.launch {
-            runCatching { Signaling.end(id) }
-            finish(CallStatus.Ended)
-        }
+        if (!isBusy) return
+        if (status == CallStatus.Incoming) { decline(); return }
+        val id = activeCallId
+        if (!Demo.on && !id.isNullOrEmpty()) tellServer { server.end(id) }
+        finish(CallStatus.Ended)
+    }
+
+    private fun fail(message: String, lost: Boolean = false) {
+        if (!isBusy) return
+        finish(CallStatus.Failed)
+        wasLost = lost
+        errorMessage = message
+    }
+
+    private fun couldNotConnect(id: String) {
+        tellServer { server.end(id) }
+        fail("The call couldn't connect. Check your internet and try again.")
     }
 
     // ------------------------------------------------------------------ Controls
@@ -396,52 +485,57 @@ object CallManager {
     // ------------------------------------------------------------------ Peer connection
 
     private fun createPeer(config: PeerConnection.RTCConfiguration) {
+        val s = session
         peer = factory().createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
-                scope.launch { onIceState(state) }
+                scope.launch { if (s == session) onIceState(state) }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
             override fun onIceCandidate(candidate: IceCandidate?) {
                 val c = candidate ?: return
-                val id = activeCallId ?: return
-                scope.launch { runCatching { Signaling.sendCandidate(id, c.sdp, c.sdpMLineIndex, c.sdpMid) } }
+                scope.launch {
+                    val id = activeCallId ?: return@launch
+                    if (s != session) return@launch
+                    if (sdpSent) sendCandidate(id, s, c) else outbox += c
+                }
             }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
             override fun onAddStream(stream: MediaStream?) {
-                stream?.videoTracks?.firstOrNull()?.let { attachRemoteVideo(it) }
-                stream?.audioTracks?.firstOrNull()?.let { remoteAudio = it }
+                stream?.videoTracks?.firstOrNull()?.let { attachRemoteVideo(it, s) }
+                stream?.audioTracks?.firstOrNull()?.let { a -> scope.launch { if (s == session) remoteAudio = a } }
             }
             override fun onRemoveStream(stream: MediaStream?) {}
             override fun onDataChannel(channel: DataChannel?) {
                 // The callee receives the "subtitles" channel the caller opened.
-                channel?.let { scope.launch { useDataChannel(it) } }
+                channel?.let { scope.launch { if (s == session) useDataChannel(it) } }
             }
             override fun onRenegotiationNeeded() {}
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {
                 when (val track = receiver?.track()) {
-                    is VideoTrack -> attachRemoteVideo(track)
-                    is AudioTrack -> remoteAudio = track
+                    is VideoTrack -> attachRemoteVideo(track, s)
+                    is AudioTrack -> scope.launch { if (s == session) remoteAudio = track }
                 }
             }
         }) ?: throw IllegalStateException("Couldn't create the peer connection")
     }
 
-    private fun attachRemoteVideo(track: VideoTrack) {
+    private fun attachRemoteVideo(track: VideoTrack, s: Int) {
         scope.launch {
-            if (remoteVideo !== track) {
+            if (s == session && remoteVideo !== track) {
                 remoteVideo = track
                 tracksVersion++
             }
         }
     }
 
-    private fun createTracks(isVideo: Boolean) {
+    private fun createTracks() {
         val f = factory()
         val pc = peer ?: return
         val audioSource = f.createAudioSource(MediaConstraints())
         val audio = f.createAudioTrack("audio0", audioSource)
+        audio.setEnabled(!muted)               // muted while it was still ringing
         localAudio = audio
         pc.addTrack(audio, listOf("stream0"))
 
@@ -449,11 +543,11 @@ object CallManager {
         val source = f.createVideoSource(false)
         videoSource = source
         val video = f.createVideoTrack("video0", source)
-        video.setEnabled(isVideo)
+        video.setEnabled(videoOn)
         localVideo = video
         pc.addTrack(video, listOf("stream0"))
         tracksVersion++
-        if (isVideo) startCapture()
+        if (videoOn) startCapture()
     }
 
     private fun startCapture() {
@@ -491,16 +585,16 @@ object CallManager {
         channel.registerObserver(object : DataChannel.Observer {
             override fun onBufferedAmountChange(previousAmount: Long) {}
             override fun onStateChange() {
-                if (channel.state() == DataChannel.State.OPEN) scope.launch { onDataChannelOpen() }
+                if (channel.state() == DataChannel.State.OPEN) scope.launch { if (dataChannel === channel) onDataChannelOpen() }
             }
             override fun onMessage(buffer: DataChannel.Buffer) {
                 val bytes = ByteArray(buffer.data.remaining())
                 buffer.data.get(bytes)
                 val text = String(bytes, Charsets.UTF_8)
-                scope.launch { onData(text) }
+                scope.launch { if (dataChannel === channel) onData(text) }
             }
         })
-        if (channel.state() == DataChannel.State.OPEN) scope.launch { onDataChannelOpen() }
+        if (channel.state() == DataChannel.State.OPEN) scope.launch { if (dataChannel === channel) onDataChannelOpen() }
     }
 
     private fun onDataChannelOpen() {
@@ -528,10 +622,11 @@ object CallManager {
         LiveTranslation.handleIncoming(o)
     }
 
-    private suspend fun createSdp(offer: Boolean): SessionDescription = suspendCancellableCoroutine { cont ->
+    private suspend fun createSdp(offer: Boolean, iceRestart: Boolean = false): SessionDescription = suspendCancellableCoroutine { cont ->
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+            if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
         }
         val observer = object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription) { if (cont.isActive) cont.resume(sdp) }
@@ -559,7 +654,9 @@ object CallManager {
     }
 
     private suspend fun setRemote(sdp: SessionDescription) {
+        val s = session
         setDescription(sdp, local = false)
+        if (s != session) return
         hasRemoteDescription = true
         val queued = pendingCandidates.toList()
         pendingCandidates.clear()
@@ -569,20 +666,50 @@ object CallManager {
     private fun onIceState(state: PeerConnection.IceConnectionState?) {
         when (state) {
             PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
-                if (status != CallStatus.Ending) {
-                    if (connectedAt == null) connectedAt = System.currentTimeMillis()
-                    status = CallStatus.Connected
-                    Telecom.setActive()
-                    cancelTimeout()
-                    LiveTranslation.start()
-                }
+                iceFailed = false
+                lostJob?.cancel(); lostJob = null
+                cancelTimeout()
+                if (connectedAt == null) connectedAt = System.currentTimeMillis()
+                status = CallStatus.Connected
+                Telecom.setActive()
+                LiveTranslation.start()
             }
-            PeerConnection.IceConnectionState.DISCONNECTED -> if (status == CallStatus.Connected) status = CallStatus.Disconnected
-            PeerConnection.IceConnectionState.FAILED -> scope.launch {
-                errorMessage = "Call Failed"
-                finish(CallStatus.Failed)
+            PeerConnection.IceConnectionState.DISCONNECTED -> if (connectedAt != null) onLost()
+            PeerConnection.IceConnectionState.FAILED -> {
+                iceFailed = true
+                if (connectedAt != null) onLost() else activeCallId?.let { couldNotConnect(it) }
             }
             else -> {}
+        }
+    }
+
+    /**
+     * The connection dropped (tunnel, Wi-Fi to mobile). WebRTC often finds the way back by itself; if not, the
+     * caller sends a new offer for the same call (ICE restart). iPhone and desktop ignore a second offer today,
+     * so with them only the first way works. After [LOST_MS] the call ends with a clear message.
+     */
+    private fun onLost() {
+        status = CallStatus.Disconnected
+        if (lostJob?.isActive == true) return
+        val s = session
+        val id = activeCallId ?: return
+        val since = System.currentTimeMillis()
+        lostJob = scope.launch {
+            var lastTry = 0L
+            while (isActive && s == session && status == CallStatus.Disconnected) {
+                val now = System.currentTimeMillis()
+                if (now - since > LOST_MS) {
+                    tellServer { server.end(id) }
+                    fail("The connection was lost.", lost = true)
+                    return@launch
+                }
+                val online = now - lastServerOk < 2_500
+                if (call?.incoming == false && online && (iceFailed || now - since > 10_000) && now - lastTry > 8_000) {
+                    lastTry = now
+                    runCatching { sendOffer(id, s, iceRestart = true) }.onFailure { Log.w(TAG, "restart failed", it) }
+                }
+                delay(500)
+            }
         }
     }
 
@@ -592,12 +719,14 @@ object CallManager {
         signalJob?.cancel()
         signalJob = scope.launch {
             while (isActive) {
-                val rows = runCatching { Signaling.signals(callId) }.getOrDefault(emptyList())
-                val me = Supa.userId
-                val fresh = rows.filter { it.id !in processedSignals }.also { list -> list.forEach { processedSignals += it.id } }
-                    .filter { it.senderId != me }
+                val rows = runCatching { server.signals(callId) }.onSuccess { lastServerOk = System.currentTimeMillis() }.getOrDefault(emptyList())
+                val me = server.myId
+                val fresh = rows.filter { processedSignals.add(it.id) }.filter { it.senderId != me }
                 // Offers/answers first, so candidates in the same batch have a description to attach to.
-                val ordered = fresh.filter { it.type != "iceCandidate" } + fresh.filter { it.type == "iceCandidate" }
+                // After a gap several offers can wait here: only the last one still counts.
+                val lastOffer = fresh.lastOrNull { it.type == "offer" }
+                val ordered = fresh.filter { it.type != "iceCandidate" && (it.type != "offer" || it === lastOffer) } +
+                    fresh.filter { it.type == "iceCandidate" }
                 for (s in ordered) handleSignal(callId, s)
                 delay(500)
             }
@@ -605,20 +734,27 @@ object CallManager {
     }
 
     private suspend fun handleSignal(callId: String, s: SignalRow) {
-        if (callId != activeCallId) return
+        if (callId != activeCallId || !isBusy) return
+        val mine = session
+        val again = hasRemoteDescription
         try {
             when (s.type) {
                 "offer" -> {
                     val sdp = s.sdp ?: return
-                    if (hasRemoteDescription) return
+                    // The same offer twice (sent again after a dropped answer) changes nothing; a new one repairs a lost connection.
+                    if (call?.incoming != true || sdp == remoteOffer) return
+                    remoteOffer = sdp
+                    sdpSent = false
                     setRemote(SessionDescription(SessionDescription.Type.OFFER, sdp))
                     val answer = createSdp(offer = false)
+                    if (mine != session) return
                     setLocal(answer)
-                    Signaling.sendSdp(callId, "answer", answer.description)
+                    if (!sendReliably(mine) { server.sendSdp(callId, "answer", answer.description) }) error("answer not sent")
+                    flushCandidates(callId, mine)
                 }
                 "answer" -> {
                     val sdp = s.sdp ?: return
-                    if (hasRemoteDescription) return
+                    if (peer?.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
                     setRemote(SessionDescription(SessionDescription.Type.ANSWER, sdp))
                 }
                 "iceCandidate" -> {
@@ -631,7 +767,7 @@ object CallManager {
             }
         } catch (e: Exception) {
             Log.w(TAG, "signal ${s.type} failed", e)
-            if (s.type != "iceCandidate") finish(CallStatus.Failed)
+            if (s.type != "iceCandidate" && !again && mine == session) couldNotConnect(callId)
         }
     }
 
@@ -640,17 +776,16 @@ object CallManager {
         watchJob?.cancel()
         watchJob = scope.launch {
             while (isActive) {
-                val row = runCatching { Signaling.call(callId) }.getOrNull()
+                val row = runCatching { server.call(callId) }.getOrNull()
                 if (row != null && callId == activeCallId) {
                     when (row.status) {
-                        "rejected", "ended", "missed" -> if (status != CallStatus.Ending && isBusy) { finish(CallStatus.Ended); return@launch }
+                        "rejected", "ended", "missed" -> { finish(CallStatus.Ended); return@launch }
                         "answered" -> {
                             if (status == CallStatus.Initiating) {
-                                cancelTimeout()
                                 status = CallStatus.Connecting
+                                startTimeout(CONNECT_TIMEOUT_MS) { couldNotConnect(callId) }
                             } else if (status == CallStatus.Incoming) {
                                 // Answered on another device signed in to the same account.
-                                stopRinging()
                                 finish(CallStatus.Ended)
                                 return@launch
                             }
@@ -662,11 +797,13 @@ object CallManager {
         }
     }
 
-    private fun startTimeout(callId: String, onTimeout: suspend () -> Unit) {
+    /** One clock at a time: ringing, then connecting. Stopped when the call connects or ends. */
+    private fun startTimeout(ms: Long, onTimeout: () -> Unit) {
         cancelTimeout()
+        val s = session
         timeoutJob = scope.launch {
-            delay(RING_TIMEOUT_MS)
-            if (activeCallId == callId && (status == CallStatus.Initiating || status == CallStatus.Incoming)) onTimeout()
+            delay(ms)
+            if (s == session && connectedAt == null) onTimeout()
         }
     }
 
@@ -693,6 +830,13 @@ object CallManager {
     // ------------------------------------------------------------------ Teardown
 
     private fun resetState() {
+        session++
+        remoteOffer = null
+        sdpSent = false
+        outbox.clear()
+        iceFailed = false
+        wasLost = false
+        speakerOn = false
         pendingCandidates.clear()
         processedSignals.clear()
         hasRemoteDescription = false
@@ -703,15 +847,22 @@ object CallManager {
         frontCamera = true
     }
 
-    /** Tears down media and returns to idle after a short pause ("Call ended" stays on screen). */
-    private suspend fun finish(final: CallStatus) {
+    /**
+     * Ends the call on this phone and returns to idle after a short pause ("Call ended" stays on screen).
+     * Not a suspending function on purpose: it is also called from the loops it stops, and a cancelled loop
+     * would never get to the clean-up (the screen stayed open when the other person hung up).
+     */
+    private fun finish(final: CallStatus) {
+        if (!isBusy) return
+        session++
         cancelTimeout()
         stopRinging()
         signalJob?.cancel(); signalJob = null
         watchJob?.cancel(); watchJob = null
+        lostJob?.cancel(); lostJob = null
         LiveTranslation.stop()
         Telecom.ended(missedOrRejected = final == CallStatus.Ended && connectedAt == null && call?.incoming == true)
-        withContext(Dispatchers.Default) { cleanupMedia() }
+        releaseMedia()
         // "Add person": this call ends while the group call that replaces it goes on, and that one still
         // needs the microphone service and the call sound mode.
         if (!GroupCallManager.isBusy) CallService.stop(appContext)
@@ -722,8 +873,10 @@ object CallManager {
             am.mode = AudioManager.MODE_NORMAL
         }
         status = final
-        delay(1200)
-        if (status == final) {
+        val s = session
+        scope.launch {
+            delay(1200)
+            if (s != session) return@launch      // the next call already started
             status = CallStatus.Idle
             call = null
             activeCallId = null
@@ -733,23 +886,28 @@ object CallManager {
         }
     }
 
-    private fun cleanupMedia() {
-        runCatching { if (capturing) capturer?.stopCapture() }
-        capturing = false
-        runCatching { capturer?.dispose() }
-        capturer = null
-        runCatching { textureHelper?.dispose() }
-        textureHelper = null
-        runCatching { dataChannel?.unregisterObserver(); dataChannel?.close() }
-        dataChannel = null
-        runCatching { peer?.close() }
-        runCatching { peer?.dispose() }
-        peer = null
-        runCatching { videoSource?.dispose() }
-        videoSource = null
+    /** Forgets everything at once (so nothing can touch it any more), then closes it off the main thread. */
+    private fun releaseMedia() {
+        val cam = capturer; val wasCapturing = capturing; val helper = textureHelper
+        val dc = dataChannel; val pc = peer; val source = videoSource
+        capturer = null; capturing = false; textureHelper = null
+        dataChannel = null; peer = null; videoSource = null
         localAudio = null
         localVideo = null
         remoteVideo = null
         remoteAudio = null
+        scope.launch(Dispatchers.Default) {
+            runCatching { if (wasCapturing) cam?.stopCapture() }
+            runCatching { cam?.dispose() }
+            runCatching { helper?.dispose() }
+            runCatching { dc?.unregisterObserver(); dc?.close() }
+            runCatching { pc?.close() }
+            runCatching { pc?.dispose() }
+            runCatching { source?.dispose() }
+        }
     }
+
+    /** For tests: is my microphone / camera really being sent. */
+    @VisibleForTesting
+    internal fun sending(): Pair<Boolean, Boolean> = (localAudio?.enabled() == true) to (localVideo?.enabled() == true)
 }

@@ -176,7 +176,8 @@ private fun Tile(tile: GroupTile?, modifier: Modifier) {
         if (showVideo) {
             if (isMe) LocalVideo(Modifier.fillMaxSize()) else RemoteVideo(tile!!.userId, Modifier.fillMaxSize())
         } else {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            // With a subtitle the picture moves up, so the words don't cover it on a small phone.
+            Column(if (tile?.subtitle != null) Modifier.align(Alignment.TopCenter).padding(top = 14.dp) else Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 PersonAvatar(tile?.name ?: AppState.profile?.name ?: "?", tile?.photo ?: AppState.profile?.photoUrl, 64.dp)
                 if (tile != null && (!tile.connected || tile.reconnecting)) {
                     Text(t(if (tile.reconnecting) "Connecting..." else "Calling..."), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
