@@ -65,6 +65,7 @@ import com.upappllc.lettalk.data.ApiException
 import com.upappllc.lettalk.data.AreaCodes
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.components.PillField
 import com.upappllc.lettalk.ui.components.WhiteButton
@@ -165,12 +166,13 @@ fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> U
 
 @Composable
 private fun LegalFooter() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val uri = LocalUriHandler.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(t("By continuing you agree to our"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, textAlign = TextAlign.Center)
         Row {
-            TextButton(onClick = { uri.openUri(PRIVACY_URL) }) { Text(t("Privacy Policy"), color = Color.White, fontSize = 12.sp) }
-            TextButton(onClick = { uri.openUri(TERMS_URL) }) { Text(t("Terms of Service"), color = Color.White, fontSize = 12.sp) }
+            TextButton(onClick = { openSafely(context) { uri.openUri(PRIVACY_URL) } }) { Text(t("Privacy Policy"), color = Color.White, fontSize = 12.sp) }
+            TextButton(onClick = { openSafely(context) { uri.openUri(TERMS_URL) } }) { Text(t("Terms of Service"), color = Color.White, fontSize = 12.sp) }
         }
     }
 }

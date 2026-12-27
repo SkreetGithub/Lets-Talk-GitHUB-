@@ -109,6 +109,7 @@ import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatTime
 import com.upappllc.lettalk.ui.components.loadJpeg
 import com.upappllc.lettalk.ui.components.rememberMediaUrl
+import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.delay
@@ -424,11 +425,11 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                     DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
                         DropdownMenuItem(text = { Text(t("Photo")) }, leadingIcon = { Icon(Icons.Filled.Photo, null) }, onClick = {
                             attachMenu = false
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            openSafely(context) { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         })
                         DropdownMenuItem(text = { Text(t("Document")) }, leadingIcon = { Icon(Icons.Filled.AttachFile, null) }, onClick = {
                             attachMenu = false
-                            filePicker.launch(arrayOf("*/*"))
+                            openSafely(context) { filePicker.launch(arrayOf("*/*")) }
                         })
                     }
                 }

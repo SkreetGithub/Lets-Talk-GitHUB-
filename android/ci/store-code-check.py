@@ -64,6 +64,12 @@ tap("Sign In")
 tap("Skip")
 tap("Maria Lopez*")
 find("Show Original*"); shot("2_chat")
+# Photo must never close the app, even on a phone with no photo picker (the 16 KB emulator has none).
+tap("Add"); tap("Photo"); time.sleep(4)
+if not adb("shell", "pidof", PKG).stdout.strip():
+    stop("closed when Photo was tapped")
+if PKG not in adb("shell", "dumpsys window | grep mCurrentFocus").stdout:
+    adb("shell", "input", "keyevent", "4"); time.sleep(2)   # the picker opened: close it
 tap("Voice Call"); find("Connected*"); shot("3_call")
 tap("End call")
 # Other apps on the emulator may crash (Google's keyboard did, on the 16 KB image, Dec 27): monkey carries on,

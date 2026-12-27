@@ -34,6 +34,7 @@ import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.SettingsGroup
+import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -96,7 +97,7 @@ fun ContactSyncScreen(onBack: () -> Unit) {
         val number = p.phones.firstOrNull().orEmpty()
         val sms = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).putExtra("sms_body", Db.inviteMessage())
         val ok = runCatching { context.startActivity(sms) }.isSuccess
-        if (!ok) context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Db.inviteMessage()), null))
+        if (!ok) openSafely(context) { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Db.inviteMessage()), null)) }
     }
 
     SubPage(t("Find Friends on Let Talk"), onBack) {

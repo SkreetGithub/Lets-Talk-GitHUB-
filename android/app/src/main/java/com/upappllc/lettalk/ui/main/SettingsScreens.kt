@@ -99,6 +99,7 @@ import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.SettingsRow
 import com.upappllc.lettalk.ui.components.loadJpeg
 import com.upappllc.lettalk.ui.ltr
+import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.R
@@ -186,9 +187,9 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             SettingsRow(Icons.Filled.Explore, LT.Orange, L10n.string(R.string.tour_show_me), showDivider = false) { onShowTour() }
         }
         SettingsGroup {
-            SettingsRow(Icons.Filled.PrivacyTip, Color.Gray, t("Privacy Policy")) { uri.openUri(PRIVACY_URL) }
-            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Terms of Service")) { uri.openUri(TERMS_URL) }
-            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Contact Support"), showDivider = false) { uri.openUri(SUPPORT_URL) }
+            SettingsRow(Icons.Filled.PrivacyTip, Color.Gray, t("Privacy Policy")) { openSafely(context) { uri.openUri(PRIVACY_URL) } }
+            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Terms of Service")) { openSafely(context) { uri.openUri(TERMS_URL) } }
+            SettingsRow(Icons.AutoMirrored.Filled.Help, Color(0xFF00B4D8), t("Contact Support"), showDivider = false) { openSafely(context) { uri.openUri(SUPPORT_URL) } }
         }
         SettingsGroup(t("Account")) {
             SettingsRow(Icons.Filled.Key, LT.Blue, t("Reset Password")) { resetOpen = true }
@@ -444,7 +445,7 @@ private fun EditProfilePage(onBack: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
             PersonAvatar(AppState.profile?.name ?: "?", AppState.profile?.photoUrl, 110.dp)
             Row {
-                TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                TextButton(onClick = { openSafely(context) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }) {
                     Text(t(if (AppState.profile?.photoUrl == null) "Add Photo" else "Change Photo"))
                 }
                 if (AppState.profile?.photoUrl != null) {
@@ -501,7 +502,7 @@ private fun MyNumberPage(onBack: () -> Unit, onChange: () -> Unit) {
             }
             SettingsRow(Icons.Filled.Share, LT.Blue, t("Share My Number"), showArrow = false) {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Let Talk: $number")
-                context.startActivity(Intent.createChooser(send, null))
+                openSafely(context) { context.startActivity(Intent.createChooser(send, null)) }
             }
             SettingsRow(
                 Icons.Filled.PhoneAndroid, LT.Green, t("Change Number"),
