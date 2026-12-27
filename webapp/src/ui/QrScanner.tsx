@@ -40,7 +40,7 @@ export function QrScanner({ accept, onCode }: { accept: (text: string) => boolea
     }, () => setState("refused"));
     return () => { done = true; clearInterval(timer); stream?.getTracks().forEach((x) => x.stop()); };
   }, [core]);
-  if (state === "refused") return <p className="form-error" role="alert">Let Talk can't use the camera. Allow it in your browser, or add a picture of the code instead.</p>;
+  if (state === "refused") return <p className="form-error" role="alert">{t("Let Talk can't use the camera. Allow it in your browser, or add a picture of the code instead.")}</p>;
   return (
     <div className="qr-scan">
       <video ref={video} playsInline muted />

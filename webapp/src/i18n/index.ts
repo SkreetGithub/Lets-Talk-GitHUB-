@@ -3,6 +3,9 @@
 // the English text. Arabic switches the layout to right-to-left.
 import en from "./strings/en.json";
 
+// Text that only the desktop version has (desktop/<code>.json, same keys in every language).
+const desktop = import.meta.glob<{ default: Record<string, string> }>("./desktop/*.json");
+
 const loaders: Record<string, () => Promise<{ default: Record<string, string> }>> = {
   ar: () => import("./strings/ar.json"), de: () => import("./strings/de.json"), es: () => import("./strings/es.json"),
   fr: () => import("./strings/fr.json"), hi: () => import("./strings/hi.json"), it: () => import("./strings/it.json"),
@@ -15,7 +18,7 @@ let current = "en";
 
 export async function loadLanguage(code: string): Promise<void> {
   const loader = loaders[code] as (() => Promise<{ default: Record<string, string> }>) | undefined;
-  table = loader ? (await loader()).default : en;
+  table = loader ? { ...(await loader()).default, ...(await desktop[`./desktop/${code}.json`]()).default } : en;
   current = loader ? code : "en";
   const html = document.documentElement;
   html.lang = current === "zh" ? "zh-Hans" : current;

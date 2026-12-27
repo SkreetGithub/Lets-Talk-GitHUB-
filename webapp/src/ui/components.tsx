@@ -18,6 +18,9 @@ export function Avatar({ name, photo, size = 44, online }: { name: string; photo
   );
 }
 
+/** A phone number (or email): always left to right, also inside Arabic text. */
+export const Num = ({ children }: { children: ReactNode }) => <bdi dir="ltr">{children}</bdi>;
+
 export function Spinner({ size = 18 }: { size?: number }) {
   return <span className="spinner" style={{ width: size, height: size }} aria-label="Loading" />;
 }
@@ -67,6 +70,9 @@ export const errText = (e: unknown) => {
   if (m && /failed to fetch|networkerror|load failed|network request failed|failed to send a request/i.test(m)) return t("Please check your connection and try again.");
   if (m && /invalid login credentials/i.test(m)) return t("That email and password don't match. Check them and try again.");
   if (m && /already registered|already exists/i.test(m)) return t("There's already an account with that email. Sign in instead.");
+  const notHere = m?.match(/^(.*) isn't on Let Talk yet\.$/);
+  if (notHere) return t("{0} isn't on Let Talk yet.", notHere[1]);
+  if (m?.startsWith("The server returned an error")) return t("The server returned an error. Please try again.");
   return m ? t(m) : t("Unknown error occurred");
 };
 
@@ -90,10 +96,10 @@ export function ConsentGate({ always }: { always?: boolean }) {
       <Icon name="globe" size={22} />
       <div>
         <strong>{t("Before we translate")}</strong>
-        <p>Let Talk sends message text and call speech to our translation provider (Google Translate or OpenAI) to translate it. Nothing is used for advertising.</p>
+        <p>{t("Let Talk sends message text and call speech to our translation provider (Google Translate or OpenAI) to translate it. Nothing is used for advertising.")}</p>
       </div>
       <div className="consent-actions">
-        <button className="btn ghost sm" onClick={() => { setDismissed(true); void core.translator.giveConsent(false); }}>Not now</button>
+        <button className="btn ghost sm" onClick={() => { setDismissed(true); void core.translator.giveConsent(false); }}>{t("Not now")}</button>
         <button className="btn primary sm" onClick={() => void core.translator.giveConsent(true)}>{t("I Agree")}</button>
       </div>
     </div>

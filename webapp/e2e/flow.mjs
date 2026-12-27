@@ -256,6 +256,16 @@ try {
     await until(async () => (await p.locator("html").getAttribute("lang")) === "es", "not Spanish"); ok((await row("select language v from profiles where id=$1", [ben.id])).v === "es", "the account's language was changed"); await c2.close();
   });
 
+  await step("Settings: switching to Arabic changes the whole app and its direction, with no English left on the page", async () => {
+    await settingsPage(cam, 2); await cam.page.locator(".page-body .lang-picker select").selectOption("ar"); await until(async () => (await cam.page.locator("html").getAttribute("dir")) === "rtl", "not right-to-left");
+    await nav(cam, 4); const x = await cam.page.locator(".me-card bdi").evaluate((b) => { const r = document.createRange(), n = b.firstChild; const at = (i) => { r.setStart(n, i); r.setEnd(n, i + 1); return r.getBoundingClientRect().x; }; return at(0) < at(n.length - 1); }); ok(x, "the phone number reads backwards");
+    for (const [i, name] of [[5, "devices"], [6, "notifications"], [7, "privacy"], [8, "account"]]) {
+      await settingsPage(cam, i); await shot(cam, "arabic-" + name); const text = (await cam.page.locator(".page-body").innerText()).replaceAll(cam.email, "");
+      const left = text.split("\n").filter((l) => (l.match(/[A-Za-z]{3,}/g) ?? []).filter((w) => !["Let", "Talk", "iPhone", "DELETE", "fake", "device", "Fake", "Default", "Audio", "Input", "Output"].includes(w)).length > 1); ok(!left.length, `${name}: ${left[0]}`);
+    }
+    await until(async () => (await row("select language v from profiles where id=$1", [cam.id])).v === "ar", "the account doesn't know, so notifications would come in English");
+  });
+
   await step("Translator: translate, keep, swap and copy", async () => {
     await nav(ana, 3); await ana.page.locator(".tr-card textarea").fill("Good morning"); await ana.page.keyboard.press("Control+Enter"); await ana.page.locator(".tr-text", { hasText: "[es] Good morning" }).waitFor();
     await ana.page.locator(".tr-card").nth(1).locator(".icon-btn").nth(2).click(); await shot(ana, "translator"); await ana.page.locator(".page-head .btn").click(); await ana.page.locator(".modal .tr-hist", { hasText: "Good morning" }).waitFor(); await ana.page.keyboard.press("Escape");

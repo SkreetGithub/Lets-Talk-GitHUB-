@@ -6,6 +6,8 @@ contacts, numbers and calls as the iPhone app.
 
 ![Chats](docs/screenshots/chats-1440.jpg)
 
+See `STATUS.md` for what is done and next, and `FEATURES.md` for the feature list and how each part was tested.
+
 ## Run it
 
 ```bash
@@ -33,8 +35,7 @@ npm run dev               # http://localhost:5173
 - Chats: list (translated previews), messages translated into your language with "Show
   Original", read receipts, photos/files via private signed URLs, pin, delete for me, block,
   report.
-- Contacts: add by Let Talk number or email (or a `lettalk:add:` code / QR image where the
-  browser supports BarcodeDetector), show my QR code, block/report, delete.
+- Contacts: add by Let Talk number or email (or a `lettalk:add:` code, a QR picture, or the camera), show my QR code, block/report, delete.
 - Calls: 1:1 voice and video with the iPhone signaling protocol, TURN via `turn-credentials`,
   ring while the app is open (+ background notification), mute, camera on/off mid-call,
   call history.

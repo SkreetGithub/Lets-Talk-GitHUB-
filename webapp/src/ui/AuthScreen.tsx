@@ -27,8 +27,8 @@ export function AuthScreen() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(""); setNotice("");
-    if (mode === "signup" && password !== confirm) { setError("Passwords don't match."); return; }
-    if (mode === "signup" && password.length < 8) { setError("Use at least 8 characters for your password."); return; }
+    if (mode === "signup" && password !== confirm) { setError(t("Passwords don't match.")); return; }
+    if (mode === "signup" && password.length < 8) { setError(t("Use at least 8 characters for your password.")); return; }
     setBusy(true);
     try {
       if (effectiveMode === "sso") {
@@ -37,10 +37,10 @@ export function AuthScreen() {
       } else if (mode === "signin") await core.auth.signIn(email, password);
       else if (mode === "signup") {
         const signedIn = await core.auth.signUp(email, password, name, gender);
-        if (!signedIn) setNotice("Check your email to confirm your account, then sign in.");
+        if (!signedIn) setNotice(t("Check your email to confirm your account, then sign in."));
       } else {
         await core.auth.resetPassword(email);
-        setNotice("If that email has an account, a reset link is on its way.");
+        setNotice(t("If that email has an account, a reset link is on its way."));
       }
     } catch (err) {
       setError(errText(err));
@@ -166,7 +166,7 @@ export function AuthScreen() {
           </p>
         </form>
         )}
-        <p className="auth-foot"><Icon name="shield" size={14} /> Calls and video run right in your browser, encrypted by WebRTC.</p>
+        <p className="auth-foot"><Icon name="shield" size={14} /> {t("Calls and video run right in your browser, encrypted by WebRTC.")}</p>
       </section>
     </div>
   );

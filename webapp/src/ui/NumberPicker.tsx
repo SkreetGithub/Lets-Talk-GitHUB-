@@ -2,8 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { STATE_AREA_CODES, numberErrorMessage } from "../core";
 import { useCore } from "./hooks";
 import { BrandMark } from "./icons";
-import { Spinner, errText, toast } from "./components";
+import { Num, Spinner, appLocale, errText, toast } from "./components";
 import { t } from "../i18n";
+
+/** The yearly-limit message ends with the date of the next allowed change. */
+function numberText(text: string): string {
+  const m = text.match(/^You can change your number once a year\. .*(\d{4}-\d{2}-\d{2})\.$/);
+  return m ? `${t("You can change your number once a year.")} (${new Date(m[1] + "T12:00:00").toLocaleDateString(appLocale())})` : t(text);
+}
 
 /** "Get Your Let Talk Number": state -> area code -> one of 5 free numbers -> hold to lock in. */
 export function NumberPicker({ changing, onDone }: { changing?: boolean; onDone?: () => void }) {
@@ -46,7 +52,7 @@ export function NumberPicker({ changing, onDone }: { changing?: boolean; onDone?
       onDone?.();
     } catch (e) {
       const m = numberErrorMessage(e);
-      setError(m.text);
+      setError(numberText(m.text));
       if (m.taken && area) void generate(area);
       setProgress(0);
     }
@@ -58,7 +64,7 @@ export function NumberPicker({ changing, onDone }: { changing?: boolean; onDone?
       <div className="number-card">
         {!changing && <BrandMark size={64} />}
         <h1>{changing ? t("Change Your Number") : t("Get Your Let Talk Number")}</h1>
-        <p className="muted">{changing ? t("You can change your number once a year.") : "Pick a number people can use to find, message and call you on Let Talk."}</p>
+        <p className="muted">{changing ? t("You can change your number once a year.") : t("Pick a number people can use to find, message and call you on Let Talk.")}</p>
 
         <div className="row2">
           <label className="field">
@@ -86,14 +92,14 @@ export function NumberPicker({ changing, onDone }: { changing?: boolean; onDone?
             {loading ? <div className="center pad"><Spinner /></div> : (
               <div className="number-grid">
                 {options.map((n) => (
-                  <button key={n} className={"number-option" + (picked === n ? " on" : "")} onClick={() => { setPicked(n); setProgress(0); }}>{n}</button>
+                  <button key={n} className={"number-option" + (picked === n ? " on" : "")} onClick={() => { setPicked(n); setProgress(0); }}><Num>{n}</Num></button>
                 ))}
               </div>
             )}
           </div>
         )}
 
-        <div className="selected-number">{picked || (area ? `(${area}) ···-····` : t("Select state and area code"))}</div>
+        <div className="selected-number">{picked || area ? <Num>{picked || `(${area}) ···-····`}</Num> : t("Select state and area code")}</div>
 
         {error && <p className="form-error" role="alert">{error}</p>}
 

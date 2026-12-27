@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { effectiveVoiceId, languageByCode } from "../core";
 import { useCore, useProfile, useStore } from "./hooks";
 import { Icon } from "./icons";
-import { Avatar, Modal, Spinner, errText, toast } from "./components";
+import { Avatar, Modal, Num, Spinner, errText, toast } from "./components";
 import { LanguagePicker } from "./LanguagePicker";
 import { NumberPicker } from "./NumberPicker";
 import { MyQrModal } from "./ContactsView";
@@ -37,7 +37,7 @@ function Menu({ page, onPage }: { page: string; onPage: (p: string) => void }) {
       {profile && (
         <button className="me-card" onClick={() => onPage("profile")}>
           <Avatar name={profile.name} photo={profile.photoUrl} size={52} />
-          <span><strong>{profile.name}</strong><span className="muted">{profile.phone}</span></span>
+          <span><strong>{profile.name}</strong><span className="muted"><Num>{profile.phone}</Num></span></span>
         </button>
       )}
       <div className="list">
@@ -57,7 +57,7 @@ function Page({ page, onBack }: { page: string; onBack?: () => void }) {
   return (
     <section className="settings-page">
       <header className="page-head">
-        {onBack && <button className="icon-btn" onClick={onBack} aria-label="Back"><Icon name="back" className="flip-rtl" /></button>}
+        {onBack && <button className="icon-btn" onClick={onBack} aria-label={t("Back")}><Icon name="back" className="flip-rtl" /></button>}
         <h1>{title}</h1>
       </header>
       <div className="page-body">
@@ -112,7 +112,7 @@ function ProfilePage() {
         }}>{saving ? <Spinner /> : t("Save")}</button>
       </div>
       <div className="card">
-        <div className="kv"><span>{t("My Let Talk Number")}</span><strong>{me.phone}</strong></div>
+        <div className="kv"><span>{t("My Let Talk Number")}</span><strong><Num>{me.phone}</Num></strong></div>
         <div className="btn-row">
           <button className="btn ghost" onClick={() => setQr(true)}><Icon name="qr" size={16} /> {t("My QR Code")}</button>
           <button className="btn ghost" onClick={() => setChanging(true)}>{t("Change Number")}</button>
@@ -144,13 +144,13 @@ function LanguagePage() {
         <div className="field"><span>{t("My Language")}</span>
           <LanguagePicker value={prefs.language} onChange={(code) => void core.setPrefs({ language: code })} />
         </div>
-        <p className="muted small">{t("Text in your language")} · {languageByCode(prefs.language)?.name}. The whole app, incoming messages and call subtitles switch to this language.</p>
+        <p className="muted small">{t("Text in your language")} · {languageByCode(prefs.language)?.name}. {t("The whole app, incoming messages and call subtitles switch to this language.")}</p>
       </div>
       <div className="card">
         <Toggle label={t("Auto-translate Messages")} value={prefs.autoTranslate} onChange={(v) => void core.setPrefs({ autoTranslate: v })} />
         <Toggle label={t("Translate Calls")} value={prefs.translateCalls} onChange={(v) => void core.setPrefs({ translateCalls: v })} />
         <Toggle label={t("Speak Translations in Calls")} value={prefs.speakTranslations} onChange={(v) => void core.setPrefs({ speakTranslations: v })} />
-        <Toggle label={t("AI Translation")} hint="Allow sending text and speech to the translation provider." value={consent} onChange={(v) => void core.translator.giveConsent(v)} />
+        <Toggle label={t("AI Translation")} hint={t("Allow sending text and speech to the translation provider.")} value={consent} onChange={(v) => void core.translator.giveConsent(v)} />
       </div>
       <BrowserSupport />
     </>
@@ -164,8 +164,8 @@ function BrowserSupport() {
     <div className={"card note" + (live.sttSupported ? "" : " warn")}>
       <strong>{t("Live Translation")}</strong>
       <p className="small">{live.sttSupported
-        ? "This browser can listen to you and translate your speech during calls."
-        : "This browser can't recognize speech (Firefox, some Safari versions). You'll still see and hear the other person's translations. For translating your own speech, use Chrome or Edge."}</p>
+        ? t("This browser can listen to you and translate your speech during calls.")
+        : t("This browser can't recognize speech. You'll still see and hear the other person's translations. To translate your own speech, use Chrome or Edge.")}</p>
     </div>
   );
 }
@@ -203,8 +203,8 @@ function NotificationsPage() {
     <>
       <div className={"card note" + (perm === "granted" ? "" : " warn")}>
         <strong>{perm === "granted" ? t("Notifications") : t("Notifications Are Off")}</strong>
-        <p className="small">{perm === "granted" ? "Let Talk can alert you while its window is open in the background. To be reached when it's closed, keep the iPhone app signed in."
-          : perm === "denied" ? "Your browser is blocking notifications from Let Talk. Allow them in the browser's site settings." : "Allow notifications to hear about calls and messages while you're in another window."}</p>
+        <p className="small">{perm === "granted" ? t("Let Talk can alert you while its window is open in the background. To be reached when it's closed, keep the iPhone app signed in.")
+          : perm === "denied" ? t("Your browser is blocking notifications from Let Talk. Allow them in the browser's site settings.") : t("Allow notifications to hear about calls and messages while you're in another window.")}</p>
         {perm === "default" && <button className="btn primary sm" onClick={() => void Notification.requestPermission().then(setPerm)}>{t("Turn On")}</button>}
       </div>
       <div className="card">
@@ -246,8 +246,8 @@ function DevicesPage() {
     const mic = { audio: prefs.micId ? { deviceId: { ideal: prefs.micId } } : true };
     try { setStream(await navigator.mediaDevices.getUserMedia({ ...mic, video: prefs.cameraId ? { deviceId: { ideal: prefs.cameraId } } : true })); }
     catch {
-      try { setStream(await navigator.mediaDevices.getUserMedia(mic)); setError("Your camera isn't available. Voice calls will work."); }
-      catch { setError("Allow microphone (and camera) access in your browser to call."); }
+      try { setStream(await navigator.mediaDevices.getUserMedia(mic)); setError(t("Your camera isn't available. Voice calls will work.")); }
+      catch { setError(t("Allow microphone (and camera) access in your browser to call.")); }
     }
     void list(); // names only appear after access is allowed
   }
@@ -311,7 +311,7 @@ function VoicePage() {
   }
   return (
     <>
-      <p className="muted">{t("Choose how you sound")}. People hear your translated words in this voice, in their language.</p>
+      <p className="muted">{t("Choose how you sound")}. {t("People hear your translated words in this voice, in their language.")}</p>
       <div className="seg wide">
         {(["female", "male"] as const).map((g) => <button key={g} className={gender === g ? "on" : ""} onClick={() => setGender(g)}>{g === "female" ? t("Female") : t("Male")}</button>)}
       </div>
@@ -383,12 +383,12 @@ function AccountPage() {
       </div>
       <div className="card danger-zone">
         <strong>{t("Delete Account")}</strong>
-        <p className="muted small">Deletes your profile, messages, calls, contacts and photos, and your sign-in. {t("This action cannot be undone.")}</p>
+        <p className="muted small">{t("Deletes your profile, messages, calls, contacts and photos, and your sign-in.")} {t("This action cannot be undone.")}</p>
         <button className="btn danger" onClick={() => setConfirm(true)}>{t("Delete Account")}</button>
       </div>
       {confirm && (
         <Modal title={t("Delete Account")} onClose={() => setConfirm(false)}>
-          <p>{t("This action cannot be undone.")} Type <strong>DELETE</strong> to confirm.</p>
+          <p>{t("This action cannot be undone.")} {t("Type DELETE to confirm.")}</p>
           <input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} />
           <button className="btn danger block" disabled={typed !== "DELETE" || busy} onClick={async () => {
             setBusy(true);
@@ -416,7 +416,7 @@ function AboutPage() {
   return (
     <div className="card">
       <div className="kv"><span>{t("Version")}</span><strong>Web 0.1.0</strong></div>
-      {prompt && <button className="btn primary" onClick={() => void prompt.prompt()}>Install Let Talk on this computer</button>}
+      {prompt && <button className="btn primary" onClick={() => void prompt.prompt()}>{t("Install Let Talk on this computer")}</button>}
       <a className="kv-btn" href="https://lettalkapp.com/support/" target="_blank" rel="noreferrer">{t("Help & Support")}</a>
       <a className="kv-btn" href="https://lettalkapp.com/privacy/" target="_blank" rel="noreferrer">{t("Privacy Policy")}</a>
       <a className="kv-btn" href="https://lettalkapp.com/terms/" target="_blank" rel="noreferrer">{t("Terms of Service")}</a>

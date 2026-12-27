@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import type { Contact } from "../core";
 import { useCore, useProfile } from "./hooks";
 import { Icon } from "./icons";
-import { Avatar, Empty, Modal, Spinner, errText, toast } from "./components";
+import { Avatar, Empty, Modal, Num, Spinner, errText, toast } from "./components";
 import { ReportModal } from "./ChatView";
 import { PickPeople } from "./GroupCall";
 import { QrScanner, readQr } from "./QrScanner";
@@ -39,7 +39,7 @@ export function ContactsPane({ selected, onSelect }: { selected: string | null; 
           : list.map((c) => (
             <button key={c.id} role="listitem" className={"row" + (c.id === selected ? " on" : "")} onClick={() => onSelect(c)}>
               <ContactAvatar c={c} />
-              <span className="row-main"><strong>{c.name}</strong><span className="row-sub">{c.phone || c.email}</span></span>
+              <span className="row-main"><strong>{c.name}</strong><span className="row-sub"><Num>{c.phone || c.email}</Num></span></span>
               {!c.userId && <span className="pill">{t("Invite")}</span>}
             </button>
           ))}
@@ -78,9 +78,9 @@ function AddContactModal({ onClose, onAdded }: { onClose: () => void; onAdded: (
     try {
       const bmp = await createImageBitmap(file);
       const text = readQr(bmp, bmp.width, bmp.height);
-      if (!text?.startsWith(QR_PREFIX)) { setError("That image has no Let Talk QR code."); return; }
+      if (!text?.startsWith(QR_PREFIX)) { setError(t("That image has no Let Talk QR code.")); return; }
       await add(text);
-    } catch { setError("Couldn't read that image."); }
+    } catch { setError(t("Couldn't read that image.")); }
   }
 
   return (
@@ -115,7 +115,7 @@ export function MyQrModal({ onClose }: { onClose: () => void }) {
       <div className="qr-card">
         <Avatar name={me.name} photo={me.photoUrl} size={64} />
         <strong>{me.name}</strong>
-        <span className="muted">{me.phone}</span>
+        <span className="muted"><Num>{me.phone}</Num></span>
         <div className="qr" dangerouslySetInnerHTML={{ __html: svg }} />
         <p className="muted small">{t("Point the camera at a Let Talk QR code.")}</p>
         <button className="btn ghost" onClick={() => { void navigator.clipboard.writeText(me.phone); toast(t("Number Copied")); }}><Icon name="copy" size={16} /> {t("Copy Number")}</button>
@@ -134,11 +134,11 @@ export function ContactDetail({ contact, onBack, onMessage, onCall, onRemoved }:
   const id = contact.userId;
   return (
     <section className="contact-detail">
-      {onBack && <button className="icon-btn back-float" onClick={onBack} aria-label="Back"><Icon name="back" className="flip-rtl" /></button>}
+      {onBack && <button className="icon-btn back-float" onClick={onBack} aria-label={t("Back")}><Icon name="back" className="flip-rtl" /></button>}
       <div className="contact-hero">
         <Avatar name={contact.name} photo={p?.photoUrl} size={112} online={p?.isOnline} />
         <h2>{contact.name}</h2>
-        <span className="muted">{contact.phone}</span>
+        <span className="muted"><Num>{contact.phone}</Num></span>
       </div>
       {id ? (
         <div className="action-row">
@@ -148,7 +148,7 @@ export function ContactDetail({ contact, onBack, onMessage, onCall, onRemoved }:
         </div>
       ) : <p className="muted center">{t("Invite to Let Talk")}</p>}
       <div className="card-list">
-        <div className="kv"><span>{t("Let Talk Number")}</span><strong>{contact.phone || "—"}</strong></div>
+        <div className="kv"><span>{t("Let Talk Number")}</span><strong><Num>{contact.phone || "—"}</Num></strong></div>
         <div className="kv"><span>{t("Email")}</span><strong>{contact.email || t("No email")}</strong></div>
       </div>
       <div className="card-list">

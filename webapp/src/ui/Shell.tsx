@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { CallRecord, Chat, Contact, Profile } from "../core";
 import { useCore, useMedia, useProfile, useStore } from "./hooks";
 import { BrandMark, Icon } from "./icons";
-import { Avatar, ConsentGate, Empty, Modal, Spinner, errText, formatTime, toast } from "./components";
+import { Avatar, ConsentGate, Empty, Modal, Num, Spinner, errText, formatTime, toast } from "./components";
 import { ChatView } from "./ChatView";
 import { ContactsPane, ContactDetail } from "./ContactsView";
 import { SettingsPane } from "./SettingsView";
@@ -120,7 +120,7 @@ function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
       <BrandMark size={96} />
       <h2>{t("Your Voice, Their Language")}</h2>
       <p>{t("Start a conversation with someone.")}</p>
-      <div className="welcome-number" data-tour="invite"><span>{t("My Let Talk Number")}</span><strong>{me.phone}</strong></div>
+      <div className="welcome-number" data-tour="invite"><span>{t("My Let Talk Number")}</span><strong><Num>{me.phone}</Num></strong></div>
       <button className="btn primary" onClick={onNew}><Icon name="plus" /> {t("New Message")}</button>
       <ProBanner />
     </div>
@@ -251,7 +251,7 @@ function NewChatModal({ onClose, onOpen }: { onClose: () => void; onOpen: (c: Ch
         {filtered.map((c) => (
           <button key={c.id} className="row" onClick={() => void go(() => core.data.openChatWith(c.userId!))}>
             <Avatar name={c.name} size={36} />
-            <span className="row-main"><strong>{c.name}</strong><span className="row-sub">{c.phone}</span></span>
+            <span className="row-main"><strong>{c.name}</strong><span className="row-sub"><Num>{c.phone}</Num></span></span>
           </button>
         ))}
         {!filtered.length && !looksLikeTarget && <p className="muted pad">{t("Add contacts to start messaging.")}</p>}

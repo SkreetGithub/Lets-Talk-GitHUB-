@@ -3,7 +3,7 @@ import type { Chat, Contact, Message } from "../core";
 import { languageByCode } from "../core";
 import { useCore, useMediaUrl, useProfile, useStore } from "./hooks";
 import { Icon } from "./icons";
-import { Avatar, Modal, Spinner, errText, toast, clockTime, appLocale } from "./components";
+import { Avatar, Modal, Num, Spinner, errText, toast, clockTime, appLocale } from "./components";
 import { t } from "../i18n";
 
 /** One line for the chat list and notifications. */
@@ -105,7 +105,7 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
     if (!navigator.geolocation) { toast(t("Couldn't find your location. Move somewhere with a clearer view of the sky and try again."), "error"); return; }
     navigator.geolocation.getCurrentPosition(
       (p) => void post("location", `${p.coords.latitude},${p.coords.longitude}`),
-      (e) => toast(e.code === 1 ? "Allow location access in your browser to share where you are." : "Your location couldn't be found. Try again.", "error"),
+      (e) => toast(e.code === 1 ? t("Allow location access in your browser to share where you are.") : t("Your location couldn't be found. Try again."), "error"),
       { enableHighAccuracy: true, timeout: 15_000 });
   }
 
@@ -133,7 +133,7 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
   }
 
   async function sendFile(file: File) {
-    if (file.size > 25 * 1024 * 1024) { toast("Files up to 25 MB.", "error"); return; }
+    if (file.size > 25 * 1024 * 1024) { toast(t("Files up to 25 MB."), "error"); return; }
     try {
       const att = await core.data.uploadChatFile(chat.id, file, file.name);
       const isImage = att.type === "image";
@@ -147,11 +147,11 @@ export function ChatView({ chat, onBack, onCall, onClosed }: {
   return (
     <section className="chat" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void sendFile(f); }}>
       <header className="chat-head">
-        {onBack && <button className="icon-btn" onClick={onBack} aria-label="Back"><Icon name="back" className="flip-rtl" /></button>}
+        {onBack && <button className="icon-btn" onClick={onBack} aria-label={t("Back")}><Icon name="back" className="flip-rtl" /></button>}
         <Avatar name={name} photo={other?.photoUrl} size={40} online={other?.isOnline} />
         <div className="chat-title">
           <strong>{name}</strong>
-          <span>{other?.isOnline ? t("Online") : other?.phone ?? ""}</span>
+          <span>{other?.isOnline ? t("Online") : <Num>{other?.phone ?? ""}</Num>}</span>
         </div>
         <div className="chat-actions">
           <button className="icon-btn" onClick={() => onCall(otherId, false)} aria-label={t("Voice Call")} title={t("Voice Call")} disabled={blocked}><Icon name="phone" /></button>
@@ -257,7 +257,7 @@ function ShareContactModal({ onClose, onPick }: { onClose: () => void; onPick: (
     <Modal title={t("Share Contact")} onClose={onClose}>
       {list === null ? <Spinner /> : list.length === 0 ? <p className="muted">{t("Add contacts in the Contacts tab first.")}</p> : (
         <div className="list compact">{list.map((c) => (
-          <button key={c.id} className="row" onClick={() => onPick(c)}><Avatar name={c.name} size={36} /><span className="row-main"><strong>{c.name}</strong><span className="row-sub">{c.phone || c.email}</span></span></button>
+          <button key={c.id} className="row" onClick={() => onPick(c)}><Avatar name={c.name} size={36} /><span className="row-main"><strong>{c.name}</strong><span className="row-sub"><Num>{c.phone || c.email}</Num></span></span></button>
         ))}</div>
       )}
     </Modal>
@@ -271,7 +271,7 @@ function ContactCard({ content, mine }: { content: string; mine: boolean }) {
   return (
     <span className="contact-card">
       <Avatar name={c.name} size={36} />
-      <span><strong>{c.name}</strong><small>{c.phone || c.email}</small></span>
+      <span><strong>{c.name}</strong><small><Num>{c.phone || c.email}</Num></small></span>
       {!mine && c.userId && c.userId !== core.auth.userId && <button className="btn ghost sm" onClick={() => core.data.addContactByUserId(c.userId!).then(() => toast(t("Added")), (e) => toast(errText(e), "error"))}>{t("Add")}</button>}
     </span>
   );

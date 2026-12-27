@@ -60,7 +60,7 @@ export function CallOverlay() {
 
       {(s.status === "connected" || s.status === "reconnecting") && (
         <div className="subtitles" aria-live="polite">
-          {live.error && <span className="sub-error">{live.error}</span>}
+          {live.error && <span className="sub-error">{t(live.error)}</span>}
           {live.subtitle && <div className="sub-main">{live.subtitle}</div>}
           {live.mySpeech && <div className="sub-me">{t("You: %@", live.mySpeech)}</div>}
         </div>

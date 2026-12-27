@@ -79,7 +79,7 @@ export function TranslatorView() {
     const code = saved.from === "auto" ? prefs.language : saved.from;
     stt.current.start(languageByCode(code)?.locale ?? code, setSource, (err) => {
       setListening(false);
-      if (err === "not-allowed") setError("Allow microphone access in your browser to speak.");
+      if (err === "not-allowed") setError(t("Allow microphone access in your browser to speak."));
     });
   }
 
@@ -140,7 +140,7 @@ export function TranslatorView() {
             {result && !error && (
               <div className="tr-actions">
                 <button className="icon-btn" onClick={() => void speak(result)} aria-label={t("Listen")} title={t("Listen")}>{speaking ? <Spinner /> : <Icon name="speaker" />}</button>
-                <button className="icon-btn" onClick={() => void navigator.clipboard.writeText(result.text).then(() => toast(t("Copied")), () => toast("Couldn't copy.", "error"))} aria-label={t("Copy")} title={t("Copy")}><Icon name="copy" /></button>
+                <button className="icon-btn" onClick={() => void navigator.clipboard.writeText(result.text).then(() => toast(t("Copied")), () => toast(t("Couldn't copy."), "error"))} aria-label={t("Copy")} title={t("Copy")}><Icon name="copy" /></button>
                 <button className="icon-btn" onClick={() => toggleFav(result)} aria-pressed={result.fav} aria-label={t("Favorites")} title={t("Favorites")}><Icon name="heart" fill={result.fav ? "currentColor" : "none"} className={result.fav ? "fav" : ""} /></button>
               </div>
             )}
