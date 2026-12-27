@@ -53,7 +53,7 @@ adb("shell", "svc", "wifi", "disable"); adb("shell", "svc", "data", "disable")
 r = adb("install", "-g", APK)
 if "Success" not in r.stdout:
     stop("did not install: " + r.stdout + r.stderr)
-adb("logcat", "-c")
+adb("logcat", "-b", "all", "-c")   # also the events: a crash in the app tests before this must not count here
 adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity", "--ez", "lettalk_demo", "true")
 FIELD = "android.widget.EditText"
 tap("email", cls=FIELD); adb("shell", "input", "text", "demo@lettalk.app")

@@ -13,7 +13,7 @@ done
 echo "Android $(adb shell getprop ro.build.version.release | tr -d '\r'), memory page $(adb shell getconf PAGE_SIZE | tr -d '\r') bytes"
 adb install -r -g "$(find "$APKS" -name app-debug.apk | head -1)"
 adb install -r -g "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
-adb logcat -c || true
+adb logcat -G 8M || true; adb logcat -b all -c || true
 timeout 2100 adb shell am instrument -w com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 # Screenshots are in the app's private files (debug build, so run-as can read them).
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"

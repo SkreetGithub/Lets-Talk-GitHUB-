@@ -47,7 +47,9 @@ class WebRtcEngineTest {
         fun add(c: IceCandidate) = synchronized(waiting) { if (ready) pc.addIceCandidate(c) else waiting.add(c) }
         fun remoteIsSet() = synchronized(waiting) { ready = true; waiting.forEach { pc.addIceCandidate(it) }; waiting.clear() }
 
-        override fun onIceCandidate(candidate: IceCandidate) { other!!.add(candidate) }
+        // On its own thread: WebRTC's thread must never wait for the lock, or both wait for each other forever
+        // (this test hung for 27 minutes that way on Android 11, Dec 27).
+        override fun onIceCandidate(candidate: IceCandidate) { kotlin.concurrent.thread { other!!.add(candidate) } }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             if (state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED) connected.countDown()
         }
@@ -128,6 +130,8 @@ class WebRtcEngineTest {
             assertTrue("subtitle never arrived", arrived.await(15, TimeUnit.SECONDS))
             assertEquals("¿Me escuchas?", text.get())
         } finally {
+            // Not while a candidate is still being handed over.
+            Thread.sleep(500)
             a.pc.dispose(); b.pc.dispose()
         }
     }
