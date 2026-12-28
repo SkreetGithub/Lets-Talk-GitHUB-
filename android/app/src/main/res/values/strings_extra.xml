@@ -52,4 +52,7 @@
     <string name="x_49">Nothing was heard. Please try again.</string>
     <string name="x_50">This phone can\'t turn speech in this language into text right now.</string>
     <string name="x_51">Turn on Microphone for Let Talk in Settings to speak into the translator.</string>
+    <string name="x_52">No QR code found in that photo.</string>
+    <string name="x_53">Couldn\'t open that photo.</string>
+    <string name="x_54">With Calls off, your phone doesn\'t ring when Let Talk is closed. You only see calls while the app is open.</string>
 </resources>

@@ -814,10 +814,14 @@ class FailureTest {
         gone("Please check your connection")
         find(By.text("Messages"), "Messages").click()
         until("saved") { saved().optJSONObject("notifications")?.optBoolean("messages", true) == false }
+        until("the switch for calls") { device.findObjects(By.text("Calls")).size >= 2 }
+        device.findObjects(By.text("Calls")).minByOrNull { it.visibleCenter.y }!!.click()      // the other one is the tab
+        until("calls saved") { !AppState.notifyCalls && saved().getJSONObject("notifications").optBoolean("calls", true) == false }
         find(By.text("Allow Incoming Calls"), "Allow Incoming Calls").click()
         until("saved too") { !saved().getJSONObject("privacy").optBoolean("allowCalls", true) }
         shot("privacy")
         assertEquals("the rest is untouched", listOf("dark", "false", "false"), listOf(saved().getString("theme"), saved().getJSONObject("privacy").getString("shareLocation"), saved().getJSONObject("privacy").getString("showOnlineStatus")))
+        assertIphoneCanReadIt(saved())
 
         device.pressHome()
         until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
@@ -825,7 +829,59 @@ class FailureTest {
         Thread.sleep(1_000)
         assertTrue("no notification", context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.none { it.id == ana.hashCode() })
         instrumentation.runOnMainSync { AppState.signedOut() }
-        assertTrue("the next person starts with everything on", AppState.showOnline && AppState.allowCalls && AppState.notifyMessages)
+        assertTrue("the next person starts with everything on", AppState.showOnline && AppState.allowCalls && AppState.notifyMessages && AppState.notifyCalls)
+    }
+
+    /**
+     * The iPhone reads its settings all or nothing (AppSettings in "Let Talk 3.0/SettingsManager.swift"): one missing name, or a number
+     * where it wants text, and it ignores everything saved here and writes its own over it.
+     */
+    private fun assertIphoneCanReadIt(o: JSONObject) {
+        val wanted = mapOf(
+            "" to "theme:s sourceLanguage:s targetLanguage:s language:s lastUpdated:s",
+            "notifications" to "messages:b calls:b translations:b push:b",
+            "privacy" to "showOnlineStatus:b allowCalls:b allowMessages:b shareLocation:b",
+            "audio" to "volume:n ringtone:s vibration:b speakerMode:b",
+            "video" to "quality:s autoStart:b mirrorFrontCamera:b",
+            "translation" to "autoTranslate:b provider:s voiceEnabled:b confidence:n",
+            "chatBubbles" to "sentColor:s receivedColor:s cornerRadius:n fontSize:n",
+            "callInterface" to "background:s buttonColor:s textColor:s showWaveform:b",
+        )
+        wanted.forEach { (group, names) ->
+            val part = if (group.isEmpty()) o else o.getJSONObject(group)
+            names.split(" ").forEach { n ->
+                val (key, kind) = n.split(":")
+                val v = part.opt(key)
+                assertTrue("$group.$key is $v", when (kind) { "s" -> v is String; "b" -> v is Boolean; else -> v is Number })
+            }
+        }
+        java.time.Instant.parse(o.getString("lastUpdated"))
+    }
+
+    /** Vibration and the mirrored camera go with the account, the rest of what the iPhone saved stays, and the next person starts fresh. */
+    @Test
+    fun audioAndVideoSettings() {
+        server.rows("profiles")[0].put("settings", JSONObject("""{"audio":{"volume":0.3},"chatBubbles":{"sentColor":"pink"}}"""))
+        fun saved() = server.rows("profiles")[0].getJSONObject("settings")
+        signedIn()
+        open()
+        find(By.text("More"), "More").click()
+        scrollFor(By.text("Audio & Video"), "Audio & Video").click()
+        server.lost = "PATCH /rest/v1/profiles"
+        find(By.text("Vibration"), "Vibration").click()
+        see("Please check your connection")
+        assertTrue("still shown as on", AppState.vibration)
+        server.lost = null
+        find(By.text("Vibration"), "Vibration").click()
+        until("vibration off") { !AppState.vibration && !saved().getJSONObject("audio").getBoolean("vibration") }
+        reach(By.text("Mirror Front Camera"), "Mirror Front Camera").click()
+        until("mirror off") { !AppState.mirrorFrontCamera && !saved().getJSONObject("video").getBoolean("mirrorFrontCamera") }
+        shot("audio_video")
+        assertEquals("the iPhone's volume stays", 0.3, saved().getJSONObject("audio").getDouble("volume"), 0.001)
+        assertEquals("pink", saved().getJSONObject("chatBubbles").getString("sentColor"))
+        assertIphoneCanReadIt(saved())
+        instrumentation.runOnMainSync { AppState.signedOut() }
+        assertTrue("the next person starts with everything on", AppState.vibration && AppState.mirrorFrontCamera)
     }
 
     // ------------------------------------------------------------------ Password, Google, QR, profile, block, report, delete
@@ -898,6 +954,46 @@ class FailureTest {
             scan("lettalk:add:$ana", "Added: Ana Ruiz")
             assertEquals("added once", 1, server.rows("contacts").size)
         } finally { instrumentation.removeMonitor(monitor) }
+    }
+
+    /** A code in a saved photo, also a small one in a big photo; then into the phone's own Contacts, filled in. */
+    @Test
+    fun qrCodeFromAPhoto() {
+        val file = File(context.filesDir, "test-qr.jpg")
+        var toPhone: Intent? = null
+        fun picture(code: String?, size: Int = 300, paper: Int = 0xFFE8E0D0.toInt()) {
+            val b = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888).apply { eraseColor(paper) }
+            if (code != null) android.graphics.Canvas(b).drawBitmap(com.upappllc.lettalk.ui.main.LetTalkQR.bitmap(code, size), 500f, 700f, null)
+            file.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        }
+        val monitor = outside { i ->
+            when {
+                i.action == Intent.ACTION_INSERT -> { toPhone = i; Intent() }
+                i.action.orEmpty().let { it.contains("PICK") || it.contains("OPEN_DOCUMENT") } -> Intent().setData(Uri.fromFile(file))
+                else -> null
+            }
+        }
+        fun pick(says: String) { find(By.text("Scan from Photo"), "Scan from Photo").click(); see(says) }
+        try {
+            signedIn()
+            open()
+            find(By.text("Contacts"), "Contacts").click()
+            find(By.desc("Add Contact"), "Add Contact").click()
+            picture(null)
+            pick("No QR code found in that photo.")
+            file.writeText("not a photo")
+            pick("Couldn't open that photo.")
+            picture("https://example.com")
+            pick("That isn't a Let Talk QR code.")
+            assertTrue("nobody added", server.rows("contacts").isEmpty())
+            picture("lettalk:add:$ana", 160)
+            pick("Added: Ana Ruiz")
+            shot("qr_from_photo")
+            assertEquals("added once", 1, server.rows("contacts").size)
+            find(By.text("Also save to Android Contacts"), "Also save to Android Contacts").click()
+            until("the phone's Contacts app is asked") { toPhone != null }
+            assertEquals(listOf("Ana Ruiz", "(404) 555-0111", "ana@example.com"), listOf("name", "phone", "email").map { toPhone!!.getStringExtra(it) })
+        } finally { instrumentation.removeMonitor(monitor); file.delete() }
     }
 
     private fun clip(): String? {

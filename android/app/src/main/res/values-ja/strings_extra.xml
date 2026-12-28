@@ -52,4 +52,7 @@
     <string name="x_49">何も聞き取れませんでした。もう一度お試しください。</string>
     <string name="x_50">この言語の音声は、現在この端末では文字に変換できません。</string>
     <string name="x_51">翻訳に話しかけるには、設定でLet Talkのマイクをオンにしてください。</string>
+    <string name="x_52">その写真にQRコードが見つかりませんでした。</string>
+    <string name="x_53">その写真を開けませんでした。</string>
+    <string name="x_54">「通話」をオフにすると、Let Talkを閉じている間は着信音が鳴りません。通話はアプリを開いている間だけ表示されます。</string>
 </resources>

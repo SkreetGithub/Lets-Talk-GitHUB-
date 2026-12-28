@@ -52,4 +52,7 @@
     <string name="x_49">Es war nichts zu hören. Bitte versuche es erneut.</string>
     <string name="x_50">Dieses Telefon kann Sprache in dieser Sprache gerade nicht in Text umwandeln.</string>
     <string name="x_51">Schalte das Mikrofon für Let Talk in den Einstellungen ein, um in den Übersetzer zu sprechen.</string>
+    <string name="x_52">Auf diesem Foto wurde kein QR-Code gefunden.</string>
+    <string name="x_53">Dieses Foto konnte nicht geöffnet werden.</string>
+    <string name="x_54">Ist Anrufe aus, klingelt dein Telefon nicht, wenn Let Talk geschlossen ist. Du siehst Anrufe nur, während die App geöffnet ist.</string>
 </resources>

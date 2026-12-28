@@ -52,4 +52,7 @@
     <string name="x_49">没有听到声音。请重试。</string>
     <string name="x_50">此手机目前无法将这种语言的语音转成文字。</string>
     <string name="x_51">请在设置中为 Let Talk 打开麦克风，以便对翻译说话。</string>
+    <string name="x_52">在那张照片中未找到二维码。</string>
+    <string name="x_53">无法打开那张照片。</string>
+    <string name="x_54">关闭“通话”后，Let Talk 关闭时手机不会响铃。只有打开应用时才能看到来电。</string>
 </resources>

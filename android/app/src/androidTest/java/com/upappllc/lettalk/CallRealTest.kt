@@ -378,6 +378,50 @@ class CallRealTest {
         until("closed") { status() == CallStatus.Idle }
     }
 
+    /** Ringtone and vibration, each only when wanted; with call notifications off the phone stays quiet until I open Let Talk. */
+    @Test
+    fun ringingVibrationAndQuietCalls() {
+        val ringer = com.upappllc.lettalk.call.Ringer
+        fun settings(json: String) = ui { AppState.useAccountSettings(JSONObject(json)) }
+        try {
+            settings("{}")
+            val first = her.call(me)
+            until("ringing") { status() == CallStatus.Incoming }
+            assertEquals("sound and vibration", true to true, ui { ringer.ringing to ringer.vibrating })
+            Thread.sleep(500)
+            val service = if (android.os.Build.VERSION.SDK_INT >= 31) "vibrator_manager" else "vibrator"      // what Android itself says, for the log
+            device.executeShellCommand("dumpsys $service").lines().filter { it.contains("lettalk") || it.contains("urrentVibration") }.take(6)
+                .forEach { android.util.Log.w("LetTalkDump", "vibration: " + it.trim()) }
+            tap("Decline")
+            until("declined") { world.status(first) == "rejected" && status() == CallStatus.Idle }
+            assertEquals("both stop", false to false, ui { ringer.ringing to ringer.vibrating })
+            her.vanish()
+
+            settings("""{"audio":{"vibration":false}}""")
+            val second = her.call(me)
+            until("ringing") { status() == CallStatus.Incoming }
+            assertEquals("sound only", true to false, ui { ringer.ringing to ringer.vibrating })
+            tap("Decline")
+            until("declined") { world.status(second) == "rejected" && status() == CallStatus.Idle }
+            her.vanish()
+
+            settings("""{"notifications":{"calls":false}}""")
+            device.pressHome()
+            Thread.sleep(2500)
+            val third = her.call(me)
+            until("the call is known") { status() == CallStatus.Incoming }
+            Thread.sleep(3000)                                       // Android's own call system answers a little later
+            assertEquals("quiet", false to false, ui { ringer.ringing to ringer.vibrating })
+            assertFalse("no notification", notification(4202))
+            assertEquals("not turned away", "initiated", world.status(third))
+            openApp(third)
+            tap("Answer")
+            assertTalking()
+            her.hangUp()
+            until("closed", 6) { status() == CallStatus.Idle }
+        } finally { ui { AppState.useAccountSettings(null) } }
+    }
+
     /** The app is in the background: it rings with a notification, and a call goes on after leaving the app. */
     @Test
     fun appInBackground() {

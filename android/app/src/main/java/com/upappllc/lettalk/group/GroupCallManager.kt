@@ -2,8 +2,6 @@ package com.upappllc.lettalk.group
 
 import android.content.Context
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -13,6 +11,7 @@ import androidx.compose.runtime.setValue
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.call.CallService
 import com.upappllc.lettalk.call.IncomingCallNotifier
+import com.upappllc.lettalk.call.Ringer
 import com.upappllc.lettalk.call.Telecom
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
@@ -159,7 +158,6 @@ object GroupCallManager {
     private var capturing = false
     private var jobs = mutableListOf<Job>()
     private var incomingJob: Job? = null
-    private var ringtone: Ringtone? = null
     private var upgrade: UpgradeState? = null
 
     /** "Add person" from a 1-on-1 call: the pair moves into a new group call (spec §6). */
@@ -209,9 +207,7 @@ object GroupCallManager {
         kind = k
         hostName = host
         status = GroupStatus.Incoming
-        runCatching {
-            ringtone = RingtoneManager.getRingtone(appContext, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))?.also { it.play() }
-        }
+        Ringer.start(appContext)
         IncomingCallNotifier.show(hostName, k == "video", "group:$id")
         Telecom.reportIncoming("group:$id", hostName, k == "video")
         jobs += scope.launch {
@@ -967,8 +963,7 @@ object GroupCallManager {
 
     private fun stopRinging() {
         IncomingCallNotifier.cancel()
-        runCatching { ringtone?.stop() }
-        ringtone = null
+        Ringer.stop()
     }
 
     private fun reset() {

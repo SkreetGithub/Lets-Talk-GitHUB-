@@ -5,8 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.media.Ringtone
-import android.media.RingtoneManager
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -129,7 +127,9 @@ object CallManager {
     private var videoSource: VideoSource? = null
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
-    private var frontCamera = true
+    /** Which camera I'm sending from: only the front one is shown like a mirror. */
+    var frontCamera by mutableStateOf(true)
+        private set
     private var capturing = false
 
     private var activeCallId: String? = null
@@ -150,7 +150,6 @@ object CallManager {
     private var watchJob: Job? = null
     private var timeoutJob: Job? = null
     private var incomingJob: Job? = null
-    private var ringtone: Ringtone? = null
 
     /** Microphone audio as WebRTC records it; live translation listens to it (API 33+). */
     @Volatile
@@ -471,8 +470,11 @@ object CallManager {
     }
 
     fun switchCamera() {
-        capturer?.switchCamera(null)
-        frontCamera = !frontCamera
+        // Asked, not assumed: a phone with one camera stays on it.
+        capturer?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(front: Boolean) { frontCamera = front }
+            override fun onCameraSwitchError(error: String?) {}
+        })
     }
 
     /** The other person's real voice volume (0.25 while their translation plays, then 1). */
@@ -572,6 +574,7 @@ object CallManager {
                 val helper = SurfaceTextureHelper.create("LetTalkCapture", eglBase.eglBaseContext)
                 cam.initialize(helper, appContext, source.capturerObserver)
                 capturer = cam
+                frontCamera = enumerator.isFrontFacing(name)
                 textureHelper = helper
             }
             capturer?.startCapture(1280, 720, 30)
@@ -825,16 +828,12 @@ object CallManager {
     // ------------------------------------------------------------------ Ringing
 
     private fun startRinging() {
-        runCatching {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ringtone = RingtoneManager.getRingtone(appContext, uri)?.also { it.play() }
-        }
+        Ringer.start(appContext)
     }
 
     private fun stopRinging() {
         IncomingCallNotifier.cancel()
-        runCatching { ringtone?.stop() }
-        ringtone = null
+        Ringer.stop()
     }
 
     // ------------------------------------------------------------------ Teardown

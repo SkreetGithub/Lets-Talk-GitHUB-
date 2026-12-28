@@ -91,7 +91,7 @@ fun DialPad(onCall: StartCall, onClose: () -> Unit) {
 
     fun press(d: String) {
         if (digits.length >= 11 || busy) return
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (AppState.vibration) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         digits += d; note = null
     }
     fun call(video: Boolean) {

@@ -49,6 +49,14 @@ object AppState {
         private set
     var notifyMessages by mutableStateOf(true)
         private set
+    /** Off: a call only shows while Let Talk is open. (Turning callers away is allowCalls.) */
+    var notifyCalls by mutableStateOf(true)
+        private set
+    /** Settings › Audio & Video, kept with the account too. */
+    var vibration by mutableStateOf(true)
+        private set
+    var mirrorFrontCamera by mutableStateOf(true)
+        private set
 
     /** Settings › Appearance (ui/theme/AppTheme). Kept with the account too, under the iPhone's name "theme". */
     var theme by mutableStateOf("system")
@@ -63,9 +71,13 @@ object AppState {
         showOnline = on("privacy", "showOnlineStatus")
         allowCalls = on("privacy", "allowCalls")
         notifyMessages = on("notifications", "messages")
+        notifyCalls = on("notifications", "calls")
+        vibration = on("audio", "vibration")
+        mirrorFrontCamera = on("video", "mirrorFrontCamera")
         if (!themeUnsaved) com.upappllc.lettalk.ui.theme.AppTheme.named(o?.optString("theme"))?.let { theme = it.id; prefs.edit().putString("theme", it.id).apply() }
         // Also on the phone: a call can come in right after Android started the app, before the profile is loaded.
-        prefs.edit().putBoolean("showOnline", showOnline).putBoolean("allowCalls", allowCalls).putBoolean("notifyMessages", notifyMessages).apply()
+        prefs.edit().putBoolean("showOnline", showOnline).putBoolean("allowCalls", allowCalls).putBoolean("notifyMessages", notifyMessages)
+            .putBoolean("notifyCalls", notifyCalls).putBoolean("vibration", vibration).putBoolean("mirrorFrontCamera", mirrorFrontCamera).apply()
     }
 
     /** People I've blocked (blocks table). */
@@ -92,6 +104,9 @@ object AppState {
         showOnline = prefs.getBoolean("showOnline", true)
         allowCalls = prefs.getBoolean("allowCalls", true)
         notifyMessages = prefs.getBoolean("notifyMessages", true)
+        notifyCalls = prefs.getBoolean("notifyCalls", true)
+        vibration = prefs.getBoolean("vibration", true)
+        mirrorFrontCamera = prefs.getBoolean("mirrorFrontCamera", true)
         theme = prefs.getString("theme", null) ?: "system"
         themeUnsaved = prefs.getBoolean("themeUnsaved", false)
     }

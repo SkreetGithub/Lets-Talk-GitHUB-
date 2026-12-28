@@ -52,4 +52,7 @@
     <string name="x_49">No se oyó nada. Inténtalo de nuevo.</string>
     <string name="x_50">Este teléfono no puede convertir la voz en este idioma en texto en este momento.</string>
     <string name="x_51">Activa el micrófono para Let Talk en Ajustes para hablar en el traductor.</string>
+    <string name="x_52">No se encontró ningún código QR en esa foto.</string>
+    <string name="x_53">No se pudo abrir esa foto.</string>
+    <string name="x_54">Con Llamadas desactivado, tu teléfono no suena cuando Let Talk está cerrado. Solo ves las llamadas con la app abierta.</string>
 </resources>

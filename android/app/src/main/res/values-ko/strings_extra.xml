@@ -52,4 +52,7 @@
     <string name="x_49">아무 소리도 들리지 않았습니다. 다시 시도해 주세요.</string>
     <string name="x_50">지금은 이 휴대폰에서 이 언어의 음성을 텍스트로 바꿀 수 없습니다.</string>
     <string name="x_51">번역기에 말하려면 설정에서 Let Talk의 마이크를 켜세요.</string>
+    <string name="x_52">그 사진에서 QR 코드를 찾지 못했습니다.</string>
+    <string name="x_53">그 사진을 열 수 없습니다.</string>
+    <string name="x_54">통화를 끄면 Let Talk이 닫혀 있을 때 전화가 울리지 않습니다. 앱이 열려 있을 때만 통화가 표시됩니다.</string>
 </resources>

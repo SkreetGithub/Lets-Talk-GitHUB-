@@ -3,6 +3,8 @@ package com.upappllc.lettalk.ui.main
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,6 +86,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
@@ -116,7 +123,9 @@ import com.upappllc.lettalk.ui.theme.LT
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.Brush
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.pm.PackageManager
@@ -135,6 +144,23 @@ object LetTalkQR {
         if (!text.lowercase().startsWith(PREFIX)) return null
         val id = text.substring(PREFIX.length)
         return runCatching { java.util.UUID.fromString(id); id.lowercase() }.getOrNull()
+    }
+
+    /** The code in a saved photo or screenshot, also a small one in a big photo, or light on dark. Null when there is none. */
+    suspend fun read(jpeg: ByteArray): String? = withContext(Dispatchers.Default) {
+        val full = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+        for (side in listOf(2000, 1000, 500)) {
+            val scale = side.toFloat() / maxOf(full.width, full.height)
+            if (scale > 1f && side != 500) continue
+            val b = if (scale < 1f) Bitmap.createScaledBitmap(full, maxOf(1, (full.width * scale).toInt()), maxOf(1, (full.height * scale).toInt()), true) else full
+            val pixels = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+            val source = RGBLuminanceSource(b.width, b.height, pixels)
+            for (s in listOf(source, source.invert())) {
+                runCatching { QRCodeReader().decode(BinaryBitmap(HybridBinarizer(s)), mapOf(DecodeHintType.TRY_HARDER to true)).text }
+                    .getOrNull()?.let { return@withContext it }
+            }
+        }
+        null
     }
 
     fun bitmap(text: String, size: Int = 720): Bitmap {
@@ -393,9 +419,15 @@ private fun LanguagePage(onBack: () -> Unit) {
 @Composable
 private fun AudioPage(onBack: () -> Unit) {
     val context = LocalContext.current
+    val account = rememberAccountSwitches()
     SubPage(t("Audio & Video"), onBack) {
-        SettingsGroup {
+        account.error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
+        SettingsGroup(t("Audio")) {
             ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.changeSpeakerMode(it) }
+            ToggleRow(t("Vibration"), AppState.vibration) { account.save("audio", "vibration", it) }
+        }
+        SettingsGroup(t("Video")) {
+            ToggleRow(t("Mirror Front Camera"), AppState.mirrorFrontCamera) { account.save("video", "mirrorFrontCamera", it) }
         }
         SettingsGroup(t("Calls")) {
             ToggleRow("Always ready for calls", AppState.alwaysReady) { on ->
@@ -624,28 +656,40 @@ private fun MyQrPage(onBack: () -> Unit) {
     }
 }
 
-@Composable
-private fun PrivacyPage(onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    // The switch moves when the server has it: "hidden" must not be shown while others still see me.
+/** On/off settings kept with the account. The switch moves when the server has it: "hidden" must not be shown while others still see me. */
+private class AccountSwitches(private val scope: kotlinx.coroutines.CoroutineScope) {
+    var error by mutableStateOf<String?>(null)
+        private set
+    private var saving = false
     fun save(group: String, key: String, on: Boolean) {
         if (saving) return
         saving = true; error = null
         scope.launch { runCatching { Db.saveSetting(group, key, on) }.onFailure { error = t("Please check your connection and try again.") }; saving = false }
     }
+}
+
+@Composable
+private fun rememberAccountSwitches(): AccountSwitches {
+    val scope = rememberCoroutineScope()
+    return remember { AccountSwitches(scope) }
+}
+
+@Composable
+private fun PrivacyPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val account = rememberAccountSwitches()
     SubPage(t("Privacy & Safety"), onBack) {
-        error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
+        account.error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
         SettingsGroup(t("Visibility")) {
-            ToggleRow(t("Show Online Status"), AppState.showOnline) { save("privacy", "showOnlineStatus", it) }
-            ToggleRow(t("Allow Incoming Calls"), AppState.allowCalls) { save("privacy", "allowCalls", it) }
+            ToggleRow(t("Show Online Status"), AppState.showOnline) { account.save("privacy", "showOnlineStatus", it) }
+            ToggleRow(t("Allow Incoming Calls"), AppState.allowCalls) { account.save("privacy", "allowCalls", it) }
         }
         Footnote(t("Show Online Status controls whether others see you as online. With Allow Incoming Calls off, calls are declined automatically."))
         SettingsGroup(t("Show Notifications For")) {
-            ToggleRow(t("Messages"), AppState.notifyMessages) { save("notifications", "messages", it) }
+            ToggleRow(t("Messages"), AppState.notifyMessages) { account.save("notifications", "messages", it) }
+            ToggleRow(t("Calls"), AppState.notifyCalls) { account.save("notifications", "calls", it) }
         }
+        Footnote(t("With Calls off, your phone doesn't ring when Let Talk is closed. You only see calls while the app is open."))
         TextButton(onClick = {
             openSafely(context) { context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }
         }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Open Settings")) }
@@ -689,23 +733,51 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val contents = result.contents ?: return@rememberLauncherForActivityResult
+    var formError by remember { mutableStateOf<String?>(null) }      // next to the fields it is about
+    /** Just added with a code: can also go into the phone's own Contacts. */
+    var addedPerson by remember { mutableStateOf<com.upappllc.lettalk.data.Contact?>(null) }
+
+    fun addFromCode(contents: String) {
+        addedPerson = null
         val userId = LetTalkQR.userId(contents)
-        if (userId == null) { message = t("That isn't a Let Talk QR code."); return@rememberLauncherForActivityResult }
+        if (userId == null) { message = t("That isn't a Let Talk QR code."); return }
         busy = true
         scope.launch {
             runCatching { Db.addContactByUserId(userId) }
-                .onSuccess { message = t("Added") + ": " + it.name }
+                .onSuccess { message = t("Added") + ": " + it.name; addedPerson = it }
                 .onFailure { message = (it as? UserFacingException)?.message ?: (t("Couldn't Save Contact") + ". " + t("Please check your connection and try again.")) }
             busy = false
         }
     }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result -> result.contents?.let(::addFromCode) }
 
     val context = LocalContext.current
     var cameraRefused by remember { mutableStateOf(false) }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        cameraRefused = false; message = null; addedPerson = null; busy = true
+        scope.launch {
+            val jpeg = loadJpeg(context, uri, maxSide = 2000)
+            val contents = jpeg?.let { LetTalkQR.read(it) }
+            busy = false
+            when {
+                jpeg == null -> message = t("Couldn't open that photo.")
+                contents == null -> message = t("No QR code found in that photo.")
+                else -> addFromCode(contents)
+            }
+        }
+    }
+    /** Opens the phone's Contacts app with everything filled in; saving happens there, so Let Talk needs no permission to change contacts. */
+    fun saveToPhone(c: com.upappllc.lettalk.data.Contact) = openSafely(context) {
+        context.startActivity(
+            Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI)
+                .putExtra(ContactsContract.Intents.Insert.NAME, c.name)
+                .putExtra(ContactsContract.Intents.Insert.PHONE, c.number)
+                .putExtra(ContactsContract.Intents.Insert.EMAIL, c.email)
+        )
+    }
     fun scan() {
-        cameraRefused = false; message = null
+        cameraRefused = false; message = null; addedPerson = null
         openSafely(context) {
             scanner.launch(
                 ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -744,6 +816,24 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
         SettingsGroup {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(enabled = !busy) { openSafely(context) { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+                    .padding(14.dp)
+            ) {
+                Box(Modifier.size(40.dp).background(LT.Purple, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Photo, null, tint = Color.White)
+                }
+                Text(t("Scan from Photo"), fontWeight = FontWeight.SemiBold, color = LT.Purple, modifier = Modifier.padding(start = 14.dp))
+            }
+        }
+        // What came of it stands here, under the two ways to scan: further down a small phone would not show it.
+        message?.let { Footnote(it) }
+        if (cameraRefused) TextButton(onClick = { openAppSettings(context) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Open Settings")) }
+        addedPerson?.let { p -> TextButton(onClick = { saveToPhone(p) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Also save to iPhone Contacts")) } }
+        if (busy) CircularProgressIndicator(Modifier.padding(16.dp))
+        SettingsGroup {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onPhoneContacts).padding(14.dp)
             ) {
                 Box(Modifier.size(40.dp).background(LT.Green, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
@@ -757,21 +847,19 @@ fun AddContactScreen(onBack: () -> Unit, onPhoneContacts: () -> Unit = {}) {
             }
         }
         Footnote(t("Your own QR code is in Settings → My QR Code."))
-        message?.let { Footnote(it) }
-        if (cameraRefused) TextButton(onClick = { openAppSettings(context) }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Open Settings")) }
-        if (busy) CircularProgressIndicator(Modifier.padding(16.dp))
         SettingsGroup(t("Or Enter Manually")) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text(t("Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(number, { number = it }, label = { Text(t("Let Talk Number")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(email, { email = it }, label = { Text(t("Email (optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                formError?.let { Text(it, color = LT.Red, fontSize = 13.sp) }
                 TextButton(
                     onClick = {
-                        busy = true
+                        busy = true; formError = null
                         scope.launch {
                             runCatching { Db.addContact(name, number, email) }
                                 .onSuccess { onBack() }
-                                .onFailure { message = t("Couldn't Save Contact") + ". " + t("Please check your connection and try again.") }
+                                .onFailure { formError = t("Couldn't Save Contact") + ". " + t("Please check your connection and try again.") }
                             busy = false
                         }
                     },

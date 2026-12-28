@@ -96,11 +96,12 @@ private fun VideoView(local: Boolean, modifier: Modifier) {
                 init(CallManager.eglBase.eglBaseContext, null)
                 setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
                 setEnableHardwareScaler(true)
-                setMirror(local)
                 if (local) setZOrderMediaOverlay(true)
                 view = this
             }
         },
+        // Only the front camera is like a mirror: through the back one, signs would be unreadable.
+        update = { it.setMirror(local && CallManager.frontCamera && AppState.mirrorFrontCamera) },
         onRelease = { it.release() },
         modifier = modifier
     )

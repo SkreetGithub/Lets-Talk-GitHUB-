@@ -674,7 +674,7 @@ private fun MessageBubble(
             color = if (fromMe) AppTheme.current.solid else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.widthIn(max = 290.dp).then(
                 if (!isText) Modifier else Modifier
-                    .pointerInput(m.id) { detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) }
+                    .pointerInput(m.id) { detectTapGestures(onLongPress = { if (AppState.vibration) haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) }
                     .semantics { onLongClick(t("More")) { menu = true; true } }
             )
         ) {

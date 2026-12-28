@@ -172,6 +172,7 @@ object Db {
         val all = (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("settings") else null) ?: JSONObject()
         val part = all.optJSONObject(group) ?: JSONObject().also { all.put(group, it) }
         part.put(key, on)
+        IphoneSettings.complete(all)
         Supa.update("profiles", JSONObject().put("settings", all), "id" to "eq.${me()}")
         AppState.useAccountSettings(all)
         if (key == "showOnlineStatus") setOnline(true)      // hides me at once, or shows me again
@@ -183,7 +184,7 @@ object Db {
         val theme = AppState.theme
         val rows = Supa.select("profiles", "select" to "settings", "id" to "eq.${me()}", "limit" to "1")
         val all = (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("settings") else null) ?: JSONObject()
-        Supa.update("profiles", JSONObject().put("settings", all.put("theme", theme)), "id" to "eq.${me()}")
+        Supa.update("profiles", JSONObject().put("settings", IphoneSettings.complete(all.put("theme", theme))), "id" to "eq.${me()}")
         AppState.themeSaved(theme)
     }
 

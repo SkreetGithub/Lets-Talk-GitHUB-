@@ -56,4 +56,7 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "Nothing was heard. Please try again." to R.string.x_49,
     "This phone can't turn speech in this language into text right now." to R.string.x_50,
     "Turn on Microphone for Let Talk in Settings to speak into the translator." to R.string.x_51,
+    "No QR code found in that photo." to R.string.x_52,
+    "Couldn't open that photo." to R.string.x_53,
+    "With Calls off, your phone doesn't ring when Let Talk is closed. You only see calls while the app is open." to R.string.x_54,
 )

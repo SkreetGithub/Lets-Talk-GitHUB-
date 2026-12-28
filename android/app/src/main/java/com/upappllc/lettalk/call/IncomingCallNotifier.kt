@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.upappllc.lettalk.MainActivity
 import com.upappllc.lettalk.R
+import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.group.GroupStatus
 import com.upappllc.lettalk.ui.t
@@ -44,7 +45,7 @@ object IncomingCallNotifier {
         get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     fun show(callerName: String, video: Boolean, callId: String) {
-        if (appInForeground) return
+        if (appInForeground || !AppState.notifyCalls) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return

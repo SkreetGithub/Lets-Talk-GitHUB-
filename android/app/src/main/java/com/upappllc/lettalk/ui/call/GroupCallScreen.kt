@@ -144,10 +144,10 @@ private fun LocalVideo(modifier: Modifier) {
             SurfaceViewRenderer(ctx).apply {
                 init(CallManager.eglBase.eglBaseContext, null)
                 setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
-                setMirror(true)
                 view = this
             }
         },
+        update = { it.setMirror(AppState.mirrorFrontCamera) },
         onRelease = { it.release() },
         modifier = modifier
     )
