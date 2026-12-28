@@ -25,17 +25,18 @@ import java.util.concurrent.TimeUnit
  * If the phone's recognition service doesn't accept that, or on older Android, it falls back to
  * letting the recognizer open the microphone itself.
  */
-class SpeechInput(private val context: Context) {
+class SpeechInput(private val context: Context, duringCall: Boolean = true) {
     sealed class Event {
         data class Partial(val text: String) : Event()
         data class Final(val text: String) : Event()
         /** The session ended (silence, no match, error). `fatal` = permission/unavailable. */
-        data class Ended(val fatal: Boolean) : Event()
+        /** `error`: Android's number (SpeechRecognizer.ERROR_…), 0 when it simply finished. */
+        data class Ended(val fatal: Boolean, val error: Int = 0) : Event()
     }
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var feedFromCall = Build.VERSION.SDK_INT >= 33
+    private var feedFromCall = duringCall && Build.VERSION.SDK_INT >= 33
     private var quickFailures = 0
     private var startedAt = 0L
 
@@ -98,11 +99,11 @@ class SpeechInput(private val context: Context) {
                         feedFromCall = false
                     }
                 }
-                onEvent(Event.Ended(fatal))
+                onEvent(Event.Ended(fatal, error))
             }
         })
         startedAt = System.currentTimeMillis()
-        runCatching { r.startListening(intent) }.onFailure { onEvent(Event.Ended(fatal = false)) }
+        runCatching { r.startListening(intent) }.onFailure { onEvent(Event.Ended(fatal = false, error = SpeechRecognizer.ERROR_CLIENT)) }
     }
 
     private fun attachCallAudio(intent: Intent) {
@@ -151,7 +152,7 @@ class SpeechInput(private val context: Context) {
     }
 
     private fun detachCallAudio() {
-        CallManager.micListener = null
+        if (pipeOut != null) CallManager.micListener = null      // only our own: the Translator tab must not deafen a call
         runCatching { pendingReadEnd?.close() }
         pendingReadEnd = null
         val out = pipeOut
@@ -165,6 +166,9 @@ class SpeechInput(private val context: Context) {
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
 
     fun stop() { main.post { stopOnMain() } }
+
+    /** I'm done talking: what was heard so far still comes as Final. */
+    fun finish() { main.post { runCatching { recognizer?.stopListening() } } }
 
     private fun stopOnMain() {
         detachCallAudio()

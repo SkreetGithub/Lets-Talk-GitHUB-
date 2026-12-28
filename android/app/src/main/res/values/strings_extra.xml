@@ -44,4 +44,12 @@
     <string name="x_41">That\'s your own number.</string>
     <string name="x_42">Turn on Camera for Let Talk in Settings to take a photo.</string>
     <string name="x_43">Delete digit</string>
+    <string name="x_44">Your phone\'s speech service turns what you say into text. On many phones this is Google\'s, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising.</string>
+    <string name="x_45">Voice input</string>
+    <string name="x_46">Stop listening</string>
+    <string name="x_47">Save to Favorites</string>
+    <string name="x_48">Remove from Favorites</string>
+    <string name="x_49">Nothing was heard. Please try again.</string>
+    <string name="x_50">This phone can\'t turn speech in this language into text right now.</string>
+    <string name="x_51">Turn on Microphone for Let Talk in Settings to speak into the translator.</string>
 </resources>

@@ -44,4 +44,12 @@
     <string name="x_41">これはあなたの番号です。</string>
     <string name="x_42">写真を撮るには、設定でLet Talkのカメラをオンにしてください。</string>
     <string name="x_43">1文字削除</string>
+    <string name="x_44">お使いのスマートフォンの音声サービスが、話した内容を文字に変換します。多くの機種ではGoogleのサービスで、インターネットを使う場合があります。翻訳のため、Let Talkは文字（音声ではありません）を第三者の安全なクラウド翻訳サービスに送信します。このデータを販売したり、広告に使用したりすることはありません。</string>
+    <string name="x_45">音声入力</string>
+    <string name="x_46">聞き取りを停止</string>
+    <string name="x_47">お気に入りに保存</string>
+    <string name="x_48">お気に入りから削除</string>
+    <string name="x_49">何も聞き取れませんでした。もう一度お試しください。</string>
+    <string name="x_50">この言語の音声は、現在この端末では文字に変換できません。</string>
+    <string name="x_51">翻訳に話しかけるには、設定でLet Talkのマイクをオンにしてください。</string>
 </resources>

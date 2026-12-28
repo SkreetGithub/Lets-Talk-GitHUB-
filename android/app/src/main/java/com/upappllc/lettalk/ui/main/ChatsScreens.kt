@@ -145,6 +145,7 @@ import com.upappllc.lettalk.ui.components.rememberMediaUrl
 import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
+import com.upappllc.lettalk.ui.theme.AppTheme
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -249,7 +250,7 @@ fun ChatsScreen(onOpenChat: (String) -> Unit, onNewChat: () -> Unit, onSettings:
                                 )
                                 if (chat.unread > 0) {
                                     Box(
-                                        Modifier.padding(start = 8.dp).size(20.dp).clip(CircleShape).background(LT.Blue),
+                                        Modifier.padding(start = 8.dp).size(20.dp).clip(CircleShape).background(AppTheme.current.solid),
                                         contentAlignment = Alignment.Center
                                     ) { Text("${minOf(chat.unread, 99)}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                                 }
@@ -289,7 +290,7 @@ fun AiConsentDialog(onDone: (Boolean) -> Unit) {
         onDismissRequest = { onDone(false) },
         title = { Text(t("Before we translate")) },
         text = {
-            Text(t("Your speech is converted to text on your iPhone. To translate your calls and messages, Let Talk sends the recognized text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."))
+            Text(t("Your phone's speech service turns what you say into text. On many phones this is Google's, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."))
         },
         confirmButton = { TextButton(onClick = { AppState.changeAiConsent(true); onDone(true) }) { Text(t("I Agree")) } },
         dismissButton = { TextButton(onClick = { onDone(false) }) { Text(t("Cancel")) } }
@@ -670,7 +671,7 @@ private fun MessageBubble(
         }
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = if (fromMe) LT.Blue else MaterialTheme.colorScheme.surfaceVariant,
+            color = if (fromMe) AppTheme.current.solid else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.widthIn(max = 290.dp).then(
                 if (!isText) Modifier else Modifier
                     .pointerInput(m.id) { detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) }

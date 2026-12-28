@@ -44,4 +44,12 @@
     <string name="x_41">这是你自己的号码。</string>
     <string name="x_42">要拍照，请在设置中为 Let Talk 打开相机。</string>
     <string name="x_43">删除一位数字</string>
+    <string name="x_44">您手机的语音服务会把您说的话转成文字。许多手机使用的是 Google 的服务，并且可能会使用互联网。为了翻译，Let Talk 会把文字（不是音频）发送给安全的第三方云翻译服务。我们不会出售这些数据，也不会将其用于广告。</string>
+    <string name="x_45">语音输入</string>
+    <string name="x_46">停止聆听</string>
+    <string name="x_47">保存到收藏</string>
+    <string name="x_48">从收藏中移除</string>
+    <string name="x_49">没有听到声音。请重试。</string>
+    <string name="x_50">此手机目前无法将这种语言的语音转成文字。</string>
+    <string name="x_51">请在设置中为 Let Talk 打开麦克风，以便对翻译说话。</string>
 </resources>

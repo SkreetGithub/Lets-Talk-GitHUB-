@@ -48,4 +48,12 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "That's your own number." to R.string.x_41,
     "Turn on Camera for Let Talk in Settings to take a photo." to R.string.x_42,
     "Delete digit" to R.string.x_43,
+    "Your phone's speech service turns what you say into text. On many phones this is Google's, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising." to R.string.x_44,
+    "Voice input" to R.string.x_45,
+    "Stop listening" to R.string.x_46,
+    "Save to Favorites" to R.string.x_47,
+    "Remove from Favorites" to R.string.x_48,
+    "Nothing was heard. Please try again." to R.string.x_49,
+    "This phone can't turn speech in this language into text right now." to R.string.x_50,
+    "Turn on Microphone for Let Talk in Settings to speak into the translator." to R.string.x_51,
 )

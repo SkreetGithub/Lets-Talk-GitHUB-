@@ -14,6 +14,7 @@ import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.data.MessageTranslator
 import com.upappllc.lettalk.data.Outbox
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.data.TranslatorStore
 
 class LetTalkApplication : Application() {
     override fun onCreate() {
@@ -23,6 +24,7 @@ class LetTalkApplication : Application() {
         L10n.use(L10n.wrap(this, AppState.language))      // notifications, before any screen was opened
         MessageTranslator.init(this)
         Outbox.init(this)
+        TranslatorStore.init(this)
         CallManager.init(this)
         LiveTranslation.init(this)
         VoicePlayer.init(this)

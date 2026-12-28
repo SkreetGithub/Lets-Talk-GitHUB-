@@ -1,16 +1,18 @@
 package com.upappllc.lettalk.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /** Let Talk brand colors, matched to the iPhone app. */
 object LT {
     val Blue = Color(0xFF2F7CF6)
+    val BlueOnDark = Color(0xFF4C8DF8)
     val Green = Color(0xFF34C759)
     val Red = Color(0xFFFF3B30)
     val Orange = Color(0xFFFF9500)
@@ -45,7 +47,7 @@ private val Light = lightColorScheme(
 )
 
 private val Dark = darkColorScheme(
-    primary = Color(0xFF4C8DF8),
+    primary = LT.BlueOnDark,
     onPrimary = Color(0xFF00142E),   // the default purple was hard to read on the blue buttons
     secondary = Color(0xFFB07CF0),
     background = Color(0xFF000000),
@@ -55,8 +57,21 @@ private val Dark = darkColorScheme(
 
 @Composable
 fun LetTalkTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
-        content = content
+    val dark = appIsDark()
+    BarsLikeTheApp(dark)
+    MaterialTheme(colorScheme = AppTheme.current.colors(dark), content = content)
+}
+
+internal fun AppTheme.colors(dark: Boolean): ColorScheme {
+    val base = if (dark) Dark else Light
+    if (!colored) return base
+    val accent = if (dark) onDark else solid
+    val soft = lerp(base.surface, accent, 0.2f)
+    val strong = lerp(accent, if (dark) Color.White else Color.Black, 0.3f)
+    return base.copy(
+        primary = accent, onPrimary = if (dark) Color(0xFF0B0B10) else Color.White,
+        primaryContainer = soft, onPrimaryContainer = strong,
+        secondary = accent, secondaryContainer = soft, onSecondaryContainer = strong,
+        surfaceTint = accent,
     )
 }

@@ -20,8 +20,10 @@ import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Outbox
 import com.upappllc.lettalk.data.Session
 import com.upappllc.lettalk.data.Supa
+import com.upappllc.lettalk.data.TranslatorStore
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.ui.theme.AppTheme
 import com.upappllc.lettalk.ui.tour.Tour
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -205,9 +207,13 @@ class FailureTest {
             AppState.changeAlwaysReady(false)
             AppState.changeLanguage("en")
             AppState.changeAiConsent(true)
+            AppState.changeTheme("system")
+            AppState.themeSaved("system")
+            TranslatorStore.delete(me)
             Outbox.clear()
             Supa.useServerForTests(PretendServer.URL, OkHttpClient.Builder().addInterceptor(server).build())
         }
+        server.slowMs = 150      // an instant answer hid a real bug once (Google sign-in, run 52208252802)
         server.people += PretendServer.Person(me, "me@example.com", "right-password")
         server.add("profiles", JSONObject().put("id", me).put("email", "me@example.com").put("name", "Demo User").put("phone", "(404) 555-0100"))
         server.add("profiles", JSONObject().put("id", ana).put("email", "ana@example.com").put("name", "Ana Ruiz").put("phone", "(404) 555-0111"))
@@ -232,6 +238,9 @@ class FailureTest {
             AppState.sessionEnded = false
             AppState.changeAlwaysReady(wasReady)
             AppState.changeAiConsent(false)
+            AppState.changeTheme("system")
+            AppState.themeSaved("system")
+            TranslatorStore.delete(me)
         }
         // The next test opens its own screens; this one must not stay on top of them.
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -860,7 +869,7 @@ class FailureTest {
         server.slowMs = 700                                           // like a real network: the screen redraws many times meanwhile
         googleComesBack("code=abc")
         see("Get Your Let Talk Number")
-        server.slowMs = 0
+        server.slowMs = 150
         assertEquals("Google Person", server.rows("profiles").first { it.optString("email") == "g@example.com" }.getString("name"))
         try { device.setOrientationLeft(); Thread.sleep(3_000) } finally { device.setOrientationNatural(); device.unfreezeRotation() }
         Thread.sleep(2_000)
@@ -1127,5 +1136,162 @@ class FailureTest {
         find(By.text("Sign In"), "Sign In")
         assertNull(Supa.session)
         assertEquals(1, server.log.count { it == "POST /functions/v1/delete-account 200" })
+    }
+
+    /** How bright the page is (0..1), at a spot with nothing on it: the left edge, half way down. */
+    private fun brightness(): Float {
+        val b = instrumentation.uiAutomation.takeScreenshot() ?: return -1f
+        return android.graphics.Color.luminance(b.copy(Bitmap.Config.ARGB_8888, false).getPixel(3, b.height / 2))
+    }
+
+    /** Light, dark and colors: the screen really changes, the account keeps it (the iPhone's settings stay), and no internet doesn't undo it. */
+    @Test
+    fun appearance() {
+        server.rows("profiles")[0].put("settings", JSONObject("""{"theme":"light","privacy":{"shareLocation":false}}"""))
+        fun saved() = server.rows("profiles")[0].getJSONObject("settings")
+        signedIn()
+        open()
+        see("Ana Ruiz")
+        until("the account's own theme") { AppState.theme == "light" }
+        find(By.text("More"), "More").click()
+        scrollFor(By.text("Appearance"), "Appearance").click()
+        find(By.text("Dark"), "Dark").click()
+        until("a dark screen, brightness ${brightness()}") { brightness() in 0f..0.05f }
+        until("saved with the account") { saved().getString("theme") == "dark" }
+        assertEquals("the rest is untouched", false, saved().getJSONObject("privacy").getBoolean("shareLocation"))
+        shot("appearance_dark")
+        find(By.text("Arctic"), "Arctic").click()
+        until("a light screen") { brightness() > 0.8f }
+        until("saved") { saved().getString("theme") == "arctic" }
+
+        server.lost = "PATCH /rest/v1/profiles"
+        find(By.text("Sunset"), "Sunset").click()
+        until("changed without internet") { AppState.theme == "sunset" && AppState.themeUnsaved && server.log.none { it.startsWith("PATCH") && it.contains("sunset") } }
+        Thread.sleep(1_000)
+        shot("appearance_sunset")
+        assertEquals("arctic", saved().getString("theme"))
+        server.lost = null
+        open()                                                       // the next start brings it to the server
+        until("saved later") { saved().getString("theme") == "sunset" && !AppState.themeUnsaved }
+        Thread.sleep(1_500)
+        assertEquals("the older one from the server doesn't win", "sunset", AppState.theme)
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        type("On my way")
+        until("sent") { sentMessages().contains("On my way") }
+        shot("chat_sunset")
+
+        // White letters on my messages, and buttons on both kinds of screen, can be read in every color theme.
+        fun contrast(a: Int, b: Int) = androidx.core.graphics.ColorUtils.calculateContrast(a, b)
+        AppTheme.entries.filter { it.colored }.forEach {
+            val solid = it.solid.value.toLong().ushr(32).toInt(); val onDark = it.onDark.value.toLong().ushr(32).toInt()
+            assertTrue("${it.id}: white on it ${contrast(-1, solid)}", contrast(-1, solid) >= 4.5)
+            assertTrue("${it.id}: on black ${contrast(onDark, -0x1000000)}", contrast(onDark, -0x1000000) >= 4.5)
+        }
+    }
+
+    /** Like find, for a page that is a little longer than a small screen: also looks further down, then further up. */
+    private fun reach(s: BySelector, what: String): UiObject2 {
+        device.wait(Until.findObject(s), 3_000)?.let { return it }
+        for (d in listOf(androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Direction.UP)) repeat(3) {
+            device.findObject(By.scrollable(true))?.scroll(d, 0.7f)
+            device.wait(Until.findObject(s), 1_000)?.let { return it }
+        }
+        return find(s, what)
+    }
+
+    /**
+     * Speaking into the translator, through Android's real speech path to a pretend speech service (PretendEars, in the test app).
+     * Then history and favorites, which must still be there after the memory was emptied, and never for someone else.
+     */
+    @Test
+    fun translatorSpeakHistoryAndFavorites() {
+        val setting = "voice_recognition_service"
+        val was = device.executeShellCommand("settings get secure $setting").trim()
+        device.executeShellCommand("settings put secure $setting com.upappllc.lettalk.test/com.upappllc.lettalk.PretendEars")
+        try {
+            server.translations["Good morning"] = "Buenos días"
+            server.translations["Where is the station"] = "Dónde está la estación"
+            signedIn()
+            open()
+            see("Ana Ruiz")
+            find(By.text("Translator"), "Translator").click()
+            reach(By.desc("Voice input"), "Voice input").click()
+            until("the spoken words are in the box") { fields(1)[0].text == "Good morning" }
+            reach(By.desc("Voice input"), "it stopped by itself")
+            reach(By.text("Translate"), "Translate").click()
+            see("Buenos días")
+            reach(By.desc("Save to Favorites"), "the heart").click()
+            reach(By.desc("Remove from Favorites"), "the filled heart")
+            shot("translator_spoken")
+
+            // Typing wins over the microphone, and a second translation is on top in History.
+            reach(By.desc("Clear"), "Clear").click()
+            gone("Buenos días")
+            fields(1)[0].text = "Where is the station"
+            reach(By.text("Translate"), "Translate").click()
+            see("Dónde está la estación")
+
+            // From disk, not from memory.
+            instrumentation.runOnMainSync { TranslatorStore.use("someone-else") }
+            assertTrue("someone else sees nothing", TranslatorStore.history.isEmpty() && TranslatorStore.favorites.isEmpty())
+            open()
+            see("Ana Ruiz")
+            find(By.text("Translator"), "Translator").click()
+            reach(By.desc("History"), "History").click()
+            see("Where is the station")
+            assertEquals(listOf("Where is the station", "Good morning"), TranslatorStore.history.map { it.source })
+            shot("translator_history")
+            find(By.text("Good morning"), "the older one").click()
+            until("it is back") { fields(1)[0].text == "Good morning" }
+            see("Buenos días")
+            reach(By.desc("Swap Languages"), "Swap").click()
+            until("swapped") { fields(1)[0].text == "Buenos días" }
+            see("Good morning")
+            reach(By.desc("Swap Languages"), "Swap back").click()
+
+            reach(By.desc("History"), "History").click()
+            reach(By.text("Clear History"), "Clear History").click()
+            see("Clear all translation history?")
+            find(By.text("Clear"), "Clear").click()
+            see("No Translations Yet")
+            device.pressBack()
+            reach(By.desc("Favorites"), "Favorites").click()
+            see("Buenos días")
+            reach(By.text("TOP 5 LANGUAGES"), "Top 5 Languages")
+            shot("translator_favorites")
+            reach(By.desc("Delete"), "Delete").click()
+            see("Tap the heart on a translation")
+            device.pressBack()
+
+            // Nothing said: a reason, not silence. Then: the internet is gone, and the words stay.
+            instrumentation.runOnMainSync { TranslatorStore.usePair("fr", "es") }
+            reach(By.desc("Clear"), "Clear").click()
+            reach(By.desc("Voice input"), "Voice input").click()
+            see("Nothing was heard")
+            // German: PretendEars keeps listening until I tap Stop, and only then says what it heard.
+            instrumentation.runOnMainSync { TranslatorStore.usePair("de", "es") }
+            reach(By.desc("Voice input"), "Voice input").click()
+            see("Listening")
+            shot("translator_listening")
+            reach(By.desc("Stop listening"), "Stop listening").click()
+            until("what was heard until then") { fields(1)[0].text == "Guten Tag" }
+            server.offline = true
+            reach(By.text("Translate"), "Translate").click()
+            see("Translation is unavailable right now.")
+            assertEquals("Guten Tag", fields(1)[0].text)
+            shot("translator_offline")
+            assertTrue("a failed one is not in History", TranslatorStore.history.isEmpty())
+
+            // Leaving the tab stops the microphone.
+            reach(By.desc("Voice input"), "Voice input").click()
+            see("Listening")
+            find(By.text("Contacts"), "Contacts").click()
+            server.offline = false
+            find(By.text("Translator"), "Translator").click()
+            reach(By.desc("Voice input"), "not listening any more")
+        } finally {
+            device.executeShellCommand(if (was.isEmpty() || was == "null") "settings delete secure $setting" else "settings put secure $setting $was")
+        }
     }
 }

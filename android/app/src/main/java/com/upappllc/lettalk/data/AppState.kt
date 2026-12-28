@@ -50,12 +50,20 @@ object AppState {
     var notifyMessages by mutableStateOf(true)
         private set
 
+    /** Settings › Appearance (ui/theme/AppTheme). Kept with the account too, under the iPhone's name "theme". */
+    var theme by mutableStateOf("system")
+        private set
+    /** Changed here, but the server doesn't know yet (no internet): then the account's older one must not win. */
+    var themeUnsaved = false
+        private set
+
     /** What the account has saved; anything missing is on, like the iPhone. */
     fun useAccountSettings(o: org.json.JSONObject?) {
         fun on(group: String, key: String) = o?.optJSONObject(group)?.optBoolean(key, true) ?: true
         showOnline = on("privacy", "showOnlineStatus")
         allowCalls = on("privacy", "allowCalls")
         notifyMessages = on("notifications", "messages")
+        if (!themeUnsaved) com.upappllc.lettalk.ui.theme.AppTheme.named(o?.optString("theme"))?.let { theme = it.id; prefs.edit().putString("theme", it.id).apply() }
         // Also on the phone: a call can come in right after Android started the app, before the profile is loaded.
         prefs.edit().putBoolean("showOnline", showOnline).putBoolean("allowCalls", allowCalls).putBoolean("notifyMessages", notifyMessages).apply()
     }
@@ -84,6 +92,8 @@ object AppState {
         showOnline = prefs.getBoolean("showOnline", true)
         allowCalls = prefs.getBoolean("allowCalls", true)
         notifyMessages = prefs.getBoolean("notifyMessages", true)
+        theme = prefs.getString("theme", null) ?: "system"
+        themeUnsaved = prefs.getBoolean("themeUnsaved", false)
     }
 
     /** The saved language for a Context that isn't created yet (MainActivity.attachBaseContext). */
@@ -106,8 +116,12 @@ object AppState {
     fun markBatteryAsked() { batteryAsked = true; prefs.edit().putBoolean("batteryAsked", true).apply() }
     fun changeSpeakerMode(on: Boolean) { speakerMode = on; prefs.edit().putBoolean("speakerMode", on).apply() }
 
+    fun changeTheme(id: String) { theme = id; themeUnsaved = true; prefs.edit().putString("theme", id).putBoolean("themeUnsaved", true).apply() }
+    fun themeSaved(id: String) { if (theme == id) { themeUnsaved = false; prefs.edit().putBoolean("themeUnsaved", false).apply() } }
+
     fun signedOut() {
         profile = null
+        themeSaved(theme)      // not the next person's business
         blocked = emptySet()
         useAccountSettings(null)
     }

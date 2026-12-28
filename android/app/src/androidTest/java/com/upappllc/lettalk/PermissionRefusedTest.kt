@@ -125,6 +125,17 @@ class PermissionRefusedTest {
         refuse()
         find(By.text("Open Settings"), "Open Settings")
         shot("contacts_refused")
+
+        // Speaking into the translator.
+        repeat(4) { if (!device.hasObject(By.text("Translator"))) { device.pressBack(); device.wait(Until.hasObject(By.text("Translator")), 2_000) } }
+        find(By.text("Translator"), "Translator").click()
+        find(By.desc("Voice input"), "Voice input").click()
+        if (device.wait(Until.hasObject(By.text("I Agree")), 3_000) == true) find(By.text("I Agree"), "I Agree").click()
+        if (device.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 4_000) == true) refuse()
+        find(By.textContains("Turn on Microphone for Let Talk"), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("translator_no_microphone")
+        find(By.text("Cancel"), "Cancel").click()
     }
 
     /** Someone calls, I tap Answer but not the microphone: she isn't left waiting, and I see why. */

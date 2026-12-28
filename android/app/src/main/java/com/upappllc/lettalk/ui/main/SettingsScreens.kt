@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -110,7 +111,11 @@ import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.R
 import androidx.compose.material.icons.filled.Explore
+import com.upappllc.lettalk.ui.theme.AppTheme
 import com.upappllc.lettalk.ui.theme.LT
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.Manifest
@@ -159,6 +164,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
     BackHandler(enabled = page != null) { page = null }
 
     when (page) {
+        "appearance" -> { AppearancePage(onBack = { page = null }); return }
         "language" -> { LanguagePage(onBack = { page = null }); return }
         "number" -> { MyNumberPage(onBack = { page = null }, onChange = onChangeNumber); return }
         "qr" -> { MyQrPage(onBack = { page = null }); return }
@@ -190,6 +196,7 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             SettingsRow(Icons.Filled.QrCode2, Color.Black, t("My QR Code"), showDivider = false) { page = "qr" }
         }
         SettingsGroup {
+            SettingsRow(Icons.Filled.Palette, LT.Purple, t("Appearance"), t(AppTheme.current.title)) { page = "appearance" }
             SettingsRow(Icons.Filled.Language, LT.Blue, t("Language & Translation"), Languages.named(AppState.language)?.native) { page = "language" }
             SettingsRow(Icons.Filled.RecordVoiceOver, LT.Purple, t("Translated Voice"), voiceLabel(profile?.effectiveVoiceId)) { page = "voice" }
             SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, t("Audio & Video")) { page = "audio" }
@@ -301,6 +308,37 @@ private fun Footnote(text: String) {
         text, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
     )
+}
+
+/** Light, dark or like the phone, and seven colors. Changes at once; saved with the account when there is internet. */
+@Composable
+private fun AppearancePage(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    SubPage(t("Appearance"), onBack) {
+        SettingsGroup(t("Theme")) {
+            AppTheme.entries.forEach { theme ->
+                val on = AppTheme.current == theme
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(selected = on) {
+                            AppState.changeTheme(theme.id)
+                            scope.launch { runCatching { Db.saveTheme() } }      // without internet: at the next start
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Box(Modifier.size(30.dp).background(Brush.linearGradient(theme.swatch), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(theme.icon, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                    }
+                    Text(t(theme.title), fontSize = 16.sp, modifier = Modifier.padding(start = 14.dp).weight(1f))
+                    if (on) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        Footnote(t("Light and Dark change the whole app. Color themes also change buttons, switches and the tab bar."))
+        Spacer(Modifier.height(24.dp))
+    }
 }
 
 /** My Language (the app, messages and calls) + translation options. Changing it restarts the screen in that language. */

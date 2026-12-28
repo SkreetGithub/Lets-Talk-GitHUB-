@@ -44,4 +44,12 @@
     <string name="x_41">본인의 번호입니다.</string>
     <string name="x_42">사진을 찍으려면 설정에서 Let Talk의 카메라를 켜세요.</string>
     <string name="x_43">숫자 지우기</string>
+    <string name="x_44">휴대폰의 음성 서비스가 말한 내용을 텍스트로 바꿉니다. 많은 휴대폰에서는 Google 서비스이며 인터넷을 사용할 수 있습니다. 번역을 위해 Let Talk은 텍스트(음성 아님)를 안전한 타사 클라우드 번역 서비스로 보냅니다. 이 데이터를 판매하거나 광고에 사용하지 않습니다.</string>
+    <string name="x_45">음성 입력</string>
+    <string name="x_46">듣기 중지</string>
+    <string name="x_47">즐겨찾기에 저장</string>
+    <string name="x_48">즐겨찾기에서 삭제</string>
+    <string name="x_49">아무 소리도 들리지 않았습니다. 다시 시도해 주세요.</string>
+    <string name="x_50">지금은 이 휴대폰에서 이 언어의 음성을 텍스트로 바꿀 수 없습니다.</string>
+    <string name="x_51">번역기에 말하려면 설정에서 Let Talk의 마이크를 켜세요.</string>
 </resources>

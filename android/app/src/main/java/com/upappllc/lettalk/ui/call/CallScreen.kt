@@ -314,7 +314,7 @@ fun CallScreen() {
                     ) {
                         Text(t("Before we translate"), color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(
-                            t("Your speech is converted to text on your iPhone. To translate your calls and messages, Let Talk sends the recognized text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."),
+                            t("Your phone's speech service turns what you say into text. On many phones this is Google's, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."),
                             color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                         )

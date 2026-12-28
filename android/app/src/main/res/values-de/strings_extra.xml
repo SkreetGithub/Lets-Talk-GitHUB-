@@ -44,4 +44,12 @@
     <string name="x_41">Das ist deine eigene Nummer.</string>
     <string name="x_42">Schalte die Kamera für Let Talk in den Einstellungen ein, um ein Foto aufzunehmen.</string>
     <string name="x_43">Ziffer löschen</string>
+    <string name="x_44">Der Sprachdienst deines Telefons wandelt das Gesagte in Text um. Auf vielen Telefonen ist es der von Google, und er kann das Internet nutzen. Zum Übersetzen sendet Let Talk den Text (keine Tonaufnahme) an sichere Cloud-Übersetzungsdienste anderer Anbieter. Wir verkaufen diese Daten nicht und nutzen sie nicht für Werbung.</string>
+    <string name="x_45">Spracheingabe</string>
+    <string name="x_46">Zuhören beenden</string>
+    <string name="x_47">Zu Favoriten hinzufügen</string>
+    <string name="x_48">Aus Favoriten entfernen</string>
+    <string name="x_49">Es war nichts zu hören. Bitte versuche es erneut.</string>
+    <string name="x_50">Dieses Telefon kann Sprache in dieser Sprache gerade nicht in Text umwandeln.</string>
+    <string name="x_51">Schalte das Mikrofon für Let Talk in den Einstellungen ein, um in den Übersetzer zu sprechen.</string>
 </resources>

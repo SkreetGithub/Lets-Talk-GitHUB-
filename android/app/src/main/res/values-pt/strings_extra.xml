@@ -44,4 +44,12 @@
     <string name="x_41">Esse é o seu próprio número.</string>
     <string name="x_42">Ative a câmera para o Let Talk nas configurações para tirar uma foto.</string>
     <string name="x_43">Apagar dígito</string>
+    <string name="x_44">O serviço de voz do seu telefone transforma o que você diz em texto. Em muitos telefones é o do Google e pode usar a internet. Para traduzir, o Let Talk envia o texto (não o áudio) a serviços seguros de tradução na nuvem de terceiros. Não vendemos esses dados nem os usamos para publicidade.</string>
+    <string name="x_45">Entrada de voz</string>
+    <string name="x_46">Parar de ouvir</string>
+    <string name="x_47">Salvar nos favoritos</string>
+    <string name="x_48">Remover dos favoritos</string>
+    <string name="x_49">Nada foi ouvido. Tente de novo.</string>
+    <string name="x_50">Este telefone não consegue transformar fala neste idioma em texto agora.</string>
+    <string name="x_51">Ative o microfone para o Let Talk nas configurações para falar no tradutor.</string>
 </resources>

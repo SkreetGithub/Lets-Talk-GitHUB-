@@ -36,7 +36,10 @@ object Db {
         val id = me()
         val rows = Supa.select("profiles", "select" to "*", "id" to "eq.$id", "limit" to "1")
         if (rows.length() > 0) {
-            AppState.useAccountSettings(rows.getJSONObject(0).optJSONObject("settings"))
+            val settings = rows.getJSONObject(0).optJSONObject("settings")
+            // Chosen here without internet: it goes up now, and what was just read is older.
+            if (AppState.themeUnsaved) { runCatching { saveTheme() }; settings?.put("theme", AppState.theme) }
+            AppState.useAccountSettings(settings)
             return Profile.from(rows.getJSONObject(0)).also { AppState.profile = it }
         }
         val user = runCatching { Supa.authUser() }.getOrNull()
@@ -174,6 +177,16 @@ object Db {
         if (key == "showOnlineStatus") setOnline(true)      // hides me at once, or shows me again
     }
 
+    /** The theme chosen here, for my other phones. The other settings in the same place stay as they are. */
+    suspend fun saveTheme() {
+        if (Demo.on) return
+        val theme = AppState.theme
+        val rows = Supa.select("profiles", "select" to "settings", "id" to "eq.${me()}", "limit" to "1")
+        val all = (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("settings") else null) ?: JSONObject()
+        Supa.update("profiles", JSONObject().put("settings", all.put("theme", theme)), "id" to "eq.${me()}")
+        AppState.themeSaved(theme)
+    }
+
     suspend fun setOnline(online: Boolean) {
         if (Demo.on) return
         val id = Supa.userId ?: return
@@ -208,7 +221,9 @@ object Db {
     /** Deletes the account and all its data on the server (Edge Function `delete-account`). */
     suspend fun deleteAccount() {
         if (Demo.on) { Supa.clearSession(); AppState.signedOut(); return }
+        val id = Supa.userId
         Supa.function("delete-account")
+        TranslatorStore.delete(id)
         Supa.clearSession()
         forgetMe()
     }
@@ -224,6 +239,7 @@ object Db {
     private fun forgetMe() {
         AppState.signedOut()
         Outbox.clear()
+        TranslatorStore.use(null)
         MessageTranslator.clear()
         profileCache.clear()
         signedCache.clear()
