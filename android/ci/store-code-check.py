@@ -11,8 +11,8 @@ os.makedirs(OUT, exist_ok=True)
 def adb(*a, **k):
     return subprocess.run(["adb", *a], capture_output=True, text=True, **k)
 
-def shot(name):
-    with open(f"{OUT}/s_{name}.png", "wb") as f:
+def shot(name):   # k_, never s_: s_ are the Google Play pictures, and two of them were overwritten from here until run 13
+    with open(f"{OUT}/k_{name}.png", "wb") as f:
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f)
 
 def stop(why):
@@ -80,7 +80,34 @@ if not adb("shell", "pidof", PKG).stdout.strip():
 if PKG not in adb("shell", "dumpsys window | grep mCurrentFocus").stdout:
     adb("shell", "input", "keyevent", "4"); time.sleep(2)   # the picker opened: close it
 tap("Voice Call"); find("Connected*"); shot("3_call")
-tap("End call")
+tap("End call"); time.sleep(3)
+# Text from a saved picture, read by the shrunk code with no internet.
+HERE = os.path.dirname(os.path.abspath(__file__))
+adb("push", f"{HERE}/scan-me.png", "/sdcard/Pictures/scan-me.png")
+adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(3)
+if not any(n.get("text") == "Translator" for n in nodes()):
+    adb("shell", "input", "keyevent", "4"); time.sleep(2)
+tap("Translator"); tap("Scan Text"); tap("Choose from Library"); time.sleep(4)
+scan = "UNTESTED (Android's own picture chooser could not be used here)"
+end = time.time() + 40
+while time.time() < end:
+    hits = [n for n in nodes() if re.match(r"(Photo taken|scan-me)", n.get("content-desc") or n.get("text") or "")]
+    if hits:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", hits[0].get("bounds")))
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); time.sleep(3)
+        if PKG not in adb("shell", "dumpsys window | grep mCurrentFocus").stdout:
+            for n in nodes():      # some versions ask to confirm
+                if n.get("text") in ("Done", "Add", "Select", "Open"):
+                    x1, y1, x2, y2 = map(int, re.findall(r"\d+", n.get("bounds")))
+                    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2)); break
+        find("Platform 9 is open*", timeout=60); scan = "PASS"   # picked, so not reading it is a failure
+        break
+    time.sleep(1)
+shot("5_scanned_text")
+if scan != "PASS":
+    print("on screen:", [n.get("content-desc") or n.get("text") for n in nodes() if n.get("content-desc") or n.get("text")][:40])
+    adb("shell", "input", "keyevent", "4"); time.sleep(2)
+print("STORE CODE SCAN TEXT:", scan)
 # Other apps on the emulator may crash (Google's keyboard did, on the 16 KB image, Dec 27): monkey carries on,
 # and only Let Talk's own crashes and freezes count. All the taps must still have happened.
 mk = adb("shell", "monkey", "-p", PKG, "-s", "7", "--throttle", "150", "--pct-syskeys", "0", "--pct-appswitch", "0",

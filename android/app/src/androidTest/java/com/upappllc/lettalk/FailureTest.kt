@@ -355,6 +355,28 @@ class FailureTest {
         assertTrue("not sent by itself", sentMessages().isEmpty())
     }
 
+    /** Sign Up says what people agree to, above the button that makes the account, and both pages open. */
+    @Test
+    fun signUpShowsTheTerms() {
+        val opened = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val monitor = outside { i -> if (i.action == Intent.ACTION_VIEW && i.data?.host == "lettalkapp.com") Intent().also { opened += i.dataString!! } else null }
+        try {
+            open()
+            find(By.text("Sign In"), "Sign In")
+            scrollFor(By.textContains("Don't have an account"), "Sign Up").click()
+            see("Create your account")
+            val create = scrollFor(By.text("Create Account"), "Create Account").visibleBounds
+            val terms = still(By.text("Terms of Service"), "the terms")
+            find(By.text("By continuing you agree to our"), "what it means")
+            shot("sign_up_terms")
+            assertTrue("above the button", terms.visibleBounds.top < find(By.text("Create Account"), "Create Account, was at $create").visibleBounds.top)
+            terms.click()
+            until("the terms opened") { opened.toList() == listOf("https://lettalkapp.com/terms") }
+            find(By.text("Privacy Policy"), "the privacy policy").click()
+            until("the privacy policy opened") { opened.size == 2 && opened[1] == "https://lettalkapp.com/privacy" }
+        } finally { instrumentation.removeMonitor(monitor) }
+    }
+
     /** The internet goes right after the account was made. Trying again used to say "already exists". */
     @Test
     fun signUpGoesOnAfterLosingTheInternet() {

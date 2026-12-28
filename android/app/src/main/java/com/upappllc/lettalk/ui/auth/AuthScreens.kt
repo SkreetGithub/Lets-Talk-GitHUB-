@@ -169,7 +169,7 @@ fun SignInScreen(onSignedIn: () -> Unit, onSignUp: () -> Unit, onGoogle: () -> U
 private fun LegalFooter() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val uri = LocalUriHandler.current
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(t("By continuing you agree to our"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, textAlign = TextAlign.Center)
         Row {
             TextButton(onClick = { openSafely(context) { uri.openUri(PRIVACY_URL) } }) { Text(t("Privacy Policy"), color = Color.White, fontSize = 12.sp) }
@@ -280,6 +280,7 @@ fun SignUpScreen(onContinue: () -> Unit, onSignIn: () -> Unit, onGoogle: () -> U
                     ErrorBanner(t("Check your email and tap the link to confirm your account, then sign in."))
                 }
                 if (busy) CircularProgressIndicator(color = Color.White, modifier = Modifier.align(Alignment.CenterHorizontally))
+                LegalFooter()      // before both buttons: Google Play wants the terms accepted before anyone can send something
                 WhiteButton(t("Create Account")) {
                     error = when {
                         name.isBlank() || email.isBlank() || password.isBlank() -> t("Please fill in all required fields.")

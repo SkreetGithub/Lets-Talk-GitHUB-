@@ -36,7 +36,7 @@ Sold, or used for ads: **no**. No analytics and no ads library of our own in the
 | Contacts | yes: people saved in Let Talk, and one-way codes (hashes) of address book numbers for Find Friends, not kept | app functions | yes | `contacts`, `match-contacts` |
 | App activity: call history, blocks, reports | yes | app functions, safety | no | `calls`, `blocks`, `reports` |
 | Device ID: push token | only if the push wake-up is switched on | call and message alerts | - | `push_tokens` |
-| Device and usage details for Google's text reader (ML Kit) | **to check** | Scan Text in the translator | yes | the picture is read on the phone and not uploaded. ML Kit itself reports technical details to Google; copy the exact answers from Google's page "ML Kit: Android data disclosure" (developers.google.com/ml-kit/android-data-disclosure). That page could **not be read** in run 12, so this row is not filled in |
+| Device and usage details for Google's text reader (ML Kit) | **to check** | Scan Text in the translator | yes | the picture is read on the phone and not uploaded. ML Kit itself reports technical details to Google; copy the exact answers from Google's page "ML Kit: Android data disclosure" (developers.google.com/ml-kit/android-data-disclosure). That page could **not be read** in runs 12 and 13 (it needs a permission nobody was there to give), so this row is not filled in |
 | Call sound and video | not stored. Direct between phones, or encrypted through Cloudflare | - | - | WebRTC |
 
 Google does not count passing data to a company that works for us as "sharing". Those are Supabase, Cloudflare, Google Cloud (translation, voice)
@@ -69,4 +69,4 @@ location button must be used for this. [Google's page](https://support.google.co
 only opens it with the form filled in; the app has no permission to change contacts.
 
 ## Still to do for the Play pack
-Screenshots, the microphone video, content rating answers. Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.
+Two of the six pictures, the ML Kit row, and the microphone video (needs real phones, steps in `CONTENT_RATING_AND_VIDEO_DRAFT.md`). Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.

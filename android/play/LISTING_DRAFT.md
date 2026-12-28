@@ -52,7 +52,7 @@ GOOD TO KNOW
 |---|---|---|
 | Icon | `graphics/icon-512.png` | 512 x 512 |
 | Banner | `graphics/banner-1024x500.png` (made from `banner.html`) | 1024 x 500 |
-| Phone screenshots (2 to 8) | made by `tools/store-pictures.py` from the test phone, **not made yet** | 1080 x 1920 |
+| Phone screenshots (2 to 8) | made by `tools/store-pictures.py` from the test phone, **not made yet**: two were the wrong pictures in run 13, see `STATUS.md` | 1080 x 1920 |
 
 ## Owner to decide or confirm
 - The name, and category **Communication**

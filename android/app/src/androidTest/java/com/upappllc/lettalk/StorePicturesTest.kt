@@ -46,7 +46,7 @@ class StorePicturesTest {
     fun pictures() {
         device.executeShellCommand("settings put global sysui_demo_allowed 1")
         bar("enter"); bar("clock -e hhmm 1000"); bar("notifications -e visible false")
-        bar("battery -e level 100 -e plugged false"); bar("network -e wifi show -e level 4 -e mobile hide")
+        bar("battery -e level 100 -e plugged false"); bar("network -e wifi show -e level 4 -e fully true -e mobile hide")
         instrumentation.runOnMainSync {
             Demo.disable()
             GroupFlag.offForPictures = true
