@@ -6,6 +6,7 @@ import { languageByCode } from "../languages";
 import { Store } from "../util";
 import type { GroupCallEngine } from "./groupEngine";
 import type { SpeechToText } from "./liveTranslation";
+import { newWords } from "./newWords";
 
 export interface GroupLine { text: string; original: string; at: number }
 
@@ -97,7 +98,7 @@ export class GroupTranslation {
   flush() {
     const text = this.state.get().mySpeech.trim();
     if (!text || text === this.lastSent || this.state.get().muted) return;
-    const chunk = text.startsWith(this.lastSent) ? text.slice(this.lastSent.length).trim() : text;
+    const chunk = newWords(this.lastSent, text);
     this.lastSent = text;
     if (!chunk) return;
     const p: Packet = { type: "subtitle", source: this.my.language(), original: chunk, voice: this.my.voice() ?? undefined, seq: ++this.seq };

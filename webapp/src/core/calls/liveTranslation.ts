@@ -14,6 +14,7 @@ import type { Backend } from "../backend";
 import { languageByCode, LANGUAGES, type LetTalkLanguage } from "../languages";
 import { Store } from "../util";
 import type { CallEngine } from "./callEngine";
+import { newWords } from "./newWords";
 
 export interface SpeechToText {
   readonly supported: boolean;
@@ -167,7 +168,7 @@ export class LiveTranslationSession {
     const s = this.state.get();
     const text = s.mySpeech.trim();
     if (s.muted || !text || text === this.lastSent) return;
-    const chunk = text.startsWith(this.lastSent) ? text.slice(this.lastSent.length).trim() : text;
+    const chunk = newWords(this.lastSent, text);
     this.lastSent = text;
     if (!chunk) return;
     const target = s.peerLanguage?.code ?? (s.myLanguage.code === "en" ? "es" : "en");
