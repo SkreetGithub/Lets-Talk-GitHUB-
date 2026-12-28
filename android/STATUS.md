@@ -129,6 +129,7 @@ voices and cameras, moving a real 1-on-1 call into a group, translation of real 
 1. Approve and run `docs/NOT_APPLIED_09_group_calls.sql` (branch `feat/group-calls-spec`), then
    `android/server-NOT-APPLIED/09b_group_calls_call_again.sql`. 09b fixes a gap in 09: someone whose phone was off
    couldn't be called again and kept a place. Tried on a throwaway Postgres 16: fails before, works after.
+   Then `android/server-NOT-APPLIED/09c_group_calls_two_devices.sql` (someone signed in on a phone and a computer).
 2. Optional: deploy `docs/NOT_APPLIED_10_send-group-call-push` (rings iPhones whose app is closed; Android doesn't use it).
 3. Build with `LETTALK_GROUP_CALLS=true`, then try it on real phones before the store version.
 
@@ -297,8 +298,43 @@ PASS on 11 and 16: photo stays with Retry in view, typed text after turning the 
 The run before (52168924850) passed all 47 on Android 16 and 16 KB: sending my location, voice message Try Again, and a finger tap on Answer and Decline.
 **UNTESTED**: translated notifications, the chat list's place while reading older messages when a new one arrives.
 
+## Dial pad, camera, message menu, icon, and a Google sign-in bug (Dec 27, 2026, run 8)
+
+Run 52208252802 (commit f6ca9d9):
+
+| Phone | Result |
+|---|---|
+| Android 11 | PASS, all 52 tests, "Don't allow" 2 of 2 |
+| Android 16 | PASS, all 52 tests, "Don't allow" 2 of 2, store code check |
+| Android 15, 16 KB pages | 51 of 52, "Don't allow" 2 of 2 and store code check PASS. `googleSignIn` **FAILED**: a real bug, see below |
+| Whole journey (throwaway server, now also with the SQL 09c) | PASS, chatting and deleting an account included (also in run 52190963992) |
+
+New, PASS on all three phones, screenshots from 11 and 16 looked at:
+- **Dial pad** in Calls: voice or video, shows a saved contact's name, says when nobody has the number, when it is my own, and when there is
+  no internet. No `*` and `#`: Let Talk numbers don't use them. (`dialPad`, up to the call reaching the pretend server)
+- **Take Photo** in a chat and for the profile photo, with the phone's own camera app. Camera refused: reason and Open Settings. The photo
+  doesn't stay in the app's cache. The test plays the camera app; a **real camera is UNTESTED**. (`takingAPhoto`)
+- **Long press on a message**: Copy (what is shown: translation or original), Send Again for a failed one, Report for theirs, with the
+  message's ID in the report. (`copyAndReportAMessage`)
+- Big photos (50 MP) are read with a quarter of the memory or less; before, they could fail as "Photo unavailable". Tested with 12 MP, sideways.
+- Icon says **LET TALK** (picture from the desktop branch) and is now an adaptive icon, so phones cut their own shape instead of
+  putting the old square on a white plate. Checked as a picture, not on a phone's home screen.
+
+**Bug found: Sign in with Google cancelled itself.** Coming back from Google, the app stopped its own request at the next screen redraw. Only a
+server answering within milliseconds, like the one in the test, got through; on a real network it would fail most of the time with
+"The coroutine scope left the composition". Fixed in the commit after that run, and the test's network is now slow (0.7 s). **Not confirmed
+yet: read run 52212022972 (commit 5d8765f).** The browser part with the real Google is still UNTESTED.
+
+`internetGoesAwayAndComesBack` (red once on Android 11 in run 52190963992, the call still "Connected" after 30 s) passed on all phones. The test now
+checks that the phone has no address left and switches again if it has. Why it failed that once is **not known**; if it fails again
+although the log says "internet off ... left: []", the app is at fault.
+
+Group calls, server part: `server-NOT-APPLIED/09c_group_calls_two_devices.sql` (from the desktop builder) comes after 09 and 09b: someone signed in on a
+phone and a computer was dropped from the call when the other device reported "missed" late. It loads and can run twice; the two-device
+case itself is tested by the desktop's `npm run e2e:group`, not here.
+
 ### iPhone screens compared with Android (Dec 27, 2026): still missing on Android
-Dial pad in Calls · taking a photo with the camera (chat, profile, translator) · scanning a QR code from a saved photo · long press on a message (copy) ·
+Scanning text with the camera in the translator · scanning a QR code from a saved photo ·
 Appearance (light, dark, colors) · translator: speaking into it, history, favorites · call notifications on/off · vibration, volume, mirror front camera ·
 "Also save to phone contacts" · Data & Storage.
 
