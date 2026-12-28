@@ -35,7 +35,7 @@ if [ "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]; then
 fi
 adb logcat -G 8M || true; adb logcat -b all -c || true
 all_tests() {
-  timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+  timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.StorePicturesTest,com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 }
 all_tests
 # Android's own test tool ("UiAutomation" thread) sometimes crashes inside Android's code on the 16 KB image and takes the app along
@@ -47,6 +47,10 @@ if grep -q "Process crashed" "$OUT/instrumentation.txt" && grep -q "name: UiAuto
   mv "$OUT/instrumentation.txt" "$OUT/instrumentation-first.txt"; adb logcat -b all -c || true; sleep 10
   all_tests
 fi
+# Pictures for Google Play: sample data, clean status bar, group calls hidden like in the store version.
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ]; then
+  timeout 300 adb shell am instrument -w -e class com.upappllc.lettalk.StorePicturesTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/pictures.txt"
+else echo "OK (0 tests)" > "$OUT/pictures.txt"; fi
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.
 for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do
   adb shell pm revoke com.upappllc.lettalk android.permission.$p
@@ -58,7 +62,7 @@ adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/sho
 adb logcat -d > "$OUT/logcat.txt" || true
 grep -h "LetTalkDump" "$OUT/logcat.txt" | cut -c1-400 | head -80   # what a test saw or fell back to
 ok() { grep -qE "^OK \([0-9]+ tests?\)" "$1" && ! grep -q "FAILURES!!!" "$1"; }
-if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt"; then
+if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pictures.txt"; then
   A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80; grep -E "LetTalkGroup|LetTalkCall|LetTalkTelecom" "$OUT/logcat.txt" | tail -60
 fi
 if [ "$3" = true ]; then python3 ci/store-code-check.py "$(find "$APKS" -name store-check.apk | head -1)" "$OUT" || B=1; fi

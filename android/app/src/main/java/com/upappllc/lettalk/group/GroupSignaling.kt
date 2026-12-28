@@ -32,7 +32,10 @@ object GroupFlag {
     /** Only the tests set this: the real group-call code against an in-memory server. */
     @VisibleForTesting
     internal var onForTests by mutableStateOf(false)
-    val enabled: Boolean get() = BuildConfig.GROUP_CALLS || Demo.on || onForTests
+    /** Pictures for the store must show the store version, where group calls are off. */
+    @VisibleForTesting
+    internal var offForPictures by mutableStateOf(false)
+    val enabled: Boolean get() = (BuildConfig.GROUP_CALLS || Demo.on || onForTests) && !offForPictures
 }
 
 data class GroupParticipant(
