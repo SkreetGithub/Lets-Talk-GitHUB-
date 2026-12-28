@@ -63,4 +63,9 @@
     <string name="x_60">翻訳をファイルに保存しました。</string>
     <string name="x_61">ファイルを保存できませんでした。もう一度お試しください。</string>
     <string name="x_62">音量は翻訳された声の大きさです。相手の実際の声は電話のボタンで調整してください。</string>
+    <string name="x_63">画像に文字が見つかりませんでした。文字にピントを合わせてもう一度お試しください。</string>
+    <string name="x_64">画像の文字を読み取れませんでした。もう一度お試しください。</string>
+    <string name="x_65">文字を読み取っています…</string>
+    <string name="x_66">Let Talkはまだこの言語を画像から読み取れません。入力するか話してください。</string>
+    <string name="x_67">テキストが長すぎて一度に翻訳できません。短くしてください。</string>
 </resources>

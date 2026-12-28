@@ -63,4 +63,9 @@
     <string name="x_60">您的翻译已保存到该文件。</string>
     <string name="x_61">无法保存文件，请重试。</string>
     <string name="x_62">音量是指翻译语音的大小。对方原声的大小请用手机按键调节。</string>
+    <string name="x_63">该图片中未找到文字。请对准文字重新拍摄。</string>
+    <string name="x_64">无法读取该图片中的文字。请重试。</string>
+    <string name="x_65">正在读取文字…</string>
+    <string name="x_66">Let Talk 暂时无法从图片中读取该语言。请输入或说出文字。</string>
+    <string name="x_67">文字太长，无法一次翻译。请缩短。</string>
 </resources>

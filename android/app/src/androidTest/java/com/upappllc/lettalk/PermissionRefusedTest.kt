@@ -136,6 +136,15 @@ class PermissionRefusedTest {
         find(By.text("Open Settings"), "Open Settings")
         shot("translator_no_microphone")
         find(By.text("Cancel"), "Cancel").click()
+
+        // Scanning text. The camera was refused before, so Android may not ask again.
+        find(By.desc("Scan Text"), "Scan Text").click()
+        find(By.text("Take Photo"), "Take Photo").click()
+        if (device.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 4_000) == true) refuse()
+        find(By.textContains("Let Talk needs the camera to scan text"), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("scan_text_no_camera")
+        find(By.text("Cancel"), "Cancel").click()
     }
 
     /** Someone calls, I tap Answer but not the microphone: she isn't left waiting, and I see why. */

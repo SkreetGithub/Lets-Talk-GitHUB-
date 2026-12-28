@@ -63,4 +63,9 @@
     <string name="x_60">Deine Übersetzungen sind in dieser Datei gespeichert.</string>
     <string name="x_61">Die Datei konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
     <string name="x_62">Die Lautstärke gilt für übersetzte Stimmen. Die echten Stimmen stellst du mit den Tasten am Telefon ein.</string>
+    <string name="x_63">In diesem Bild wurde kein Text gefunden. Versuche es noch einmal mit scharfem Text.</string>
+    <string name="x_64">Der Text in diesem Bild konnte nicht gelesen werden. Bitte versuche es erneut.</string>
+    <string name="x_65">Text wird gelesen…</string>
+    <string name="x_66">Let Talk kann diese Sprache noch nicht aus einem Bild lesen. Bitte tippe oder sprich den Text.</string>
+    <string name="x_67">Dieser Text ist zu lang, um ihn auf einmal zu übersetzen. Bitte kürze ihn.</string>
 </resources>

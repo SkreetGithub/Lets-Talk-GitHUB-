@@ -20,7 +20,7 @@ answer in Play Console on the day: Google changes the forms.
 ## Data safety form
 
 Encrypted on the way: **yes** (HTTPS; calls DTLS-SRTP). People can ask for deletion: **yes** (Settings › Delete Account).
-Sold, or used for ads: **no**. No analytics and no ads library in the app.
+Sold, or used for ads: **no**. No analytics and no ads library of our own in the app (ML Kit, see the table, reports on itself to Google).
 
 | Data | Collected | Why | Optional | From the code |
 |---|---|---|---|---|
@@ -36,6 +36,7 @@ Sold, or used for ads: **no**. No analytics and no ads library in the app.
 | Contacts | yes: people saved in Let Talk, and one-way codes (hashes) of address book numbers for Find Friends, not kept | app functions | yes | `contacts`, `match-contacts` |
 | App activity: call history, blocks, reports | yes | app functions, safety | no | `calls`, `blocks`, `reports` |
 | Device ID: push token | only if the push wake-up is switched on | call and message alerts | - | `push_tokens` |
+| Device and usage details for Google's text reader (ML Kit) | **to check** | Scan Text in the translator | yes | the picture is read on the phone and not uploaded. ML Kit itself reports technical details to Google; copy the exact answers from Google's page "ML Kit: Android data disclosure" (developers.google.com/ml-kit/android-data-disclosure). That page could **not be read** in run 12, so this row is not filled in |
 | Call sound and video | not stored. Direct between phones, or encrypted through Cloudflare | - | - | WebRTC |
 
 Google does not count passing data to a company that works for us as "sharing". Those are Supabase, Cloudflare, Google Cloud (translation, voice)
@@ -64,7 +65,7 @@ declaration; "friend matching" is on Google's list of possible reasons, invitati
 Read once per tap, only with the app open. A rough area would not help someone find them." From Android 17 on, Google's own
 location button must be used for this. [Google's page](https://support.google.com/googleplay/android-developer/answer/17033915?hl=en)
 
-**Camera**: video calls, taking a photo, scanning a code. **Notifications**: calls and messages. **Phone's Contacts app**: "Also save to Android Contacts"
+**Camera**: video calls, taking a photo, scanning a code, scanning printed text for the translator. **Notifications**: calls and messages. **Phone's Contacts app**: "Also save to Android Contacts"
 only opens it with the form filled in; the app has no permission to change contacts.
 
 ## Still to do for the Play pack

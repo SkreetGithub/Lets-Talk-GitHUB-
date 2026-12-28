@@ -41,6 +41,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -867,6 +868,104 @@ class FailureTest {
         java.time.Instant.parse(o.getString("lastUpdated"))
     }
 
+    /** A sheet of paper with these lines printed on it, as a JPEG. `sideways`: stored turned, with the note that says so, like a real camera does. */
+    private fun paper(lines: List<String>, sideways: Boolean = false): ByteArray {
+        var b = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFF4F1EA.toInt()) }
+        val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF202020.toInt(); textSize = 84f }
+        lines.forEachIndexed { i, l -> android.graphics.Canvas(b).drawText(l, 100f, 500f + i * 160f, ink) }
+        if (sideways) b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(-90f) }, true)
+        val file = File(context.cacheDir, "test-paper.jpg")
+        file.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        if (sideways) androidx.exifinterface.media.ExifInterface(file.path).apply { setAttribute("Orientation", "6"); saveAttributes() }
+        return file.readBytes().also { file.delete() }
+    }
+
+    /** The reader inside the app, with a real picture for every kind of letters it says it can read. */
+    @Test
+    fun readingEveryKindOfLetters() {
+        val told = mutableListOf<String>()
+        fun squeeze(s: String) = s.filterNot { it.isWhitespace() }
+        for ((language, line) in listOf("en" to "Where is the station", "es" to "¿Dónde está el baño?", "fr" to "Où est la gare", "de" to "Straße gesperrt", "pt" to "Atenção ao degrau",
+            "zh" to "火车站在哪里", "ja" to "駅はどこですか", "ko" to "역이 어디에 있습니까", "hi" to "स्टेशन कहाँ है")) {
+            val got = runCatching { runBlocking { com.upappllc.lettalk.data.PictureText.read(paper(listOf(line)), language) } }.getOrElse { "$it" }
+            android.util.Log.w("LetTalkDump", "picture text $language: '$line' -> '$got'")
+            if (squeeze(got) != squeeze(line)) told += "$language: '$line' read as '$got'"
+        }
+        assertTrue("$told", told.isEmpty())
+        assertEquals("an empty sheet", "", runBlocking { com.upappllc.lettalk.data.PictureText.read(paper(emptyList()), "en") })
+    }
+
+    /** Text from a picture into the translator: camera, library, nothing to read, not a picture, a language it can't read, too long. */
+    @Test
+    fun scanningTextInTheTranslator() {
+        var photo: ByteArray? = null
+        val saved = File(context.filesDir, "test-library.jpg")
+        var cameraOpened = 0
+        val monitor = outside { i ->
+            when {
+                i.action == android.provider.MediaStore.ACTION_IMAGE_CAPTURE -> {
+                    cameraOpened++
+                    @Suppress("DEPRECATION") val to = i.getParcelableExtra<Uri>(android.provider.MediaStore.EXTRA_OUTPUT)!!
+                    photo?.let { p -> context.contentResolver.openOutputStream(to)!!.use { it.write(p) } }
+                    Intent()
+                }
+                i.action.orEmpty().let { it.contains("PICK") || it.contains("OPEN_DOCUMENT") } -> Intent().setData(Uri.fromFile(saved))
+                else -> null
+            }
+        }
+        fun scan(how: String) { reach(By.desc("Scan Text"), "Scan Text").click(); find(By.text(how), how).click() }
+        try {
+            server.translations["Where is the station\nTickets here"] = "Dónde está la estación. Billetes aquí"
+            signedIn()
+            open()
+            see("Ana Ruiz")
+            find(By.text("Translator"), "Translator").click()
+            instrumentation.runOnMainSync { TranslatorStore.usePair("en", "es") }
+            reach(By.desc("Scan Text"), "Scan Text").click()
+            see("Point the camera at printed text")
+            shot("scan_text")
+            find(By.text("Take Photo"), "Take Photo").click()             // the camera closes without a photo
+            until("the camera was opened") { cameraOpened == 1 }
+            reach(By.desc("Scan Text"), "back in the translator")
+            assertFalse("no error for changing my mind", device.wait(Until.hasObject(By.textContains("photo.")), 1_500) == true)
+
+            photo = paper(listOf("Where is the station", "Tickets here"), sideways = true)
+            scan("Take Photo")
+            until("the printed text is in the box") { fields(1)[0].text == "Where is the station\nTickets here" }
+            assertTrue("the picture stays on the phone", server.uploads.isEmpty())
+            assertTrue("and isn't kept", File(context.cacheDir, "camera").listFiles().orEmpty().isEmpty())
+            reach(By.text("Translate"), "Translate").click()
+            see("Billetes aquí")
+            shot("scanned_and_translated")
+
+            saved.writeBytes(paper(emptyList()))
+            scan("Choose from Library")
+            reach(By.textContains("No text was found in that image."), "the reason")
+            assertEquals("what was there stays", "Where is the station\nTickets here", fields(1)[0].text)
+            saved.writeText("not a photo")
+            scan("Choose from Library")
+            reach(By.text("Couldn't open that photo."), "the reason")
+            saved.writeBytes(paper(listOf("Platform 9")))
+            scan("Choose from Library")
+            until("text from a saved photo") { fields(1)[0].text == "Platform 9" }
+            gone("Couldn't open that photo.")
+
+            val before = cameraOpened
+            instrumentation.runOnMainSync { TranslatorStore.usePair("ru", "en") }
+            reach(By.desc("Scan Text"), "Scan Text").click()
+            reach(By.textContains("can't read this language from a picture"), "the reason")
+            shot("scan_text_russian")
+            assertFalse("no menu that can't work", device.hasObject(By.text("Take Photo")))
+            assertEquals(before, cameraOpened)
+
+            val asked = server.log.count { it.contains("/translate") }
+            fields(1)[0].text = "word ".repeat(1_001)
+            reach(By.text("Translate"), "Translate").click()
+            reach(By.textContains("too long to translate at once"), "the reason")
+            assertEquals("not even sent", asked, server.log.count { it.contains("/translate") })
+        } finally { instrumentation.removeMonitor(monitor); saved.delete() }
+    }
+
     /** Vibration and the mirrored camera go with the account, the rest of what the iPhone saved stays, and the next person starts fresh. */
     @Test
     fun audioAndVideoSettings() {
@@ -899,6 +998,13 @@ class FailureTest {
         server.lost = null
         slide("Volume", toEnd = true)
         until("loud") { AppState.volume == 1f && saved().getJSONObject("audio").getDouble("volume") == 1.0 }
+        // A tap on the line works too, not only dragging.
+        find(By.desc("Volume"), "the slider").visibleBounds.let { b ->
+            device.click(b.centerX(), b.centerY())
+            Thread.sleep(1_500)
+            android.util.Log.w("LetTalkDump", "slider tapped at ${b.centerX()}, ${b.centerY()} in $b: volume=${AppState.volume}")
+        }
+        until("half") { kotlin.math.abs(AppState.volume - 0.5f) < 0.06f && saved().getJSONObject("audio").getDouble("volume") < 0.6 }
         assertIphoneCanReadIt(saved())
         instrumentation.runOnMainSync { AppState.signedOut() }
         assertTrue("the next person starts with everything on", AppState.vibration && AppState.mirrorFrontCamera && AppState.volume == 0.8f && VideoQuality.current == VideoQuality.High)
@@ -964,7 +1070,7 @@ class FailureTest {
         assertEquals("the rest is untouched", "teal", bubbles().getString("receivedColor"))
         assertIphoneCanReadIt(server.rows("profiles")[0].getJSONObject("settings"))
         device.pressBack()                                          // one page up, not out of Settings
-        see("Chat & Call Style")
+        see("Sunset")                                               // Appearance again; the row that led here is further down on a small phone
 
         open()
         see("Ana Ruiz").click()

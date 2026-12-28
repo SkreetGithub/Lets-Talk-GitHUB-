@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.speech.SpeechRecognizer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,10 +32,13 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -76,6 +81,7 @@ import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
+import com.upappllc.lettalk.data.PictureText
 import com.upappllc.lettalk.data.Translated
 import com.upappllc.lettalk.data.TranslatorStore
 import com.upappllc.lettalk.group.GroupCallManager
@@ -83,7 +89,10 @@ import com.upappllc.lettalk.group.GroupStatus
 import com.upappllc.lettalk.ui.components.CenteredEmpty
 import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.formatTime
+import com.upappllc.lettalk.ui.components.loadJpeg
+import com.upappllc.lettalk.ui.components.rememberCamera
 import com.upappllc.lettalk.ui.openAppSettings
+import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.CancellationException
@@ -99,7 +108,10 @@ private class Ears(val speech: SpeechInput) {
     var heard = false
 }
 
-/** Translator tab: two languages, one conversation (server `translate` function, like iOS). Type or speak; history and favorites stay on this phone. */
+/** The server's `translate` function refuses more than this. */
+private const val MOST_LETTERS = 5000
+
+/** Translator tab: two languages, one conversation (server `translate` function, like iOS). Type, speak or take a picture of text; history and favorites stay on this phone. */
 @Composable
 fun TranslatorScreen() {
     val context = LocalContext.current
@@ -127,6 +139,12 @@ fun TranslatorScreen() {
     var listening by remember { mutableStateOf(false) }
     var speaking by remember { mutableStateOf<Job?>(null) }
 
+    /** Reading the text in a picture. Typing, clearing or another language ends it, so it never overwrites something newer. */
+    var reading by remember { mutableStateOf<Job?>(null) }
+    var pictureMenu by remember { mutableStateOf(false) }
+    var cameraOff by remember { mutableStateOf(false) }
+
+    fun stopReading() { reading?.cancel(); reading = null }
     fun closeEars() { ears.turn++; listening = false; ears.speech.stop() }
     fun beQuiet() { if (speaking != null) { speaking?.cancel(); speaking = null; VoicePlayer.stop() } }
 
@@ -155,6 +173,7 @@ fun TranslatorScreen() {
     fun translate() {
         val text = input.trim()
         if (text.isEmpty() || busy) return
+        if (text.length > MOST_LETTERS) { error = t("That text is too long to translate at once. Please make it shorter."); return }
         if (!AppState.aiConsent) { askConsent = "translate"; return }
         closeEars(); beQuiet(); focus.clearFocus()
         val f = from.code; val g = to.code
@@ -173,7 +192,7 @@ fun TranslatorScreen() {
     }
 
     fun listen() {
-        beQuiet(); focus.clearFocus()
+        stopReading(); beQuiet(); focus.clearFocus()
         error = null
         ears.before = input.trim(); ears.heard = false
         val turn = ++ears.turn
@@ -206,9 +225,38 @@ fun TranslatorScreen() {
         else microphone.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    fun read(picture: suspend () -> ByteArray?) {
+        stopReading()
+        error = null
+        val language = from.code
+        reading = scope.launch {
+            var text = ""; var problem: String? = null
+            try {
+                val jpeg = picture()
+                if (jpeg == null) problem = t("Couldn't open that photo.")
+                else text = PictureText.read(jpeg, language)
+                if (problem == null && text.isEmpty()) problem = t("No text was found in that image. Try again with the text in focus.")
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                problem = t("Couldn't read text from that image. Please try again.")
+            }
+            reading = null
+            if (problem != null) error = problem else { input = text; output = ""; outputOf = "" }
+        }
+    }
+    // Small print needs more dots than a photo in a chat.
+    val takePicture = rememberCamera(maxSide = 2400, onRefused = { cameraOff = true }, onBusy = { }) { jpeg -> read { jpeg } }
+    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) read { loadJpeg(context, uri, maxSide = 2400) }
+    }
+    fun scan() {
+        stopReading(); closeEars(); beQuiet(); focus.clearFocus()
+        if (PictureText.canRead(from.code)) { error = null; pictureMenu = true }
+        else error = t("Let Talk can't read this language from a picture yet. Please type or speak it.")
+    }
+
     /** Both languages the same makes no sense: then the two change places. */
     fun choose(newFrom: String, newTo: String) {
-        closeEars(); beQuiet()
+        stopReading(); closeEars(); beQuiet()
         when {
             newFrom != newTo -> TranslatorStore.usePair(newFrom, newTo)
             newFrom == from.code -> TranslatorStore.usePair(to.code, newTo)
@@ -218,7 +266,7 @@ fun TranslatorScreen() {
     }
 
     fun show(old: Translated) {
-        closeEars(); beQuiet()
+        stopReading(); closeEars(); beQuiet()
         TranslatorStore.usePair(old.from, old.to)
         input = old.source; output = old.result; outputOf = old.source; error = null
         page = null
@@ -253,7 +301,7 @@ fun TranslatorScreen() {
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
                     .clickable {
-                        closeEars(); beQuiet()
+                        stopReading(); closeEars(); beQuiet()
                         val was = output
                         TranslatorStore.usePair(to.code, from.code)
                         if (was.isNotBlank()) { output = outputOf; input = was; outputOf = was }
@@ -277,10 +325,10 @@ fun TranslatorScreen() {
         OutlinedTextField(
             value = input,
             // Typing wins over what the microphone still has to say.
-            onValueChange = { closeEars(); input = it },
+            onValueChange = { stopReading(); closeEars(); input = it },
             placeholder = { Text(t("Text in your language")) },
             trailingIcon = if (input.isEmpty()) null else {
-                { IconButton(onClick = { closeEars(); beQuiet(); input = ""; output = ""; outputOf = ""; error = null }) { Icon(Icons.Filled.Close, t("Clear")) } }
+                { IconButton(onClick = { stopReading(); closeEars(); beQuiet(); input = ""; output = ""; outputOf = ""; error = null }) { Icon(Icons.Filled.Close, t("Clear")) } }
             },
             minLines = 4,
             shape = RoundedCornerShape(16.dp),
@@ -290,9 +338,13 @@ fun TranslatorScreen() {
             t("Listening…"), color = LT.Red, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
             modifier = Modifier.padding(start = 24.dp, top = 6.dp)
         )
+        if (reading != null) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 24.dp, top = 6.dp)) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(t("Reading the text…"), fontSize = 14.sp, modifier = Modifier.padding(start = 10.dp))
+        }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
-            Button(onClick = { translate() }, enabled = input.isNotBlank() && !busy, modifier = Modifier.weight(1f)) {
+            Button(onClick = { translate() }, enabled = input.isNotBlank() && !busy && reading == null, modifier = Modifier.weight(1f)) {
                 Text(t(if (busy) "Translating..." else "Translate"))
             }
             Box(
@@ -307,6 +359,15 @@ fun TranslatorScreen() {
                 if (listening) Icon(Icons.Filled.Stop, t("Stop listening"), tint = androidx.compose.ui.graphics.Color.White)
                 else Icon(Icons.Filled.Mic, t("Voice input"), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
+            Box(
+                Modifier
+                    .padding(start = 12.dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable { scan() },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.PhotoCamera, t("Scan Text"), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
         }
         Spacer(Modifier.height(12.dp))
         Surface(
@@ -353,6 +414,29 @@ fun TranslatorScreen() {
     askConsent?.let { next ->
         AiConsentDialog { ok -> askConsent = null; if (ok) { if (next == "listen") startListening() else translate() } }
     }
+    if (pictureMenu) AlertDialog(
+        onDismissRequest = { pictureMenu = false },
+        title = { Text(t("Scan Text")) },
+        text = {
+            Column {
+                Text(t("Point the camera at printed text. Let Talk reads it and puts it in the box to translate."))
+                Spacer(Modifier.height(8.dp))
+                PictureChoice(Icons.Filled.PhotoCamera, t("Take Photo")) { pictureMenu = false; takePicture() }
+                PictureChoice(Icons.Filled.Photo, t("Choose from Library")) {
+                    pictureMenu = false
+                    openSafely(context) { picturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { pictureMenu = false }) { Text(t("Cancel")) } }
+    )
+    if (cameraOff) AlertDialog(
+        onDismissRequest = { cameraOff = false },
+        title = { Text(t("Camera Access Needed")) },
+        text = { Text(t("Let Talk needs the camera to scan text. Turn on Camera for Let Talk in Settings.")) },
+        confirmButton = { TextButton(onClick = { cameraOff = false; openAppSettings(context) }) { Text(t("Open Settings")) } },
+        dismissButton = { TextButton(onClick = { cameraOff = false }) { Text(t("Cancel")) } }
+    )
     if (micOff) AlertDialog(
         onDismissRequest = { micOff = false },
         title = { Text(t("Translator")) },
@@ -360,6 +444,14 @@ fun TranslatorScreen() {
         confirmButton = { TextButton(onClick = { micOff = false; openAppSettings(context) }) { Text(t("Open Settings")) } },
         dismissButton = { TextButton(onClick = { micOff = false }) { Text(t("Cancel")) } }
     )
+}
+
+@Composable
+private fun PictureChoice(icon: ImageVector, text: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp)) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Text(text, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 14.dp))
+    }
 }
 
 @Composable

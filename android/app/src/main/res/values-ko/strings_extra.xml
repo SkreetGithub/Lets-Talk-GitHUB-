@@ -63,4 +63,9 @@
     <string name="x_60">번역이 파일에 저장되었습니다.</string>
     <string name="x_61">파일을 저장할 수 없습니다. 다시 시도해 주세요.</string>
     <string name="x_62">볼륨은 번역된 음성의 크기입니다. 상대방의 실제 목소리는 휴대폰 버튼으로 조절하세요.</string>
+    <string name="x_63">이미지에서 텍스트를 찾지 못했습니다. 글자에 초점을 맞춰 다시 시도해 주세요.</string>
+    <string name="x_64">이미지의 텍스트를 읽지 못했습니다. 다시 시도해 주세요.</string>
+    <string name="x_65">텍스트를 읽는 중…</string>
+    <string name="x_66">Let Talk은 아직 이미지에서 이 언어를 읽을 수 없습니다. 입력하거나 말해 주세요.</string>
+    <string name="x_67">텍스트가 너무 길어 한 번에 번역할 수 없습니다. 줄여 주세요.</string>
 </resources>

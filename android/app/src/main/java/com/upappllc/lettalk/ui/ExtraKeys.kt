@@ -67,4 +67,9 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "Your translations are saved in that file." to R.string.x_60,
     "Couldn't save the file. Please try again." to R.string.x_61,
     "Volume is how loud translated voices are. Change the loudness of people's own voices with the buttons on your phone." to R.string.x_62,
+    "No text was found in that image. Try again with the text in focus." to R.string.x_63,
+    "Couldn't read text from that image. Please try again." to R.string.x_64,
+    "Reading the text…" to R.string.x_65,
+    "Let Talk can't read this language from a picture yet. Please type or speak it." to R.string.x_66,
+    "That text is too long to translate at once. Please make it shorter." to R.string.x_67,
 )

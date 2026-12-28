@@ -63,4 +63,9 @@
     <string name="x_60">Your translations are saved in that file.</string>
     <string name="x_61">Couldn\'t save the file. Please try again.</string>
     <string name="x_62">Volume is how loud translated voices are. Change the loudness of people\'s own voices with the buttons on your phone.</string>
+    <string name="x_63">No text was found in that image. Try again with the text in focus.</string>
+    <string name="x_64">Couldn\'t read text from that image. Please try again.</string>
+    <string name="x_65">Reading the text…</string>
+    <string name="x_66">Let Talk can\'t read this language from a picture yet. Please type or speak it.</string>
+    <string name="x_67">That text is too long to translate at once. Please make it shorter.</string>
 </resources>

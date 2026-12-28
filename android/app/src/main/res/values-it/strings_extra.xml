@@ -63,4 +63,9 @@
     <string name="x_60">Le tue traduzioni sono salvate in quel file.</string>
     <string name="x_61">Impossibile salvare il file. Riprova.</string>
     <string name="x_62">Il volume riguarda le voci tradotte. Regola quello delle voci reali con i tasti del telefono.</string>
+    <string name="x_63">Nessun testo trovato in questa immagine. Riprova con il testo a fuoco.</string>
+    <string name="x_64">Impossibile leggere il testo di questa immagine. Riprova.</string>
+    <string name="x_65">Lettura del testo…</string>
+    <string name="x_66">Let Talk non sa ancora leggere questa lingua da un\'immagine. Scrivi o pronuncia il testo.</string>
+    <string name="x_67">Questo testo è troppo lungo per essere tradotto in una volta. Accorcialo.</string>
 </resources>
