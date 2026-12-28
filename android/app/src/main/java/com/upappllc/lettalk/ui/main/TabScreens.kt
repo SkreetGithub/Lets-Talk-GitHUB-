@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PersonAdd
@@ -102,8 +103,13 @@ fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
         }
     }
 
+    var dialing by rememberSaveable { mutableStateOf(false) }
+    if (dialing) DialPad(onCall = { id, name, photo, video -> dialing = false; onCall(id, name, photo, video) }, onClose = { dialing = false })
+
     Column(Modifier.fillMaxSize()) {
-        LargeTitle(t("Calls"))
+        LargeTitle(t("Calls")) {
+            IconButton(onClick = { dialing = true }) { Icon(Icons.Filled.Dialpad, t("Dialpad"), tint = LT.Green) }
+        }
         SearchField(query, { query = it }, t("Search calls"))
         val shown = calls.orEmpty().filter { query.isBlank() || it.otherName.contains(query, true) }
         if (calls != null && misses > 1) ErrorNote(t("Please check your connection and try again."))

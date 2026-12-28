@@ -297,18 +297,13 @@ class CallRealTest {
         assertTalking()
         try {
             world.offline += listOf(me, ana)
-            device.executeShellCommand("cmd connectivity airplane-mode enable")
-            // Airplane mode alone left a working link on the 16 KB emulator once (run 52121702511).
-            device.executeShellCommand("svc wifi disable")
-            device.executeShellCommand("svc data disable")
+            Internet.off({ device.executeShellCommand(it) }) { status() == CallStatus.Disconnected }
             until("shows it is disconnected", 30) { status() == CallStatus.Disconnected }
             shot("05_disconnected")
             Thread.sleep(5000)
             assertEquals("the call is kept", CallStatus.Disconnected, status())
         } finally {
-            device.executeShellCommand("cmd connectivity airplane-mode disable")
-            device.executeShellCommand("svc wifi enable")
-            device.executeShellCommand("svc data enable")
+            Internet.on { device.executeShellCommand(it) }
             Thread.sleep(5000)
             world.offline.clear()
         }

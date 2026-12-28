@@ -40,4 +40,8 @@
     <string name="x_37">Location</string>
     <string name="x_38">Location is turned off on this phone.</string>
     <string name="x_39">Other</string>
+    <string name="x_40">No one on Let Talk has this number.</string>
+    <string name="x_41">That\'s your own number.</string>
+    <string name="x_42">Turn on Camera for Let Talk in Settings to take a photo.</string>
+    <string name="x_43">Delete digit</string>
 </resources>

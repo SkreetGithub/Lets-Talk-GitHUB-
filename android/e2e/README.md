@@ -4,7 +4,7 @@ Made-up people sign up, pick numbers, chat, send photos and voice messages, call
 `RealServerJourneyTest` does this with the app's own code on an emulator, over real HTTP, against a throwaway server on the same machine.
 
 What is real: Postgres built from this project's own SQL files with all access rules, PostgREST (what Supabase uses), and the project's own
-Edge Functions `delete-account`, `match-contacts`, `send-message-push`, `send-voip-push`. Group calls use `docs/NOT_APPLIED_09_group_calls.sql` (branch `feat/group-calls-spec`) and `09b`.
+Edge Functions `delete-account`, `match-contacts`, `send-message-push`, `send-voip-push`. Group calls use `docs/NOT_APPLIED_09_group_calls.sql` (branch `feat/group-calls-spec`), `09b` and `09c`.
 What is a stand-in (`gateway.mjs`): sign-in, file storage, translation, call relay addresses. Outside addresses are refused. No real keys, no production data.
 
 Run: `start.sh <postgrest program> <empty folder>`, `node smoke.mjs`, then `../ci/run-journey.sh <apks> <out>`; `stop.sh <folder>` stops it. GitHub runs it on every push (job "Whole journey").

@@ -405,18 +405,13 @@ class GroupCallRealTest {
         assertTalking(b)
         try {
             world.offline += listOf(me, ana, ben)
-            shell("cmd connectivity airplane-mode enable")
-            // Airplane mode alone left a working link on the 16 KB emulator once (run 52121702511).
-            shell("svc wifi disable")
-            shell("svc data disable")
+            Internet.off({ shell(it) }) { tile(ana)?.reconnecting == true }
             until("shows it is reconnecting", 30) { tile(ana)?.reconnecting == true }
             shot("05_no_internet")
             Thread.sleep(8000)
             assertEquals("the call is kept", GroupStatus.InCall, status())
         } finally {
-            shell("cmd connectivity airplane-mode disable")
-            shell("svc wifi enable")
-            shell("svc data enable")
+            Internet.on { shell(it) }
             Thread.sleep(6000)
             world.offline.clear()
         }

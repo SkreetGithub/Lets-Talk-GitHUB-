@@ -40,4 +40,8 @@
     <string name="x_37">位置情報</string>
     <string name="x_38">このスマートフォンの位置情報がオフになっています。</string>
     <string name="x_39">その他</string>
+    <string name="x_40">Let Talkにこの番号の人はいません。</string>
+    <string name="x_41">これはあなたの番号です。</string>
+    <string name="x_42">写真を撮るには、設定でLet Talkのカメラをオンにしてください。</string>
+    <string name="x_43">1文字削除</string>
 </resources>

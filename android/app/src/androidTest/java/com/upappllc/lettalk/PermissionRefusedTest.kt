@@ -92,6 +92,14 @@ class PermissionRefusedTest {
         device.pressBack()
         find(By.desc("Voice Message"), "back in the chat")
 
+        // Taking a photo.
+        find(By.desc("Add"), "Add").click()
+        find(By.text("Take Photo"), "Take Photo").click()
+        refuse()
+        find(By.text("Turn on Camera for Let Talk in Settings to take a photo."), "the reason")
+        find(By.text("Open Settings"), "Open Settings")
+        shot("photo_no_camera")
+
         // My location.
         find(By.desc("Add"), "Add").click()
         find(By.text("My Location"), "My Location").click()
@@ -107,7 +115,8 @@ class PermissionRefusedTest {
         find(By.text("Contacts"), "Contacts").click()
         find(By.desc("Add Contact"), "Add Contact").click()
         find(By.text("Scan QR Code"), "Scan QR Code").click()
-        refuse()
+        // The second question about the camera: Android may or may not ask again.
+        if (device.wait(Until.hasObject(By.res(Pattern.compile(".*:id/permission_deny.*button"))), 5_000) == true) refuse()
         find(By.text("Let Talk needs the camera to scan a QR code."), "the reason")
         find(By.text("Open Settings"), "Open Settings")
         shot("qr_no_camera")

@@ -12,6 +12,8 @@ import android.net.Uri
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.Manifest
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Mic
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -55,7 +58,10 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -94,7 +100,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,6 +140,7 @@ import com.upappllc.lettalk.ui.openAppSettings
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.formatTime
 import com.upappllc.lettalk.ui.components.loadJpeg
+import com.upappllc.lettalk.ui.components.rememberCamera
 import com.upappllc.lettalk.ui.components.rememberMediaUrl
 import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.openSafely
@@ -366,6 +380,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
     LaunchedEffect(waiting.size, failedCount) {
         if (waiting.isNotEmpty()) listState.scrollToItem(0)
     }
+    var reported by remember { mutableStateOf<String?>(null) }   // the message to report, or null: the person
     var shownContact by remember { mutableStateOf<Pair<Contact, Boolean>?>(null) }
 
     /** A photo, voice note or file. Goes on when the chat is closed; when it fails it stays here with "Retry", same ID. */
@@ -384,6 +399,11 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
             else upload("image", jpeg)
         }
     }
+
+    val takePhoto = rememberCamera(
+        onRefused = { problem(t("Turn on Camera for Let Talk in Settings to take a photo."), t("Open Settings") to { openAppSettings(context) }) },
+        onBusy = { sendingPhoto = it }
+    ) { jpeg -> if (jpeg == null) problem(t("Photo unavailable")) else upload("image", jpeg) }
 
     val recorder = remember { VoiceRecorder(context) }
     var attachMenu by remember { mutableStateOf(false) }
@@ -468,6 +488,9 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                             attachMenu = false
                             openSafely(context) { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                         })
+                        DropdownMenuItem(text = { Text(t("Take Photo")) }, leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) }, onClick = {
+                            attachMenu = false; takePhoto()
+                        })
                         DropdownMenuItem(text = { Text(t("Document")) }, leadingIcon = { Icon(Icons.Filled.AttachFile, null) }, onClick = {
                             attachMenu = false
                             openSafely(context) { filePicker.launch(arrayOf("*/*")) }
@@ -538,6 +561,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
                         onRetry = { retry(m.id) },
                         onDiscard = { Outbox.discard(m.id); error = null },
                         onContact = { shownContact = it to (m.senderId != me && it.userId != me) },
+                        onReport = { reported = m.id; dialog = "report" },
                     )
                 }
                 item { Spacer(Modifier.height(8.dp)) }
@@ -560,7 +584,7 @@ fun ChatDetailScreen(otherId: String, onBack: () -> Unit, onCall: (otherId: Stri
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text(t("Cancel")) } }
         )
-        "report" -> ReportDialog(userId = otherId, userName = otherName, onDone = { dialog = null })
+        "report" -> ReportDialog(userId = otherId, userName = otherName, messageId = reported, onDone = { dialog = null; reported = null })
         "location" -> ShareLocationDialog(onSend = { send(it.content, "location") }, onDone = { dialog = null })
         "contact" -> ShareContactDialog(onPick = { send(SharedContact.toContent(it), "contact") }, onDone = { dialog = null })
     }
@@ -622,14 +646,36 @@ private fun MessageBubble(
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
     onContact: (Contact) -> Unit,
+    onReport: () -> Unit,
 ) {
     val translated = if (!fromMe) MessageTranslator.translation(m) else null
     val sourceCode = if (translated != null) MessageTranslator.sourceLanguage(m) else null
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start) {
+        // Long press on a text: Copy (what is shown: the translation or the original), and Report for theirs.
+        val isText = m.type == "text"
+        var menu by remember { mutableStateOf(false) }
+        val haptic = LocalHapticFeedback.current
+        val clipboard = LocalClipboardManager.current
+        val context = LocalContext.current
+        Box {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text(t("Copy")) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = {
+                menu = false
+                clipboard.setText(AnnotatedString(if (translated != null && !showOriginal) translated else m.content))
+                // Android 13 and newer show this themselves.
+                if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, t("Copied"), Toast.LENGTH_SHORT).show()
+            })
+            if (failed) DropdownMenuItem(text = { Text(t("Send Again")) }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = { menu = false; onRetry() })
+            if (!fromMe) DropdownMenuItem(text = { Text(t("Report")) }, leadingIcon = { Icon(Icons.Filled.Flag, null) }, onClick = { menu = false; onReport() })
+        }
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (fromMe) LT.Blue else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.widthIn(max = 290.dp)
+            modifier = Modifier.widthIn(max = 290.dp).then(
+                if (!isText) Modifier else Modifier
+                    .pointerInput(m.id) { detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) }
+                    .semantics { onLongClick(t("More")) { menu = true; true } }
+            )
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                 val image = m.attachments.firstOrNull { it.type == "image" }
@@ -740,6 +786,7 @@ private fun MessageBubble(
                     }
                 }
             }
+        }
         }
     }
 }

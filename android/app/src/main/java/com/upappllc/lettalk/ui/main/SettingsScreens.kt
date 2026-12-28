@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.QrCode2
@@ -47,6 +49,8 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -99,6 +103,7 @@ import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.components.SettingsGroup
 import com.upappllc.lettalk.ui.components.SettingsRow
 import com.upappllc.lettalk.ui.components.loadJpeg
+import com.upappllc.lettalk.ui.components.rememberCamera
 import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
@@ -445,6 +450,7 @@ private fun EditProfilePage(onBack: () -> Unit) {
     val profile = AppState.profile
     var name by rememberSaveable { mutableStateOf(profile?.name ?: "") }
     var busy by remember { mutableStateOf(false) }
+    var photoError by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -453,25 +459,50 @@ private fun EditProfilePage(onBack: () -> Unit) {
         busy = true
         scope.launch {
             val jpeg = loadJpeg(context, uri, maxSide = 512, square = true)
-            if (jpeg == null) error = t("Photo Not Saved")
-            else runCatching { Db.setProfilePhoto(jpeg) }.onFailure { error = t("Photo Not Saved") }
+            if (jpeg == null) photoError = t("Photo Not Saved")
+            else runCatching { Db.setProfilePhoto(jpeg) }.onFailure { photoError = t("Photo Not Saved") }
             busy = false
         }
     }
+    var photoMenu by remember { mutableStateOf(false) }
+    var cameraOff by remember { mutableStateOf(false) }
+    val takePhoto = rememberCamera(maxSide = 512, square = true, onRefused = { cameraOff = true }, onBusy = { busy = it }) { jpeg ->
+        if (jpeg == null) photoError = t("Photo Not Saved")
+        else {
+            busy = true
+            scope.launch { runCatching { Db.setProfilePhoto(jpeg) }.onFailure { photoError = t("Photo Not Saved") }; busy = false }
+        }
+    }
+    if (cameraOff) AlertDialog(
+        onDismissRequest = { cameraOff = false },
+        title = { Text(t("Camera Access Needed")) },
+        text = { Text(t("Turn on Camera for Let Talk in Settings to take a profile photo.")) },
+        confirmButton = { TextButton(onClick = { cameraOff = false; openAppSettings(context) }) { Text(t("Open Settings")) } },
+        dismissButton = { TextButton(onClick = { cameraOff = false }) { Text(t("Cancel")) } }
+    )
     SubPage(t("Edit Profile"), onBack) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(20.dp)) {
             PersonAvatar(AppState.profile?.name ?: "?", AppState.profile?.photoUrl, 110.dp)
             Row {
-                TextButton(onClick = { openSafely(context) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }) {
-                    Text(t(if (AppState.profile?.photoUrl == null) "Add Photo" else "Change Photo"))
+                Box {
+                    TextButton(onClick = { photoError = null; photoMenu = true }, enabled = !busy) {
+                        Text(t(if (AppState.profile?.photoUrl == null) "Add Photo" else "Change Photo"))
+                    }
+                    DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
+                        DropdownMenuItem(text = { Text(t("Take Photo")) }, leadingIcon = { Icon(Icons.Filled.PhotoCamera, null) },
+                            onClick = { photoMenu = false; takePhoto() })
+                        DropdownMenuItem(text = { Text(t("Choose from Library")) }, leadingIcon = { Icon(Icons.Filled.Photo, null) },
+                            onClick = { photoMenu = false; openSafely(context) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } })
+                    }
                 }
                 if (AppState.profile?.photoUrl != null) {
                     TextButton(onClick = {
                         busy = true
-                        scope.launch { runCatching { Db.removeProfilePhoto() }.onFailure { error = t("Please check your connection and try again.") }; busy = false }
+                        scope.launch { runCatching { Db.removeProfilePhoto() }.onFailure { photoError = t("Please check your connection and try again.") }; busy = false }
                     }) { Text(t("Remove Photo"), color = LT.Red) }
                 }
             }
+            photoError?.let { Text(it, color = LT.Red) }   // next to the photo, not below the fold
             if (busy) CircularProgressIndicator()
         }
         SettingsGroup(t("Personal Information")) {

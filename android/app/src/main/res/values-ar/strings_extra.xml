@@ -40,4 +40,8 @@
     <string name="x_37">الموقع</string>
     <string name="x_38">خدمة الموقع متوقفة على هذا الهاتف.</string>
     <string name="x_39">أخرى</string>
+    <string name="x_40">لا أحد على Let Talk لديه هذا الرقم.</string>
+    <string name="x_41">هذا رقمك أنت.</string>
+    <string name="x_42">لالتقاط صورة، فعّل الكاميرا لتطبيق Let Talk في الإعدادات.</string>
+    <string name="x_43">حذف رقم</string>
 </resources>

@@ -326,6 +326,13 @@ object Db {
         )
     }
 
+    /** Dial pad: the person with this number, or null when nobody has it. Fails without internet, so the two can be told apart. */
+    suspend fun personWithNumber(digits: String): Profile? {
+        if (Demo.on) return DemoBackend.userIdForQuery(digits)?.let(DemoBackend::profile)
+        val rows = Supa.select("profiles", "select" to "*", "id" to "eq.${findUserIdByPhone(digits) ?: return null}", "limit" to "1")
+        return if (rows.length() > 0) Profile.from(rows.getJSONObject(0)) else null
+    }
+
     /** New Message › a typed number or email. */
     suspend fun userIdForQuery(query: String): String {
         if (Demo.on) return DemoBackend.userIdForQuery(query) ?: throw UserFacingException("$query isn't on Let Talk yet. Invite them from their contact card so you can chat.")

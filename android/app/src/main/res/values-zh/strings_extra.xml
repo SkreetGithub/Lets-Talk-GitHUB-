@@ -40,4 +40,8 @@
     <string name="x_37">位置</string>
     <string name="x_38">此手机的定位功能已关闭。</string>
     <string name="x_39">其他</string>
+    <string name="x_40">Let Talk 上没有人使用这个号码。</string>
+    <string name="x_41">这是你自己的号码。</string>
+    <string name="x_42">要拍照，请在设置中为 Let Talk 打开相机。</string>
+    <string name="x_43">删除一位数字</string>
 </resources>

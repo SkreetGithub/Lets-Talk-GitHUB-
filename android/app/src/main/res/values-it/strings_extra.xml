@@ -40,4 +40,8 @@
     <string name="x_37">Posizione</string>
     <string name="x_38">La posizione è disattivata su questo telefono.</string>
     <string name="x_39">Altro</string>
+    <string name="x_40">Nessuno su Let Talk ha questo numero.</string>
+    <string name="x_41">Questo è il tuo numero.</string>
+    <string name="x_42">Attiva la fotocamera per Let Talk nelle impostazioni per scattare una foto.</string>
+    <string name="x_43">Cancella cifra</string>
 </resources>

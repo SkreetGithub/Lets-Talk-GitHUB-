@@ -40,4 +40,8 @@
     <string name="x_37">Localização</string>
     <string name="x_38">A localização está desativada neste telefone.</string>
     <string name="x_39">Outro</string>
+    <string name="x_40">Ninguém no Let Talk tem este número.</string>
+    <string name="x_41">Esse é o seu próprio número.</string>
+    <string name="x_42">Ative a câmera para o Let Talk nas configurações para tirar uma foto.</string>
+    <string name="x_43">Apagar dígito</string>
 </resources>

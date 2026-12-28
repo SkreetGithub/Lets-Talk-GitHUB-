@@ -72,6 +72,7 @@ internal class PretendServer : Interceptor {
     @Volatile var goodToken = 1
     @Volatile var refuseMessages = false
     val numberTaken = AtomicInteger(0)
+    val translations = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var tokens = 0
     /** Storage: "bucket/path" -> size. */
     val uploads = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -112,7 +113,7 @@ internal class PretendServer : Interceptor {
         if (n < goodToken) throw No(401, """{"code":"PGRST301","message":"JWT expired"}""")
         if (path.startsWith("/rest/v1/rpc/numbers_available")) return JSONObject(sent).getJSONArray("candidates").toString()
         if (path.startsWith("/rest/v1/rpc/")) return ""
-        if (path == "/functions/v1/translate") return JSONObject().put("translatedText", JSONObject(sent).getString("text")).toString()
+        if (path == "/functions/v1/translate") return JSONObject().put("translatedText", JSONObject(sent).getString("text").let { translations[it] ?: it }).toString()
         if (path.startsWith("/functions/")) return "{}"
         if (!path.startsWith("/rest/v1/")) throw No(404, "{}")
         val t = path.removePrefix("/rest/v1/")
@@ -883,6 +884,157 @@ class FailureTest {
             scan("lettalk:add:$ana", "Added: Ana Ruiz")
             assertEquals("added once", 1, server.rows("contacts").size)
         } finally { instrumentation.removeMonitor(monitor) }
+    }
+
+    private fun clip(): String? {
+        var text: String? = null
+        instrumentation.runOnMainSync { text = context.getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() }
+        return text
+    }
+
+    /** Android 13 and newer show copied text in a small window of their own: only look in Let Talk. */
+    private fun inApp(t: String) = find(By.pkg(context.packageName).text(t), t)
+
+    /** Long press on a message: Copy takes what is on the screen; Report names the message. */
+    @Test
+    fun copyAndReportAMessage() {
+        server.translations["Nos vemos a las doce"] = "See you at twelve"
+        server.add("messages", JSONObject().put("id", "M2").put("chat_id", Db.chatId(me, ana)).put("sender_id", ana).put("receiver_id", me)
+            .put("content", "Nos vemos a las doce").put("type", "text").put("timestamp", "2026-12-27T10:01:00Z").put("metadata", """{"lang":"es"}"""))
+        signedIn()
+        open()
+        see("Ana Ruiz").click()
+        see("See you at twelve").longClick()
+        find(By.text("Copy"), "Copy")
+        shot("message_menu")
+        find(By.text("Copy"), "Copy").click()
+        until("the translation was copied, not ${clip()}") { clip() == "See you at twelve" }
+        find(By.textContains("Show Original"), "Show Original").click()
+        inApp("Nos vemos a las doce").longClick()
+        find(By.text("Copy"), "Copy").click()
+        until("the original was copied, not ${clip()}") { clip() == "Nos vemos a las doce" }
+
+        inApp("Nos vemos a las doce").longClick()
+        find(By.text("Report"), "Report").click()
+        find(By.text("Submit Report"), "Submit Report").click()
+        see("Report sent")
+        find(By.text("OK"), "OK").click()
+        assertEquals(listOf("M2"), server.rows("reports").map { it.optString("message_id") })
+
+        // One of mine that failed: Send Again. And no "Report" for my own.
+        server.lost = "POST /rest/v1/messages"
+        type("Good idea")
+        see("Retry")
+        find(By.text("Good idea"), "my message").longClick()
+        server.lost = null
+        find(By.text("Send Again"), "Send Again")
+        assertNull("I can't report myself", device.findObject(By.text("Report")))
+        find(By.text("Send Again"), "Send Again").click()
+        until("it arrived once") { sentMessages() == listOf("Good idea") }
+        gone("Retry")
+        // Reporting the person afterwards must not name the old message.
+        find(By.desc("More"), "menu").click()
+        find(By.text("Report"), "Report").click()
+        find(By.text("Submit Report"), "Submit Report").click()
+        see("Report sent")
+        find(By.text("OK"), "OK").click()
+        assertEquals(listOf("M2", ""), server.rows("reports").map { it.optString("message_id") })
+    }
+
+    /** Calls > dial pad: typing, a number nobody has, my own, no internet, then a real call on its way. */
+    @Test
+    fun dialPad() {
+        server.add("contacts", JSONObject().put("id", "C1").put("owner_id", me).put("name", "Ana from work").put("phone", "404-555-0111").put("email", ""))
+        signedIn()
+        open()
+        see("Ana Ruiz")
+        find(By.text("Calls"), "Calls").click()
+        find(By.desc("Dialpad"), "Dialpad").click()
+        see("Enter number")
+        fun dial(n: String) = n.forEach { d -> find(By.text("$d"), "key $d").click() }
+        fun clear() { find(By.desc("Delete digit"), "Delete digit").longClick(); see("Enter number") }
+        fun press(what: String) = find(By.desc(what), what).click()
+
+        dial("4045550199")
+        see("(404) 555-0199")
+        press("Audio Call")
+        see("No one on Let Talk has this number.")
+        find(By.desc("Delete digit"), "Delete digit").click()
+        see("(404) 555-019")
+        gone("No one on Let Talk")
+        press("Audio Call")                                     // not a whole number yet: nothing happens
+        clear()
+        dial("4045550100")
+        press("Audio Call")
+        see("That's your own number.")
+        clear()
+        dial("14045550111")
+        see("1 (404) 555-0111")
+        see("Ana from work")
+        shot("dial_pad")
+        server.offline = true
+        press("Audio Call")
+        see("Please check your connection")
+        assertTrue("no call yet", server.rows("calls").isEmpty())
+        server.offline = false
+        press("Audio Call")
+        until("the call is on its way to Ana") { server.rows("calls").any { it.toString().contains(ana) && it.optString("status") == "initiated" } }
+        see("Ana from work")
+        shot("dialed")
+        instrumentation.runOnMainSync { CallManager.hangUp() }
+        until("the call is over") { !CallManager.isBusy && server.rows("calls").single().optString("status") == "ended" }
+    }
+
+    /** "Take Photo" in a chat and for my profile. The phone's camera app is played by the test: it writes into the file it was given. */
+    @Test
+    fun takingAPhoto() {
+        val camera = File(context.cacheDir, "camera")
+        val sideways = File(context.cacheDir, "test-sideways.jpg")
+        sideways.outputStream().use { Bitmap.createBitmap(4000, 3000, Bitmap.Config.RGB_565).compress(Bitmap.CompressFormat.JPEG, 60, it) }
+        androidx.exifinterface.media.ExifInterface(sideways.path).apply { setAttribute("Orientation", "6"); saveAttributes() }
+        // A big photo taken upright: made smaller, and turned the right way.
+        val small = runBlocking { com.upappllc.lettalk.ui.components.loadJpeg(context, Uri.fromFile(sideways)) }!!
+        android.graphics.BitmapFactory.decodeByteArray(small, 0, small.size).let { assertEquals("1200 x 1600", "${it.width} x ${it.height}") }
+
+        var takes = false
+        val monitor = outside { i ->
+            if (i.action != android.provider.MediaStore.ACTION_IMAGE_CAPTURE) null
+            else {
+                @Suppress("DEPRECATION") val to = i.getParcelableExtra<Uri>(android.provider.MediaStore.EXTRA_OUTPUT)!!
+                if (takes) context.contentResolver.openOutputStream(to)!!.use { out -> sideways.inputStream().use { it.copyTo(out) } }
+                Intent()
+            }
+        }
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz").click()
+            see("See you at noon")
+            fun take() { find(By.desc("Add"), "Add").click(); find(By.text("Take Photo"), "Take Photo").click() }
+            take()                                              // the camera closes without a photo
+            Thread.sleep(1_500)
+            assertTrue("nothing is sent", server.uploads.isEmpty() && mine("image").isEmpty())
+            takes = true
+            server.lost = "POST /storage/"
+            take()
+            failsThenArrivesOnce("image", Db.CHAT_FILES)
+            assertTrue("the photo doesn't stay in the phone's cache", camera.listFiles().orEmpty().isEmpty())
+            backToChats()
+
+            find(By.text("More"), "More").click()
+            see("Tap to edit profile").click()
+            find(By.text("Add Photo"), "Add Photo").click()
+            find(By.text("Choose from Library"), "Choose from Library")
+            shot("profile_photo_menu")
+            server.lost = "POST /storage/"
+            find(By.text("Take Photo"), "Take Photo").click()
+            see("Photo Not Saved")
+            server.lost = null
+            find(By.text("Add Photo"), "Add Photo").click()
+            find(By.text("Take Photo"), "Take Photo").click()
+            until("the photo is mine now") { server.rows("profiles")[0].optString("photo_url").contains("profile-photos/$me/") }
+            see("Change Photo")
+        } finally { instrumentation.removeMonitor(monitor); sideways.delete() }
     }
 
     @Test

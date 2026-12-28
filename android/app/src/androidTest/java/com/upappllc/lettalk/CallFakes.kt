@@ -29,6 +29,42 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
+/**
+ * Really takes the phone's internet away. On Android 11 the call once stayed connected for 30 s after this (run 52190963992): the
+ * switches come back before the network is gone, and one of them can be missed. So: look at the addresses that are left, and switch
+ * again until there are none (or the app already noticed). If the call then still counts as connected, it is the app's fault.
+ */
+internal object Internet {
+    private fun links(): List<String> = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { n -> n.inetAddresses.toList().filter { !it.isLinkLocalAddress && !it.isLoopbackAddress }.map { "${n.name} ${it.hostAddress}" } }
+    }.getOrDefault(emptyList())
+
+    fun off(shell: (String) -> Unit, noticed: () -> Boolean) {
+        val start = System.currentTimeMillis()
+        repeat(6) { turn ->
+            shell("cmd connectivity airplane-mode enable")
+            // Airplane mode alone left a working link on the 16 KB emulator once (run 52121702511).
+            shell("svc wifi disable")
+            shell("svc data disable")
+            for (i in 1..20) {
+                if (links().isEmpty() || noticed()) {
+                    android.util.Log.w("LetTalkDump", "internet off after ${System.currentTimeMillis() - start} ms, switched ${turn + 1} times, left: ${links()}")
+                    return
+                }
+                Thread.sleep(250)
+            }
+        }
+        android.util.Log.w("LetTalkDump", "INTERNET STILL THERE after ${System.currentTimeMillis() - start} ms: ${links()}")
+    }
+
+    fun on(shell: (String) -> Unit) {
+        shell("cmd connectivity airplane-mode disable")
+        shell("svc wifi enable")
+        shell("svc data enable")
+    }
+}
+
 /** In-memory `calls` + `call_signals` + `blocks`, with the same status rules as the app's Supabase requests. */
 internal class CallWorld(private val names: Map<String, String>) {
     class Row(val id: String, val caller: String, val callee: String, val video: Boolean, var status: String, val at: Instant)

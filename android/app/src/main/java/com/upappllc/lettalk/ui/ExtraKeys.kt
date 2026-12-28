@@ -44,4 +44,8 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "Location" to R.string.x_37,
     "Location is turned off on this phone." to R.string.x_38,
     "Other" to R.string.x_39,
+    "No one on Let Talk has this number." to R.string.x_40,
+    "That's your own number." to R.string.x_41,
+    "Turn on Camera for Let Talk in Settings to take a photo." to R.string.x_42,
+    "Delete digit" to R.string.x_43,
 )

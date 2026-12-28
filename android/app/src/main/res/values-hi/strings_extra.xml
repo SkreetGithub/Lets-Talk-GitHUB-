@@ -40,4 +40,8 @@
     <string name="x_37">स्थान</string>
     <string name="x_38">इस फ़ोन पर लोकेशन बंद है।</string>
     <string name="x_39">अन्य</string>
+    <string name="x_40">Let Talk पर यह नंबर किसी का नहीं है।</string>
+    <string name="x_41">यह आपका अपना नंबर है।</string>
+    <string name="x_42">फ़ोटो लेने के लिए सेटिंग्स में Let Talk का कैमरा चालू करें।</string>
+    <string name="x_43">अंक हटाएँ</string>
 </resources>

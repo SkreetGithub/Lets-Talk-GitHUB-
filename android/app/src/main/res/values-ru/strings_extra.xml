@@ -40,4 +40,8 @@
     <string name="x_37">Местоположение</string>
     <string name="x_38">На этом телефоне выключена геолокация.</string>
     <string name="x_39">Другое</string>
+    <string name="x_40">В Let Talk ни у кого нет этого номера.</string>
+    <string name="x_41">Это ваш собственный номер.</string>
+    <string name="x_42">Чтобы сделать фото, включите камеру для Let Talk в настройках.</string>
+    <string name="x_43">Удалить цифру</string>
 </resources>
