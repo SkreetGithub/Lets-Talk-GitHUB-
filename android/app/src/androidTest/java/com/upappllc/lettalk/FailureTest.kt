@@ -904,10 +904,20 @@ class FailureTest {
         assertTrue("the next person starts with everything on", AppState.vibration && AppState.mirrorFrontCamera && AppState.volume == 0.8f && VideoQuality.current == VideoQuality.High)
     }
 
-    /** Taps the slider at one of its ends. */
+    /** Drags the slider's thumb to one of its ends, like a finger. The dump says where, and what was saved before and after. */
     private fun slide(name: String, toEnd: Boolean) {
-        val b = reach(By.desc(name), "the slider $name").visibleBounds
-        device.click(if (toEnd) b.right - 4 else b.left + 4, b.centerY())
+        reach(By.desc(name), "the slider $name")
+        Thread.sleep(1_000)                                          // the page may still be scrolling or moving up
+        if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+        val b = find(By.desc(name), "the slider $name").visibleBounds
+        fun now() = "volume=${AppState.volume} corner=${AppState.bubbleCorner} font=${AppState.bubbleFont}"
+        val at = when (name) { "Volume" -> AppState.volume; "Corner Radius" -> (AppState.bubbleCorner - 8) / 16f; else -> (AppState.bubbleFont - 12) / 8f }
+        val from = (b.left + 12 + at * (b.width() - 24)).toInt()
+        val before = now(); val asked = server.log.count { it.contains("/profiles") }
+        val done = device.swipe(from, b.centerY(), if (toEnd) b.right - 2 else b.left + 2, b.centerY(), 40)
+        Thread.sleep(1_500)
+        android.util.Log.w("LetTalkDump", "slider $name $b from $from swiped=$done: $before -> ${now()}, profile requests ${server.log.count { it.contains("/profiles") } - asked}")
+        shot("slider_${name.replace(' ', '_')}")
     }
 
     /** How much of the screen has (nearly) this color, 0…1. */

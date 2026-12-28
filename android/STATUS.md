@@ -373,7 +373,7 @@ Run 52254882191 (commit 427f6a7):
 | Android 15, 16 KB pages | **FAILED**: stopped halfway. A test tapped a button that had just been redrawn (changed), then the app crashed inside Android's own runtime; the emulator's keyboard app crashed 40 seconds earlier. The image is the likely cause, **not proven**. Ringing and vibration passed first; the rest is not proven there. Store code check PASS |
 | Whole journey | **FAILED**: the made-up person's connection was closed in a way that ends the app inside WebRTC. That is test code (`GroupPerson`); probably closed twice at once. Changed. It is likely, not proven, that run 52230444657 had the same cause |
 
-Changed tests: commit 5a14375, run **52260080245**. **Not confirmed yet.**
+Changed tests: commit 5a14375, run **52260080245**: Android 11 and 16 all 58 tests PASS, whole journey PASS. The 16 KB phone crashed inside Android again, see run 11 below.
 
 New:
 - **Settings saved on Android were lost on an iPhone.** The iPhone reads its settings all or nothing, and Android saved only its own. The iPhone ignored
@@ -389,9 +389,29 @@ Both ends are inside one emulator, so the test may be at fault; **not known**. T
 
 Play pack started: `play/DATA_SAFETY_AND_PERMISSIONS_DRAFT.md`. It found that **"Always ready for calls" may be refused by Google**.
 
-### iPhone screens compared with Android (Dec 27, 2026): still missing on Android
-Scanning text with the camera in the translator ·
-Chat & Call Style (bubble colors, corners, letter size) · translator: quick pairs · volume, video quality · Data & Storage.
+## Chat & Call Style, volume, video quality, Quick Pairs, Data & Storage (Dec 28, 2026, run 11)
+
+Run **52283667271** (commit 16d5488), 60 tests on each phone. Android 11, 16 and 15 with 16 KB pages: 58 PASS, the same 2 **FAILED** on all three.
+"Don't allow" 2 of 2 everywhere, store code check PASS on 16 and 16 KB, whole journey PASS.
+
+| What | Result |
+|---|---|
+| Quick Pairs (Translator › Favorites), history saved to and read from a file in the iPhone's format, clearing it | PASS on all three |
+| Video quality is saved | PASS. What the camera then really sends is **UNTESTED** (the emulator has no camera). Group calls keep their own size |
+| Bubble color is saved, and goes back when there is no internet | PASS |
+| Sliders: volume, corners, letter size | **FAILED**: the test tapped the slider's end and nothing changed. App or test at fault: **not known**. The test now drags and writes down what happens |
+| Colors, corners and letters really used in a chat, and the call screen's color | written, **NOT TESTED**: the test stopped at the slider before it |
+
+- 16 KB phone: the crash was Android's own "Profile Saver" thread (`libart`, "Check failed: copied_methods_start"), not Let Talk. `ci/run-emulator.sh`
+  switches that thread off on that image only. No crash in this run; one run is not proof.
+- Settings are now saved one after the other (before, a second change made while the first was being saved was dropped).
+- The iPhone's own bubble and call colors are too pale for white letters; Android uses darker shades of the same colors.
+- Play drafts: `play/LISTING_DRAFT.md`, `play/graphics/` (icon, banner).
+
+Changed slider test: the newest run on this branch. **Not confirmed yet.**
+
+### iPhone screens compared with Android (Dec 28, 2026): still missing on Android
+Scanning text with the camera in the translator.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
@@ -420,7 +440,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
 3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
 4. Location / contact-card messages: built, see above; to try with a real iPhone.
-5. Play: Data safety and permission drafts in `play/`; listing, banner, screenshots not started. Signing is ready for the owner's key (`SIGNING.md`).
+5. Play: Data safety and permission drafts in `play/`; listing text, icon and banner drafts there too; screenshots not started. Signing is ready for the owner's key (`SIGNING.md`).
 
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 
