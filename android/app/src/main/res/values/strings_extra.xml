@@ -55,4 +55,12 @@
     <string name="x_52">No QR code found in that photo.</string>
     <string name="x_53">Couldn\'t open that photo.</string>
     <string name="x_54">With Calls off, your phone doesn\'t ring when Let Talk is closed. You only see calls while the app is open.</string>
+    <string name="x_55">Remove Pair</string>
+    <string name="x_56">Imported translations</string>
+    <string name="x_57">No new translations found in that file.</string>
+    <string name="x_58">That file isn\'t a Let Talk translation export.</string>
+    <string name="x_59">Couldn\'t read that file.</string>
+    <string name="x_60">Your translations are saved in that file.</string>
+    <string name="x_61">Couldn\'t save the file. Please try again.</string>
+    <string name="x_62">Volume is how loud translated voices are. Change the loudness of people\'s own voices with the buttons on your phone.</string>
 </resources>

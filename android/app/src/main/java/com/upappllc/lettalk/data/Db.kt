@@ -165,13 +165,13 @@ object Db {
         runCatching { Supa.update("profiles", JSONObject().put("language", code), "id" to "eq.${me()}") }
     }
 
-    /** One on/off setting of my account. Changes only that one: the iPhone keeps its other settings in the same place. */
-    suspend fun saveSetting(group: String, key: String, on: Boolean) {
+    /** One setting of my account (on/off, a number or a name). Changes only that one: the iPhone keeps its other settings in the same place. */
+    suspend fun saveSetting(group: String, key: String, value: Any) {
         if (Demo.on) return
         val rows = Supa.select("profiles", "select" to "settings", "id" to "eq.${me()}", "limit" to "1")
         val all = (if (rows.length() > 0) rows.getJSONObject(0).optJSONObject("settings") else null) ?: JSONObject()
         val part = all.optJSONObject(group) ?: JSONObject().also { all.put(group, it) }
-        part.put(key, on)
+        part.put(key, value)
         IphoneSettings.complete(all)
         Supa.update("profiles", JSONObject().put("settings", all), "id" to "eq.${me()}")
         AppState.useAccountSettings(all)

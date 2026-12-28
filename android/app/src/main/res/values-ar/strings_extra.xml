@@ -55,4 +55,12 @@
     <string name="x_52">لم يُعثر على رمز QR في تلك الصورة.</string>
     <string name="x_53">تعذّر فتح تلك الصورة.</string>
     <string name="x_54">عند إيقاف المكالمات، لن يرنّ هاتفك عندما يكون Let Talk مغلقًا. ترى المكالمات فقط أثناء فتح التطبيق.</string>
+    <string name="x_55">إزالة الزوج</string>
+    <string name="x_56">الترجمات المستوردة</string>
+    <string name="x_57">لا توجد ترجمات جديدة في هذا الملف.</string>
+    <string name="x_58">هذا الملف ليس ملف ترجمات مُصدّرًا من Let Talk.</string>
+    <string name="x_59">تعذّرت قراءة هذا الملف.</string>
+    <string name="x_60">تم حفظ ترجماتك في هذا الملف.</string>
+    <string name="x_61">تعذّر حفظ الملف. حاول مرة أخرى.</string>
+    <string name="x_62">مستوى الصوت خاص بالأصوات المترجمة. غيّر مستوى الأصوات الحقيقية بأزرار الهاتف.</string>
 </resources>

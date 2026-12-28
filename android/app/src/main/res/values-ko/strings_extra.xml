@@ -55,4 +55,12 @@
     <string name="x_52">그 사진에서 QR 코드를 찾지 못했습니다.</string>
     <string name="x_53">그 사진을 열 수 없습니다.</string>
     <string name="x_54">통화를 끄면 Let Talk이 닫혀 있을 때 전화가 울리지 않습니다. 앱이 열려 있을 때만 통화가 표시됩니다.</string>
+    <string name="x_55">쌍 삭제</string>
+    <string name="x_56">가져온 번역</string>
+    <string name="x_57">이 파일에는 새 번역이 없습니다.</string>
+    <string name="x_58">Let Talk 번역 내보내기 파일이 아닙니다.</string>
+    <string name="x_59">파일을 읽을 수 없습니다.</string>
+    <string name="x_60">번역이 파일에 저장되었습니다.</string>
+    <string name="x_61">파일을 저장할 수 없습니다. 다시 시도해 주세요.</string>
+    <string name="x_62">볼륨은 번역된 음성의 크기입니다. 상대방의 실제 목소리는 휴대폰 버튼으로 조절하세요.</string>
 </resources>

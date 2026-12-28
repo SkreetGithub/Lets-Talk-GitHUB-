@@ -577,7 +577,8 @@ object CallManager {
                 frontCamera = enumerator.isFrontFacing(name)
                 textureHelper = helper
             }
-            capturer?.startCapture(1280, 720, 30)
+            val quality = VideoQuality.current
+            capturer?.startCapture(quality.width, quality.height, 30)
             capturing = true
         }.onFailure { Log.w(TAG, "camera start failed", it) }
     }

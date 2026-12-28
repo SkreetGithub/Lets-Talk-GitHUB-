@@ -55,4 +55,12 @@
     <string name="x_52">Aucun code QR trouvé sur cette photo.</string>
     <string name="x_53">Impossible d\'ouvrir cette photo.</string>
     <string name="x_54">Si Appels est désactivé, votre téléphone ne sonne pas quand Let Talk est fermé. Vous ne voyez les appels que lorsque l\'app est ouverte.</string>
+    <string name="x_55">Retirer la paire</string>
+    <string name="x_56">Traductions importées</string>
+    <string name="x_57">Aucune nouvelle traduction dans ce fichier.</string>
+    <string name="x_58">Ce fichier n\'est pas un export de traductions Let Talk.</string>
+    <string name="x_59">Impossible de lire ce fichier.</string>
+    <string name="x_60">Vos traductions sont enregistrées dans ce fichier.</string>
+    <string name="x_61">Impossible d\'enregistrer le fichier. Réessayez.</string>
+    <string name="x_62">Le volume concerne les voix traduites. Réglez celui des vraies voix avec les boutons du téléphone.</string>
 </resources>

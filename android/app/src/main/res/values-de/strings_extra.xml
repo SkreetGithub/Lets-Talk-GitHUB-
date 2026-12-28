@@ -55,4 +55,12 @@
     <string name="x_52">Auf diesem Foto wurde kein QR-Code gefunden.</string>
     <string name="x_53">Dieses Foto konnte nicht geöffnet werden.</string>
     <string name="x_54">Ist Anrufe aus, klingelt dein Telefon nicht, wenn Let Talk geschlossen ist. Du siehst Anrufe nur, während die App geöffnet ist.</string>
+    <string name="x_55">Paar entfernen</string>
+    <string name="x_56">Importierte Übersetzungen</string>
+    <string name="x_57">In dieser Datei gibt es keine neuen Übersetzungen.</string>
+    <string name="x_58">Diese Datei ist kein Übersetzungsexport von Let Talk.</string>
+    <string name="x_59">Diese Datei konnte nicht gelesen werden.</string>
+    <string name="x_60">Deine Übersetzungen sind in dieser Datei gespeichert.</string>
+    <string name="x_61">Die Datei konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
+    <string name="x_62">Die Lautstärke gilt für übersetzte Stimmen. Die echten Stimmen stellst du mit den Tasten am Telefon ein.</string>
 </resources>

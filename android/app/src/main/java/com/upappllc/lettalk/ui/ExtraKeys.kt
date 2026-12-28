@@ -59,4 +59,12 @@ internal val EXTRA_KEYS: Map<String, Int> = hashMapOf(
     "No QR code found in that photo." to R.string.x_52,
     "Couldn't open that photo." to R.string.x_53,
     "With Calls off, your phone doesn't ring when Let Talk is closed. You only see calls while the app is open." to R.string.x_54,
+    "Remove Pair" to R.string.x_55,
+    "Imported translations" to R.string.x_56,
+    "No new translations found in that file." to R.string.x_57,
+    "That file isn't a Let Talk translation export." to R.string.x_58,
+    "Couldn't read that file." to R.string.x_59,
+    "Your translations are saved in that file." to R.string.x_60,
+    "Couldn't save the file. Please try again." to R.string.x_61,
+    "Volume is how loud translated voices are. Change the loudness of people's own voices with the buttons on your phone." to R.string.x_62,
 )

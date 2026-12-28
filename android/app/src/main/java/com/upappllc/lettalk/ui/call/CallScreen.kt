@@ -79,6 +79,7 @@ import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.group.GroupFlag
 import com.upappllc.lettalk.ui.components.PersonAvatar
 import com.upappllc.lettalk.ui.t
+import com.upappllc.lettalk.ui.theme.CallBackground
 import com.upappllc.lettalk.ui.theme.LT
 import com.upappllc.lettalk.ui.theme.LightStatusBarIcons
 import kotlinx.coroutines.delay
@@ -171,7 +172,7 @@ fun CallScreen() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(LT.CallGradient)
+            .background(CallBackground.current.brush)
     ) {
         if (showRemoteVideo) VideoView(local = false, modifier = Modifier.fillMaxSize())
 

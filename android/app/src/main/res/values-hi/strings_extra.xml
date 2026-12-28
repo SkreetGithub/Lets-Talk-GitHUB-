@@ -55,4 +55,12 @@
     <string name="x_52">उस फ़ोटो में कोई QR कोड नहीं मिला।</string>
     <string name="x_53">वह फ़ोटो नहीं खुल सकी।</string>
     <string name="x_54">कॉल बंद होने पर, Let Talk बंद रहने पर आपका फ़ोन नहीं बजेगा। कॉल केवल ऐप खुला होने पर दिखेंगी।</string>
+    <string name="x_55">जोड़ी हटाएँ</string>
+    <string name="x_56">आयात किए गए अनुवाद</string>
+    <string name="x_57">उस फ़ाइल में कोई नया अनुवाद नहीं है।</string>
+    <string name="x_58">वह फ़ाइल Let Talk के अनुवादों की नहीं है।</string>
+    <string name="x_59">वह फ़ाइल पढ़ी नहीं जा सकी।</string>
+    <string name="x_60">आपके अनुवाद उस फ़ाइल में सेव हो गए।</string>
+    <string name="x_61">फ़ाइल सेव नहीं हो सकी। फिर कोशिश करें।</string>
+    <string name="x_62">वॉल्यूम अनुवादित आवाज़ों के लिए है। लोगों की असली आवाज़ फ़ोन के बटनों से बदलें।</string>
 </resources>

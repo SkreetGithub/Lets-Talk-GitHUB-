@@ -3,8 +3,10 @@ package com.upappllc.lettalk.call
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.util.Base64
+import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Languages
 import com.upappllc.lettalk.data.Supa
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,7 @@ object VoicePlayer {
                 player = mp
                 runCatching {
                     if (inCall) mp.setAudioAttributes(callAttributes)
+                    mp.setVolume(AppState.volume, AppState.volume)      // Settings › Audio & Video › Volume
                     mp.setDataSource(file.absolutePath)
                     mp.setOnPreparedListener {
                         it.start()
@@ -68,7 +71,7 @@ object VoicePlayer {
         val locale = Languages.named(language)?.locale ?: "en-US"
         val say = {
             tts?.language = java.util.Locale.forLanguageTag(locale)
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "lettalk")
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, AppState.volume) }, "lettalk")
         }
         if (tts != null && ttsReady) { say(); return }
         tts = TextToSpeech(appContext) { status ->

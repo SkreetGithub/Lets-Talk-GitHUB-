@@ -15,6 +15,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import com.upappllc.lettalk.call.CallManager
+import com.upappllc.lettalk.call.VideoQuality
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Outbox
@@ -24,6 +25,8 @@ import com.upappllc.lettalk.data.TranslatorStore
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.ui.theme.AppTheme
+import com.upappllc.lettalk.ui.theme.BubbleColor
+import com.upappllc.lettalk.ui.theme.CallBackground
 import com.upappllc.lettalk.ui.tour.Tour
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -880,14 +883,171 @@ class FailureTest {
         server.lost = null
         find(By.text("Vibration"), "Vibration").click()
         until("vibration off") { !AppState.vibration && !saved().getJSONObject("audio").getBoolean("vibration") }
+        assertEquals("the account's own volume is used", 0.3f, AppState.volume, 0.001f)
+        reach(By.text("Medium (480p)"), "Medium (480p)").click()
+        until("medium") { VideoQuality.current == VideoQuality.Medium && saved().getJSONObject("video").getString("quality") == "medium" }
         reach(By.text("Mirror Front Camera"), "Mirror Front Camera").click()
         until("mirror off") { !AppState.mirrorFrontCamera && !saved().getJSONObject("video").getBoolean("mirrorFrontCamera") }
         shot("audio_video")
         assertEquals("the iPhone's volume stays", 0.3, saved().getJSONObject("audio").getDouble("volume"), 0.001)
         assertEquals("pink", saved().getJSONObject("chatBubbles").getString("sentColor"))
+        server.lost = "PATCH /rest/v1/profiles"
+        slide("Volume", toEnd = true)
+        reach(By.textContains("Please check your connection"), "the reason")
+        reach(By.text("30%"), "back to what is saved")
+        assertEquals(0.3f, AppState.volume, 0.001f)
+        server.lost = null
+        slide("Volume", toEnd = true)
+        until("loud") { AppState.volume == 1f && saved().getJSONObject("audio").getDouble("volume") == 1.0 }
         assertIphoneCanReadIt(saved())
         instrumentation.runOnMainSync { AppState.signedOut() }
-        assertTrue("the next person starts with everything on", AppState.vibration && AppState.mirrorFrontCamera)
+        assertTrue("the next person starts with everything on", AppState.vibration && AppState.mirrorFrontCamera && AppState.volume == 0.8f && VideoQuality.current == VideoQuality.High)
+    }
+
+    /** Taps the slider at one of its ends. */
+    private fun slide(name: String, toEnd: Boolean) {
+        val b = reach(By.desc(name), "the slider $name").visibleBounds
+        device.click(if (toEnd) b.right - 4 else b.left + 4, b.centerY())
+    }
+
+    /** How much of the screen has (nearly) this color, 0…1. */
+    private fun share(color: Int): Float {
+        val b = (instrumentation.uiAutomation.takeScreenshot() ?: return -1f).copy(Bitmap.Config.ARGB_8888, false)
+        var hits = 0; var all = 0
+        for (y in 0 until b.height step 6) for (x in 0 until b.width step 6) {
+            val c = b.getPixel(x, y); all++
+            if (listOf(16, 8, 0).all { kotlin.math.abs((c shr it and 255) - (color shr it and 255)) <= 6 }) hits++
+        }
+        return hits.toFloat() / all
+    }
+
+    /** Bubble color, corners, letter size and the call screen's color: saved for the iPhone too, and really used in a chat and in a call. */
+    @Test
+    fun chatAndCallStyle() {
+        fun argb(c: androidx.compose.ui.graphics.Color) = c.value.toLong().ushr(32).toInt()
+        server.rows("profiles")[0].put("settings", JSONObject("""{"chatBubbles":{"sentColor":"red","receivedColor":"teal"},"audio":{"volume":0.3}}"""))
+        fun bubbles() = server.rows("profiles")[0].getJSONObject("settings").getJSONObject("chatBubbles")
+        signedIn()
+        open()
+        see("Ana Ruiz")
+        until("the account's own color") { BubbleColor.current == BubbleColor.Red }
+        find(By.text("More"), "More").click()
+        scrollFor(By.text("Appearance"), "Appearance").click()
+        reach(By.text("Chat & Call Style"), "Chat & Call Style").click()
+        find(By.desc("Purple"), "Purple")
+        server.lost = "PATCH /rest/v1/profiles"
+        find(By.desc("Purple"), "Purple").click()
+        see("Please check your connection")
+        assertEquals("still red", BubbleColor.Red, BubbleColor.current)
+        server.lost = null
+        find(By.desc("Purple"), "Purple").click()
+        until("purple") { BubbleColor.current == BubbleColor.Purple && bubbles().getString("sentColor") == "purple" }
+        gone("Please check your connection")
+        slide("Corner Radius", toEnd = false)
+        until("sharp corners") { AppState.bubbleCorner == 8 && bubbles().getInt("cornerRadius") == 8 }
+        slide("Font Size", toEnd = true)
+        until("big letters") { AppState.bubbleFont == 20 && bubbles().getInt("fontSize") == 20 }
+        shot("style_bubbles")
+        reach(By.text("Mint"), "Mint").click()
+        until("mint calls") { CallBackground.current == CallBackground.Mint && server.rows("profiles")[0].getJSONObject("settings").getJSONObject("callInterface").getString("background") == "mint" }
+        shot("style_call")
+        assertEquals("the rest is untouched", "teal", bubbles().getString("receivedColor"))
+        assertIphoneCanReadIt(server.rows("profiles")[0].getJSONObject("settings"))
+        device.pressBack()                                          // one page up, not out of Settings
+        see("Chat & Call Style")
+
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        type("Look at my new letters")
+        until("sent") { sentMessages().contains("Look at my new letters") }
+        see("Look at my new letters")
+        until("a purple bubble") { share(argb(BubbleColor.Purple.color)) > 0.005f }
+        shot("style_chat")
+        find(By.desc("Voice Call"), "Voice Call").click()
+        until("calling Ana") { server.rows("calls").any { it.optString("status") == "initiated" } }
+        until("a mint call screen") { share(argb(CallBackground.Mint.color)) > 0.4f }
+        shot("style_calling")
+        instrumentation.runOnMainSync { CallManager.hangUp() }
+        until("the call is over") { !CallManager.isBusy }
+
+        // White letters on every one of these colors can be read, and the iPhone knows every name.
+        fun white(c: androidx.compose.ui.graphics.Color) = androidx.core.graphics.ColorUtils.calculateContrast(-1, argb(c))
+        BubbleColor.entries.forEach { assertTrue("${it.id} ${white(it.color)}", white(it.color) >= 4.5) }
+        CallBackground.entries.forEach { assertTrue("${it.id} ${white(it.color)}", white(it.color) >= 4.5) }
+        instrumentation.runOnMainSync { AppState.useAccountSettings(JSONObject("""{"chatBubbles":{"sentColor":"plaid","cornerRadius":900,"fontSize":"x"},"callInterface":{"background":null},"audio":{"volume":-4}}""")) }
+        assertEquals("nonsense from the server does no harm", listOf<Any>(BubbleColor.Blue, 24, 16, CallBackground.Dark, 0f), listOf(BubbleColor.current, AppState.bubbleCorner, AppState.bubbleFont, CallBackground.current, AppState.volume))
+    }
+
+    /** Quick Pairs, and the history as a file: out, cleared, in again, also a file from an iPhone and files that are something else. */
+    @Test
+    fun quickPairsAndTranslationsAsAFile() {
+        val file = File(context.filesDir, "test-translations.json").apply { delete() }
+        val monitor = outside { i -> if (i.action == Intent.ACTION_CREATE_DOCUMENT || i.action == Intent.ACTION_OPEN_DOCUMENT) Intent().setData(Uri.fromFile(file)) else null }
+        fun bring(says: String) { reach(By.text("Import Translation History"), "Import").click(); see(says); find(By.text("OK"), "OK").click(); gone(says) }
+        try {
+            signedIn()
+            open()
+            see("Ana Ruiz")
+            instrumentation.runOnMainSync { TranslatorStore.use(me); TranslatorStore.usePair("de", "es") }
+            find(By.text("Translator"), "Translator").click()
+            fun favorites() = reach(By.desc("Favorites"), "Favorites").click()
+            favorites()
+            reach(By.text("Save Current Pair"), "Save Current Pair").click()
+            reach(By.text("Deutsch → Español"), "the new pair")
+            shot("quick_pairs")
+            assertEquals(6, TranslatorStore.pairs.size)
+            reach(By.text("English → Français"), "English → Français").click()
+            until("both languages at once") { TranslatorStore.pair == ("en" to "fr") }
+            reach(By.desc("Swap Languages"), "back on the Translator")
+            instrumentation.runOnMainSync { TranslatorStore.use("someone-else") }
+            assertEquals("someone else has only the first five", 5, TranslatorStore.pairs.size)
+            instrumentation.runOnMainSync { TranslatorStore.use(me) }      // from disk
+            assertTrue("kept", ("de" to "es") in TranslatorStore.pairs)
+            favorites()
+            reach(By.desc("Remove Pair: Deutsch → Español"), "remove it").click()
+            until("gone") { ("de" to "es") !in TranslatorStore.pairs }
+
+            open()
+            see("Ana Ruiz")
+            find(By.text("More"), "More").click()
+            scrollFor(By.text("Data & Storage"), "Data & Storage").click()
+            find(By.text("Export Translation History"), "Export").click()
+            see("No Translations Yet")
+            find(By.text("OK"), "OK").click()
+            assertTrue("no empty file", !file.exists())
+            instrumentation.runOnMainSync { TranslatorStore.add("Good \"morning\"", "Buenos días", "en", "es"); TranslatorStore.add("Thanks", "谢谢", "en", "zh") }
+            val before = TranslatorStore.history
+            shot("data_storage")
+            find(By.text("Export Translation History"), "Export").click()
+            see("Your translations are saved in that file.")
+            find(By.text("OK"), "OK").click()
+            val row = JSONObject(file.readText()).getJSONArray("translations").getJSONObject(1)
+            assertEquals(listOf("Good \"morning\"", "Buenos días", "en", "es"), listOf("sourceText", "translatedText", "sourceLanguage", "targetLanguage").map { row.getString(it) })
+            assertTrue("a time the iPhone can read: ${row.getString("timestamp")}", Regex("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ").matches(row.getString("timestamp")))
+            bring("No new translations found in that file.")
+            assertEquals("nothing twice", 2, TranslatorStore.history.size)
+
+            find(By.text("Clear Translation History"), "Clear").click()
+            see("This will permanently delete")
+            find(By.text("Clear"), "Clear").click()
+            until("empty") { TranslatorStore.history.isEmpty() }
+            bring("Imported translations: 2")
+            assertEquals(before.map { listOf(it.source, it.result, it.from, it.to, it.at / 1000) }.toSet(), TranslatorStore.history.map { listOf(it.source, it.result, it.from, it.to, it.at / 1000) }.toSet())
+
+            // From an iPhone: an older one, one in a language only the iPhone has, and a damaged one.
+            file.writeText("""{"translations":[{"id":"A","sourceText":"Water","translatedText":"Agua","sourceLanguage":"en","targetLanguage":"es","timestamp":"2026-01-02T03:04:05Z"},
+                {"id":"B","sourceText":"Water","translatedText":"Vatten","sourceLanguage":"en","targetLanguage":"sv","timestamp":"2026-01-02T03:04:06Z"},{"sourceText":7}]}""")
+            bring("Imported translations: 1")
+            assertEquals("the oldest is last", "Agua", TranslatorStore.history.last().result)
+            file.writeText("""{"photos":[]}""")
+            bring("That file isn't a Let Talk translation export.")
+            file.writeBytes(ByteArray(6 * 1024 * 1024))
+            bring("Couldn't read that file.")
+            file.delete()
+            bring("Couldn't read that file.")
+            assertEquals(3, TranslatorStore.history.size)
+        } finally { instrumentation.removeMonitor(monitor); file.delete() }
     }
 
     // ------------------------------------------------------------------ Password, Google, QR, profile, block, report, delete

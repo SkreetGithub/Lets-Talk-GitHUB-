@@ -57,6 +57,22 @@ object AppState {
         private set
     var mirrorFrontCamera by mutableStateOf(true)
         private set
+    /** How loud translated voices are, 0…1. */
+    var volume by mutableStateOf(0.8f)
+        private set
+    /** low, medium, high or ultra (call/VideoQuality). */
+    var videoQuality by mutableStateOf("high")
+        private set
+
+    /** Settings › Appearance › Chat & Call Style (ui/theme/ChatCallStyle), kept with the account too. */
+    var bubbleColor by mutableStateOf("blue")
+        private set
+    var bubbleCorner by mutableStateOf(16)
+        private set
+    var bubbleFont by mutableStateOf(16)
+        private set
+    var callBackground by mutableStateOf("dark")
+        private set
 
     /** Settings › Appearance (ui/theme/AppTheme). Kept with the account too, under the iPhone's name "theme". */
     var theme by mutableStateOf("system")
@@ -67,6 +83,16 @@ object AppState {
 
     /** What the account has saved; anything missing is on, like the iPhone. */
     fun useAccountSettings(o: org.json.JSONObject?) {
+        fun number(group: String, key: String, start: Double) = o?.optJSONObject(group)?.optDouble(key, start)?.takeIf { it.isFinite() } ?: start
+        fun text(group: String, key: String, start: String) = o?.optJSONObject(group)?.optString(key)?.ifBlank { null } ?: start
+        volume = number("audio", "volume", 0.8).toFloat().coerceIn(0f, 1f)
+        videoQuality = text("video", "quality", "high")
+        bubbleColor = text("chatBubbles", "sentColor", "blue")
+        bubbleCorner = number("chatBubbles", "cornerRadius", 16.0).toInt().coerceIn(8, 24)
+        bubbleFont = number("chatBubbles", "fontSize", 16.0).toInt().coerceIn(12, 20)
+        callBackground = text("callInterface", "background", "dark")
+        prefs.edit().putFloat("volume", volume).putString("videoQuality", videoQuality).putString("bubbleColor", bubbleColor)
+            .putInt("bubbleCorner", bubbleCorner).putInt("bubbleFont", bubbleFont).putString("callBackground", callBackground).apply()
         fun on(group: String, key: String) = o?.optJSONObject(group)?.optBoolean(key, true) ?: true
         showOnline = on("privacy", "showOnlineStatus")
         allowCalls = on("privacy", "allowCalls")
@@ -107,6 +133,12 @@ object AppState {
         notifyCalls = prefs.getBoolean("notifyCalls", true)
         vibration = prefs.getBoolean("vibration", true)
         mirrorFrontCamera = prefs.getBoolean("mirrorFrontCamera", true)
+        volume = prefs.getFloat("volume", 0.8f)
+        videoQuality = prefs.getString("videoQuality", null) ?: "high"
+        bubbleColor = prefs.getString("bubbleColor", null) ?: "blue"
+        bubbleCorner = prefs.getInt("bubbleCorner", 16)
+        bubbleFont = prefs.getInt("bubbleFont", 16)
+        callBackground = prefs.getString("callBackground", null) ?: "dark"
         theme = prefs.getString("theme", null) ?: "system"
         themeUnsaved = prefs.getBoolean("themeUnsaved", false)
     }

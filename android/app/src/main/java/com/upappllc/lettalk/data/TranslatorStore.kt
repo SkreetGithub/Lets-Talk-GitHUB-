@@ -24,6 +24,7 @@ data class Translated(val id: String, val source: String, val result: String, va
  */
 object TranslatorStore {
     const val LIMIT = 100
+    private val FIRST_PAIRS = listOf("en" to "es", "es" to "en", "en" to "fr", "en" to "de", "en" to "zh")
     private lateinit var prefs: SharedPreferences
     private var owner: String? = null
 
@@ -34,6 +35,9 @@ object TranslatorStore {
     var pair by mutableStateOf<Pair<String, String>?>(null)
         private set
     var autoSpeak by mutableStateOf(false)
+        private set
+    /** Quick Pairs: two languages with one tap. Starts with the iPhone's five. */
+    var pairs by mutableStateOf(FIRST_PAIRS)
         private set
     private var used by mutableStateOf<Map<String, Int>>(emptyMap())
 
@@ -48,6 +52,9 @@ object TranslatorStore {
         favorites = list(o.optJSONArray("favorites"))
         pair = o.optJSONArray("pair")?.let { if (it.length() == 2) it.optString(0) to it.optString(1) else null }
         autoSpeak = o.optBoolean("autoSpeak", false)
+        pairs = o.optJSONArray("pairs")?.let { a ->
+            (0 until a.length()).mapNotNull { i -> a.optJSONArray(i)?.takeIf { it.length() == 2 }?.let { it.optString(0) to it.optString(1) } }
+        } ?: FIRST_PAIRS
         used = o.optJSONObject("used")?.let { u -> u.keys().asSequence().associateWith { u.optInt(it) } } ?: emptyMap()
     }
 
@@ -62,6 +69,7 @@ object TranslatorStore {
             .put("favorites", JSONArray(favorites.map { it.json() }))
             .put("autoSpeak", autoSpeak)
             .put("used", JSONObject(used))
+            .put("pairs", JSONArray(pairs.map { JSONArray(listOf(it.first, it.second)) }))
         pair?.let { o.put("pair", JSONArray(listOf(it.first, it.second))) }
         prefs.edit().putString(user, o.toString()).apply()
     }
@@ -85,6 +93,21 @@ object TranslatorStore {
     fun removeFavorite(id: String) { favorites = favorites.filterNot { it.id == id }; save() }
     fun clearHistory() { history = emptyList(); save() }
     fun usePair(from: String, to: String) { pair = from to to; save() }
+    fun addPair(from: String, to: String) { if ((from to to) !in pairs) { pairs = pairs + (from to to); save() } }
+    fun removePair(p: Pair<String, String>) { pairs = pairs - p; save() }
+
+    /** Translations from an exported file. Those already in History are skipped (a file only knows whole seconds). Says how many came in. */
+    fun importAll(items: List<Translated>): Int {
+        fun same(t: Translated) = Triple(t.source, t.result, t.at / 1000)
+        val known = history.map(::same).toHashSet()
+        val fresh = items.filter { known.add(same(it)) }
+        if (fresh.isEmpty()) return 0
+        history = (history + fresh).sortedByDescending { it.at }.take(LIMIT)
+        save()
+        val kept = history.map { it.id }.toHashSet()
+        return fresh.count { it.id in kept }
+    }
+
     fun changeAutoSpeak(on: Boolean) { autoSpeak = on; save() }
 
     /** The five languages used most; until there are five, the current two and then the list's own order. */

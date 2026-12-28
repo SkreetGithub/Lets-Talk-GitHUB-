@@ -228,7 +228,7 @@ fun TranslatorScreen() {
     when (page) {
         "history" -> { HistoryPage(onBack = { page = null }, onPick = { show(it) }); return }
         "favorites" -> {
-            FavoritesPage(from.code, to.code, onBack = { page = null }, onPick = { show(it) }, onLanguage = { choose(from.code, it); page = null })
+            FavoritesPage(from.code, to.code, onBack = { page = null }, onPick = { show(it) }, onLanguage = { choose(from.code, it); page = null }, onPair = { choose(it.first, it.second); page = null })
             return
         }
     }
@@ -383,7 +383,7 @@ private fun HistoryPage(onBack: () -> Unit, onPick: (Translated) -> Unit) {
 }
 
 @Composable
-private fun FavoritesPage(from: String, to: String, onBack: () -> Unit, onPick: (Translated) -> Unit, onLanguage: (String) -> Unit) {
+private fun FavoritesPage(from: String, to: String, onBack: () -> Unit, onPick: (Translated) -> Unit, onLanguage: (String) -> Unit, onPair: (Pair<String, String>) -> Unit) {
     val faint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
     SubPage(t("Favorites"), onBack) {
         SettingsGroup(t("Saved Translations")) {
@@ -410,6 +410,18 @@ private fun FavoritesPage(from: String, to: String, onBack: () -> Unit, onPick: 
             t("Based on the languages you translate with most. Tap one to translate into it."), fontSize = 13.sp, color = faint,
             modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
         )
+        SettingsGroup(t("Quick Pairs")) {
+            TranslatorStore.pairs.forEach { p ->
+                val names = "${Languages.named(p.first)?.native ?: p.first} → ${Languages.named(p.second)?.native ?: p.second}"
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onPair(p) }.padding(start = 16.dp, end = 8.dp)) {
+                    Text(names, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(vertical = 13.dp))
+                    if (p == from to to) Text(t("Current"), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    IconButton(onClick = { TranslatorStore.removePair(p) }) { Icon(Icons.Filled.Close, t("Remove Pair") + ": " + names, tint = faint) }
+                }
+                HorizontalDivider(Modifier.padding(start = 16.dp), thickness = 0.5.dp)
+            }
+            TextButton(onClick = { TranslatorStore.addPair(from, to) }, enabled = (from to to) !in TranslatorStore.pairs, modifier = Modifier.padding(horizontal = 4.dp)) { Text(t("Save Current Pair")) }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

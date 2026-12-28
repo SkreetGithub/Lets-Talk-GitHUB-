@@ -55,4 +55,12 @@
     <string name="x_52">在那张照片中未找到二维码。</string>
     <string name="x_53">无法打开那张照片。</string>
     <string name="x_54">关闭“通话”后，Let Talk 关闭时手机不会响铃。只有打开应用时才能看到来电。</string>
+    <string name="x_55">移除语言对</string>
+    <string name="x_56">已导入的翻译</string>
+    <string name="x_57">该文件中没有新的翻译。</string>
+    <string name="x_58">该文件不是 Let Talk 的翻译导出文件。</string>
+    <string name="x_59">无法读取该文件。</string>
+    <string name="x_60">您的翻译已保存到该文件。</string>
+    <string name="x_61">无法保存文件，请重试。</string>
+    <string name="x_62">音量是指翻译语音的大小。对方原声的大小请用手机按键调节。</string>
 </resources>

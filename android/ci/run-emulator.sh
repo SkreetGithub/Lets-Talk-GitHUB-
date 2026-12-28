@@ -24,6 +24,15 @@ put() {
 }
 put "$(find "$APKS" -name app-debug.apk | head -1)"
 put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
+# On the 16 KB image Android's own "Profile Saver" thread sometimes crashes inside Android (libart: "Check failed: copied_methods_start")
+# and takes the running app along (runs 52254882191 and 52260080245). It only notes which code is used often, to start apps faster later.
+# Switched off on that image only; an app asks for it when it starts (LoadedApk), so no restart is needed.
+if [ "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]; then
+  adb root; sleep 3; adb wait-for-device
+  adb shell setprop dalvik.vm.usejitprofiles false
+  adb unroot; sleep 3; adb wait-for-device
+  echo "16 KB image: usejitprofiles=$(adb shell getprop dalvik.vm.usejitprofiles | tr -d '\r')"
+fi
 adb logcat -G 8M || true; adb logcat -b all -c || true
 all_tests() {
   timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"

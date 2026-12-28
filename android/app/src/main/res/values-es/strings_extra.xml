@@ -55,4 +55,12 @@
     <string name="x_52">No se encontró ningún código QR en esa foto.</string>
     <string name="x_53">No se pudo abrir esa foto.</string>
     <string name="x_54">Con Llamadas desactivado, tu teléfono no suena cuando Let Talk está cerrado. Solo ves las llamadas con la app abierta.</string>
+    <string name="x_55">Quitar par</string>
+    <string name="x_56">Traducciones importadas</string>
+    <string name="x_57">No hay traducciones nuevas en ese archivo.</string>
+    <string name="x_58">Ese archivo no es una exportación de traducciones de Let Talk.</string>
+    <string name="x_59">No se pudo leer ese archivo.</string>
+    <string name="x_60">Tus traducciones están guardadas en ese archivo.</string>
+    <string name="x_61">No se pudo guardar el archivo. Inténtalo de nuevo.</string>
+    <string name="x_62">El volumen es para las voces traducidas. Cambia el de las voces reales con los botones del teléfono.</string>
 </resources>

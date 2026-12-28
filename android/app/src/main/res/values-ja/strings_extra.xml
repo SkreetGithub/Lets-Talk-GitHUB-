@@ -55,4 +55,12 @@
     <string name="x_52">その写真にQRコードが見つかりませんでした。</string>
     <string name="x_53">その写真を開けませんでした。</string>
     <string name="x_54">「通話」をオフにすると、Let Talkを閉じている間は着信音が鳴りません。通話はアプリを開いている間だけ表示されます。</string>
+    <string name="x_55">ペアを削除</string>
+    <string name="x_56">読み込んだ翻訳</string>
+    <string name="x_57">このファイルに新しい翻訳はありません。</string>
+    <string name="x_58">これは Let Talk の翻訳の書き出しファイルではありません。</string>
+    <string name="x_59">ファイルを読み込めませんでした。</string>
+    <string name="x_60">翻訳をファイルに保存しました。</string>
+    <string name="x_61">ファイルを保存できませんでした。もう一度お試しください。</string>
+    <string name="x_62">音量は翻訳された声の大きさです。相手の実際の声は電話のボタンで調整してください。</string>
 </resources>

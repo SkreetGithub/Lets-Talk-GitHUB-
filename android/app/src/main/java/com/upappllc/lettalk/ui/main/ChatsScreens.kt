@@ -146,6 +146,7 @@ import com.upappllc.lettalk.ui.ltr
 import com.upappllc.lettalk.ui.openSafely
 import com.upappllc.lettalk.ui.t
 import com.upappllc.lettalk.ui.theme.AppTheme
+import com.upappllc.lettalk.ui.theme.BubbleColor
 import com.upappllc.lettalk.ui.theme.LT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -670,8 +671,8 @@ private fun MessageBubble(
             if (!fromMe) DropdownMenuItem(text = { Text(t("Report")) }, leadingIcon = { Icon(Icons.Filled.Flag, null) }, onClick = { menu = false; onReport() })
         }
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = if (fromMe) AppTheme.current.solid else MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(AppState.bubbleCorner.dp),
+            color = if (fromMe) BubbleColor.current.color else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier.widthIn(max = 290.dp).then(
                 if (!isText) Modifier else Modifier
                     .pointerInput(m.id) { detectTapGestures(onLongPress = { if (AppState.vibration) haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }) }
@@ -743,7 +744,7 @@ private fun MessageBubble(
                     Text(
                         if (translated != null && !showOriginal) translated else m.content,
                         color = if (fromMe) Color.White else MaterialTheme.colorScheme.onSurface,
-                        fontSize = 16.sp
+                        fontSize = AppState.bubbleFont.sp
                     )
                 }
                 if (translated != null) {

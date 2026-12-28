@@ -37,7 +37,11 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
@@ -61,6 +65,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -81,6 +86,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -95,6 +102,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.upappllc.lettalk.call.VideoQuality
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.group.GroupSignaling
@@ -102,6 +110,8 @@ import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Languages
 import com.upappllc.lettalk.data.Profile
+import com.upappllc.lettalk.data.TranslationFile
+import com.upappllc.lettalk.data.TranslatorStore
 import com.upappllc.lettalk.data.UserFacingException
 import com.upappllc.lettalk.ui.auth.PRIVACY_URL
 import com.upappllc.lettalk.ui.auth.ResetPasswordDialog
@@ -119,11 +129,17 @@ import com.upappllc.lettalk.ui.L10n
 import com.upappllc.lettalk.R
 import androidx.compose.material.icons.filled.Explore
 import com.upappllc.lettalk.ui.theme.AppTheme
+import com.upappllc.lettalk.ui.theme.BubbleColor
+import com.upappllc.lettalk.ui.theme.CallBackground
 import com.upappllc.lettalk.ui.theme.LT
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -190,7 +206,9 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
     BackHandler(enabled = page != null) { page = null }
 
     when (page) {
-        "appearance" -> { AppearancePage(onBack = { page = null }); return }
+        "appearance" -> { AppearancePage(onBack = { page = null }, onStyle = { page = "style" }); return }
+        "style" -> { BackHandler { page = "appearance" }; ChatCallStylePage(onBack = { page = "appearance" }); return }
+        "data" -> { DataPage(onBack = { page = null }); return }
         "language" -> { LanguagePage(onBack = { page = null }); return }
         "number" -> { MyNumberPage(onBack = { page = null }, onChange = onChangeNumber); return }
         "qr" -> { MyQrPage(onBack = { page = null }); return }
@@ -227,7 +245,8 @@ fun SettingsScreen(onSignedOut: () -> Unit, onChangeNumber: () -> Unit, onShowTo
             SettingsRow(Icons.Filled.RecordVoiceOver, LT.Purple, t("Translated Voice"), voiceLabel(profile?.effectiveVoiceId)) { page = "voice" }
             SettingsRow(Icons.AutoMirrored.Filled.VolumeUp, LT.Red, t("Audio & Video")) { page = "audio" }
             SettingsRow(Icons.Filled.PrivacyTip, Color(0xFF5856D6), t("Privacy & Safety")) { page = "privacy" }
-            SettingsRow(Icons.Filled.Block, Color(0xFF5856D6), t("Blocked Users"), showDivider = false) { page = "blocked" }
+            SettingsRow(Icons.Filled.Block, Color(0xFF5856D6), t("Blocked Users")) { page = "blocked" }
+            SettingsRow(Icons.Filled.Storage, Color.Gray, t("Data & Storage"), showDivider = false) { page = "data" }
         }
         SettingsGroup(L10n.string(R.string.tour_help)) {
             SettingsRow(Icons.Filled.Explore, LT.Orange, L10n.string(R.string.tour_show_me), showDivider = false) { onShowTour() }
@@ -338,7 +357,7 @@ private fun Footnote(text: String) {
 
 /** Light, dark or like the phone, and seven colors. Changes at once; saved with the account when there is internet. */
 @Composable
-private fun AppearancePage(onBack: () -> Unit) {
+private fun AppearancePage(onBack: () -> Unit, onStyle: () -> Unit) {
     val scope = rememberCoroutineScope()
     SubPage(t("Appearance"), onBack) {
         SettingsGroup(t("Theme")) {
@@ -363,8 +382,162 @@ private fun AppearancePage(onBack: () -> Unit) {
             }
         }
         Footnote(t("Light and Dark change the whole app. Color themes also change buttons, switches and the tab bar."))
+        SettingsGroup {
+            SettingsRow(Icons.Filled.Forum, LT.Blue, t("Chat & Call Style"), showDivider = false) { onStyle() }
+        }
         Spacer(Modifier.height(24.dp))
     }
+}
+
+/** My message bubbles (color, corners, letter size) and the color behind voice calls. Saved with the account, so the iPhone shows the same. */
+@Composable
+private fun ChatCallStylePage(onBack: () -> Unit) {
+    val account = rememberAccountSwitches()
+    SubPage(t("Chat & Call Style"), onBack) {
+        account.error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
+        SettingsGroup(t("Chat Bubbles")) {
+            // How it looks, right here.
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.CenterEnd) {
+                Surface(shape = RoundedCornerShape(AppState.bubbleCorner.dp), color = BubbleColor.current.color) {
+                    Text(t("Sent Messages"), color = Color.White, fontSize = AppState.bubbleFont.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+                }
+            }
+            BubbleColor.entries.chunked(4).forEach { line ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    line.forEach { c ->
+                        val on = BubbleColor.current == c
+                        Box(
+                            Modifier.weight(1f).height(56.dp).selectable(selected = on) { account.save("chatBubbles", "sentColor", c.id) }.semantics { contentDescription = t(c.title) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.size(40.dp).background(c.color, CircleShape), contentAlignment = Alignment.Center) {
+                                if (on) Icon(Icons.Filled.Check, null, tint = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+            SliderRow(t("Corner Radius"), AppState.bubbleCorner.toFloat(), 8f..24f, 7, account.error, { "${it.roundToInt()}" }) { account.save("chatBubbles", "cornerRadius", it.roundToInt()) }
+            SliderRow(t("Font Size"), AppState.bubbleFont.toFloat(), 12f..20f, 7, account.error, { "${it.roundToInt()}" }) { account.save("chatBubbles", "fontSize", it.roundToInt()) }
+        }
+        SettingsGroup(t("Call Interface")) {
+            Spacer(Modifier.height(8.dp))
+            CallBackground.entries.chunked(3).forEach { line ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    line.forEach { c ->
+                        val on = CallBackground.current == c
+                        Column(
+                            Modifier.weight(1f).selectable(selected = on) { account.save("callInterface", "background", c.id) }.padding(6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(40.dp).background(c.brush, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                                if (on) Icon(Icons.Filled.Check, null, tint = Color.White)
+                            }
+                            Text(t(c.title), fontSize = 13.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                    repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** Follows the finger; saved when it is let go. When saving failed (`error` changes) it goes back to what is really saved. */
+@Composable
+private fun SliderRow(title: String, saved: Float, range: ClosedFloatingPointRange<Float>, steps: Int, error: String?, shown: (Float) -> String, onSave: (Float) -> Unit) {
+    var value by remember(saved, error) { mutableStateOf(saved) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row {
+            Text(title, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Text(shown(value), fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+        }
+        Slider(
+            value = value, onValueChange = { value = it }, valueRange = range, steps = steps,
+            onValueChangeFinished = { if (value != saved) onSave(value) },
+            modifier = Modifier.semantics { contentDescription = title }
+        )
+    }
+}
+
+/** The Translator's history as a file: the same file the iPhone writes and reads. */
+@Composable
+private fun DataPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val me = AppState.myId
+    remember(me) { TranslatorStore.use(me); me }
+    var says by remember { mutableStateOf<String?>(null) }
+    var ask by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = TranslationFile.write(TranslatorStore.history)
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
+            }
+            says = t(if (ok) "Your translations are saved in that file." else "Couldn't save the file. Please try again.")
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val part = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(part)
+                            if (n < 0) break
+                            out.write(part, 0, n)
+                            if (out.size() > TranslationFile.MAX_BYTES) return@runCatching null      // not ours, and it may not fit in memory
+                        }
+                        out.toString("UTF-8")
+                    }
+                }.getOrNull()
+            }
+            val items = text?.let { withContext(Dispatchers.Default) { TranslationFile.read(it) } }
+            val added = items?.let { TranslatorStore.importAll(it) }
+            says = when {
+                text == null -> t("Couldn't read that file.")
+                added == null -> t("That file isn't a Let Talk translation export.")
+                added == 0 -> t("No new translations found in that file.")
+                else -> t("Imported translations") + ": $added"
+            }
+        }
+    }
+    SubPage(t("Data & Storage"), onBack) {
+        val count = TranslatorStore.history.size
+        SettingsGroup(t("Translation History")) {
+            SettingsRow(Icons.Filled.Upload, LT.Blue, t("Export Translation History"), "$count") {
+                if (count == 0) says = t("No Translations Yet") else openSafely(context) { save.launch("LetTalk-translations.json") }
+            }
+            // Some file apps call a .json file plain text or "unknown", so every kind can be picked; what's inside is checked.
+            SettingsRow(Icons.Filled.Download, LT.Green, t("Import Translation History")) { openSafely(context) { open.launch(arrayOf("*/*")) } }
+            SettingsRow(Icons.Filled.Delete, LT.Red, t("Clear Translation History"), titleColor = LT.Red, showArrow = false, showDivider = false) {
+                if (count == 0) says = t("No Translations Yet") else ask = true
+            }
+        }
+        Footnote(t("Export your translation history as a JSON file for backup or analysis."))
+        Spacer(Modifier.height(24.dp))
+    }
+    says?.let {
+        AlertDialog(
+            onDismissRequest = { says = null },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { says = null }) { Text(t("OK")) } }
+        )
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        title = { Text(t("Clear Translation History")) },
+        text = { Text(t("This will permanently delete all your translation history. This action cannot be undone.")) },
+        confirmButton = { TextButton(onClick = { ask = false; TranslatorStore.clearHistory() }) { Text(t("Clear"), color = LT.Red) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text(t("Cancel")) } }
+    )
 }
 
 /** My Language (the app, messages and calls) + translation options. Changing it restarts the screen in that language. */
@@ -423,8 +596,22 @@ private fun AudioPage(onBack: () -> Unit) {
     SubPage(t("Audio & Video"), onBack) {
         account.error?.let { Text(it, color = LT.Red, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)) }
         SettingsGroup(t("Audio")) {
+            SliderRow(t("Volume"), AppState.volume, 0f..1f, 19, account.error, { "${(it * 100).roundToInt()}%" }) { account.save("audio", "volume", (it * 100).roundToInt() / 100.0) }
             ToggleRow(t("Start Calls on Speaker"), AppState.speakerMode) { AppState.changeSpeakerMode(it) }
             ToggleRow(t("Vibration"), AppState.vibration) { account.save("audio", "vibration", it) }
+        }
+        Footnote(t("Volume is how loud translated voices are. Change the loudness of people's own voices with the buttons on your phone."))
+        SettingsGroup(t("Video Quality")) {
+            VideoQuality.entries.forEach { q ->
+                val on = VideoQuality.current == q
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().selectable(selected = on) { account.save("video", "quality", q.id) }.padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Text(t(q.title), modifier = Modifier.weight(1f), fontSize = 16.sp)
+                    if (on) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
         SettingsGroup(t("Video")) {
             ToggleRow(t("Mirror Front Camera"), AppState.mirrorFrontCamera) { account.save("video", "mirrorFrontCamera", it) }
@@ -660,11 +847,15 @@ private fun MyQrPage(onBack: () -> Unit) {
 private class AccountSwitches(private val scope: kotlinx.coroutines.CoroutineScope) {
     var error by mutableStateOf<String?>(null)
         private set
-    private var saving = false
-    fun save(group: String, key: String, on: Boolean) {
-        if (saving) return
-        saving = true; error = null
-        scope.launch { runCatching { Db.saveSetting(group, key, on) }.onFailure { error = t("Please check your connection and try again.") }; saving = false }
+    private val oneByOne = Mutex()
+    /** One after the other, because all settings are in one place on the server. Finishes even when the page is closed right after. */
+    fun save(group: String, key: String, value: Any) {
+        error = null
+        scope.launch {
+            withContext(NonCancellable) {
+                oneByOne.withLock { runCatching { Db.saveSetting(group, key, value) }.onFailure { error = t("Please check your connection and try again.") } }
+            }
+        }
     }
 }
 
