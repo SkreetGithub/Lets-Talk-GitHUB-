@@ -1,11 +1,13 @@
 # NOT APPLIED — `send-group-call-push` Edge Function
 
 Rings people invited to a **group call** when their app is closed. Not deployed. Needs
-`NOT_APPLIED_09_group_calls.sql` applied first and Skreet's approval.
+`NOT_APPLIED_09_group_calls.sql` and `webapp/server-changes/NOT_APPLIED_09d_group_calls_ring_once.sql`
+applied first and Skreet's approval.
 
 ## What it does
 `POST { call_id }` with the inviter's JWT (the caller must be `joined` in a call that hasn't ended).
-For every participant still `invited` (within 45 s), after the same checks as `send-voip-push`
+For everyone **the caller invited** who is still `invited` (within 45 s) and hasn't been rung for this
+invite yet (`pushed_at`), all at the same time, after the same checks as `send-voip-push`
 (not blocked either way; the callee's `allowCalls` / `notifications.calls` / `notifications.push`
 not off), it reads **only `group_call_devices`** for that user and:
 
@@ -27,9 +29,11 @@ it** (1.0 shows any VoIP push as a 1-on-1 call — see GROUP_CALLS_SPEC.md §0).
   "caller_id": "<inviter user id>",
   "caller_name": "Ana",
   "video": true,
-  "participants": ["Ben", "Chloe"]
+  "participants": ["Chloe"]
 }
 ```
+`participants` is the others on the call, without the caller and without the person being rung, so the
+iPhone's "Ana + 1" is right. Names are cut at 60 characters (Apple refuses messages over 5 KB).
 - In `pushRegistry(_:didReceiveIncomingPushWith:)`, check `type == "group_call"` **first**, report a
   CallKit call (new UUID, caller name, `hasVideo = video`), and on Answer join the group call
   (`set_group_call_state('joined')`, then offer to everyone joined). Never treat it as 1-on-1.
@@ -49,6 +53,9 @@ dashboard editor). Secrets: the existing `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEA
 `APNS_BUNDLE_ID`, `APNS_ENV` — nothing new.
 
 ## Checked
-`deno check` (Deno 2.1.4) passes with the esm.sh imports mapped to the same npm packages
-(`@supabase/supabase-js@2.45.4`, `jose@5.9.6`), since esm.sh isn't reachable from the build sandbox.
-`deno lint` clean. Not run against a real project.
+`node webapp/scripts/group-push.mjs`: 28 of 28 in Deno 2.9 (`supabase-js` 2.45.4, `jose` 5.9.6) against a
+throwaway Postgres and a pretend Apple server over HTTP/2 that checks the pass, topic, push type and size.
+`deno check` and `deno lint` clean. **UNTESTED:** the real Apple server, a real iPhone, a real Supabase project.
+
+A phone that fails (Apple silent for 8 s, or unreachable) doesn't stop the others. If nobody's phone took the
+ring, the next request may ring that person again. A check that can't be read (block list, settings) means no ring.

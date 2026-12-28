@@ -1,13 +1,16 @@
 // NOT APPLIED / NOT DEPLOYED. Copy to supabase/functions/send-group-call-push/index.ts after approval.
 //
-// POST { call_id } with the inviter's JWT -> rings every participant of that group call who is
-// still `invited`, on the installs registered in `group_call_devices` (group-capable builds only).
+// POST { call_id } with the inviter's JWT -> rings everyone the caller invited to that group call who is
+// still `invited` and hasn't been rung yet, on the installs registered in `group_call_devices` (group-capable builds only).
 //
 // Why a separate function (docs/GROUP_CALLS_SPEC.md §0, §4): iPhone build 1.0 reports EVERY VoIP
 // push to CallKit as a 1-on-1 call. Group rings therefore never use `push_tokens` or
 // `send-voip-push`; they go only to the per-install tokens in `group_call_devices`, which old
 // builds never write. The payload has NO `call_id` key, so even a mis-routed old build can't
 // match it to a 1-on-1 `calls` row.
+//
+// Needs NOT_APPLIED_09_group_calls.sql and webapp/server-changes/NOT_APPLIED_09d_group_calls_ring_once.sql first.
+// Tested by webapp/scripts/group-push.mjs (real Deno, throwaway database, pretend Apple server).
 //
 // Secrets: the same APNs secrets as send-voip-push (APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID,
 // APNS_BUNDLE_ID, APNS_ENV). Reuses the shared provider-token cache (apns_token_cache).
@@ -16,10 +19,11 @@ import { SignJWT, importPKCS8 } from "https://esm.sh/jose@5";
 import { corsHeaders } from "../_shared_cors.ts";
 
 const INVITE_MAX_AGE_MS = 45_000;
+const APPLE_TIMEOUT_MS = 8_000;
 
 type Device = { device_id: string; user_id: string; platform: "ios" | "android" | "web"; voip_token: string | null; push_token: string | null };
 type Result = { user_id: string; device_id: string; platform: string; sent: boolean; reason?: string; status?: number };
-type Member = { user_id: string; state: string; invited_at: string };
+type Member = { user_id: string; state: string; invited_at: string; invited_by: string | null; pushed_at: string | null };
 type CalleeSettings = { privacy?: { allowCalls?: boolean }; notifications?: { calls?: boolean; push?: boolean } };
 type ProfileRow = { id: string; name: string; settings: CalleeSettings | null };
 
@@ -39,79 +43,70 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
     // The caller must be JOINED in a call that hasn't ended.
-    const { data: call } = await admin.from("group_calls").select("id, host_id, kind, ended_at").eq("id", call_id).maybeSingle();
+    const call = must(await admin.from("group_calls").select("id, host_id, kind, ended_at").eq("id", call_id).maybeSingle());
     if (!call || call.ended_at) return json({ sent: false, reason: "call not active" });
-    const { data: members } = await admin.from("group_call_participants").select("user_id, state, invited_at").eq("call_id", call_id);
-    const all = (members ?? []) as Member[];
+    const all = must(await admin.from("group_call_participants").select("user_id, state, invited_at, invited_by, pushed_at").eq("call_id", call_id)) as Member[];
     if (!all.some((m) => m.user_id === me && m.state === "joined")) return json({ error: "not in this call" }, 403);
 
-    // Who to ring: invited (not yet ringing/answered) within the 45 s ring window.
+    // Who to ring: people THIS caller invited, not yet ringing/answered, within the 45 s ring window, and not already
+    // rung for this invite (adding a third person must not ring the second one again).
     const now = Date.now();
-    const targets = all.filter((m) => m.user_id !== me && m.state === "invited" && now - new Date(m.invited_at).getTime() < INVITE_MAX_AGE_MS)
-      .map((m) => m.user_id);
+    const targets = all.filter((m) => m.user_id !== me && m.invited_by === me && m.state === "invited" &&
+      now - time(m.invited_at) < INVITE_MAX_AGE_MS && !(m.pushed_at && time(m.pushed_at) >= time(m.invited_at)));
     if (!targets.length) return json({ sent: false, reason: "nobody to ring", results: [] });
 
     // Names for the incoming-call screen.
     const ids = [...new Set(all.map((m) => m.user_id))];
-    const { data: profiles } = await admin.from("profiles").select("id, name, settings").in("id", ids);
-    const byId = new Map(((profiles ?? []) as ProfileRow[]).map((p) => [p.id, p]));
-    const callerName = byId.get(me)?.name ?? "Let Talk";
-    const participantNames = all.filter((m) => m.user_id !== me && ["joined", "invited", "ringing"].includes(m.state))
-      .map((m) => byId.get(m.user_id)?.name ?? "Let Talk user");
+    const profiles = must(await admin.from("profiles").select("id, name, settings").in("id", ids)) as ProfileRow[];
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    const callerName = short(byId.get(me)?.name ?? "Let Talk");
 
-    const results: Result[] = [];
-    let jwt: string | null = null;
+    // One provider token for the whole request; if Apple says it expired, one new one for everybody.
+    const p8 = (Deno.env.get("APNS_KEY_P8") ?? "").replace(/\\n/g, "\n").trim();
+    const keyId = (Deno.env.get("APNS_KEY_ID") ?? "").trim(), teamId = (Deno.env.get("APNS_TEAM_ID") ?? "").trim();
+    const configured = !!(p8 && keyId && teamId);
+    let first: Promise<string> | undefined, renewed: Promise<string> | undefined;
+    const token = () => renewed ?? (first ??= providerToken(admin, p8, keyId, teamId));
+    const renew = () => (renewed ??= providerToken(admin, p8, keyId, teamId, true));
 
-    for (const target of targets) {
-      // Same checks as send-voip-push: not blocked (either way) and the callee's own settings.
-      const { data: blocked } = await admin.from("blocks").select("blocker_id")
-        .or(`and(blocker_id.eq.${target},blocked_id.eq.${me}),and(blocker_id.eq.${me},blocked_id.eq.${target})`).limit(1);
-      if (blocked?.length) { results.push({ user_id: target, device_id: "-", platform: "-", sent: false, reason: "blocked" }); continue; }
-      const s: CalleeSettings = byId.get(target)?.settings ?? {};
-      if (s.privacy?.allowCalls === false || s.notifications?.calls === false || s.notifications?.push === false) {
-        results.push({ user_id: target, device_id: "-", platform: "-", sent: false, reason: "calls muted by callee" });
-        continue;
+    const ringPhone = async (d: Device, voipToken: string, payload: unknown): Promise<Result> => {
+      const base = { user_id: d.user_id, device_id: d.device_id, platform: "ios" };
+      try {
+        let r = await apns(voipToken, await token(), payload, primaryHost());
+        if (r.status === 403 && r.reason.includes("ExpiredProviderToken")) r = await apns(voipToken, await renew(), payload, primaryHost());
+        // A TestFlight/App Store build has a production token, an Xcode build a sandbox one.
+        if (r.status === 400 && r.reason.includes("BadDeviceToken")) r = await apns(voipToken, await token(), payload, otherHost());
+        if (r.status === 410) {
+          // This install's token is dead: clear it (the app re-registers on next launch), unless it was just replaced.
+          await admin.from("group_call_devices").update({ voip_token: null }).eq("device_id", d.device_id).eq("voip_token", voipToken);
+        }
+        console.log(`group push call=${call!.id} to=${d.user_id} device=${d.device_id} status=${r.status} ${r.reason}`);
+        return { ...base, sent: r.status === 200, status: r.status, reason: r.reason || undefined };
+      } catch (e) {
+        // Apple unreachable or silent for this phone: the others must still ring.
+        console.log(`group push call=${call!.id} to=${d.user_id} device=${d.device_id} failed: ${(e as Error)?.name}`);
+        return { ...base, sent: false, reason: "apple not reachable" };
       }
+    };
+
+    const ringPerson = async (m: Member): Promise<Result[]> => {
+      const target = m.user_id, no = (reason: string): Result[] => [{ user_id: target, device_id: "-", platform: "-", sent: false, reason }];
+      // Same checks as send-voip-push: not blocked (either way) and the callee's own settings. If a check can't be read, don't ring.
+      const blocks = must(await admin.from("blocks").select("blocker_id, blocked_id").in("blocker_id", [me, target]).in("blocked_id", [me, target])) as { blocker_id: string; blocked_id: string }[];
+      if (blocks.some((b) => b.blocker_id !== b.blocked_id)) return no("blocked");
+      const s: CalleeSettings = byId.get(target)?.settings ?? {};
+      if (s.privacy?.allowCalls === false || s.notifications?.calls === false || s.notifications?.push === false) return no("calls muted by callee");
 
       // ONLY group-capable installs (never push_tokens).
-      const { data: devices } = await admin.from("group_call_devices")
-        .select("device_id, user_id, platform, voip_token, push_token").eq("user_id", target);
-
-      for (const d of (devices ?? []) as Device[]) {
+      const devices = must(await admin.from("group_call_devices").select("device_id, user_id, platform, voip_token, push_token").eq("user_id", target)) as Device[];
+      const results: Result[] = [], phones = new Map<string, Device>();
+      for (const d of devices) {
+        const skip = (reason: string) => results.push({ user_id: target, device_id: d.device_id, platform: d.platform, sent: false, reason });
         if (d.platform === "ios") {
-          if (!d.voip_token) { results.push({ user_id: target, device_id: d.device_id, platform: "ios", sent: false, reason: "no voip token" }); continue; }
-          const p8 = (Deno.env.get("APNS_KEY_P8") ?? "").replace(/\\n/g, "\n").trim();
-          if (!p8) { results.push({ user_id: target, device_id: d.device_id, platform: "ios", sent: false, reason: "apns not configured" }); continue; }
-          const keyId = Deno.env.get("APNS_KEY_ID")!.trim(), teamId = Deno.env.get("APNS_TEAM_ID")!.trim();
-          jwt ??= await providerToken(admin, p8, keyId, teamId);
-          // iOS VoIP payload (spec §4). New iPhone builds branch on type == "group_call" FIRST.
-          // No `call_id` key on purpose.
-          const payload = {
-            type: "group_call",
-            kind: "group",
-            group_call_id: call.id,
-            caller_id: me,
-            caller_name: callerName,
-            video: call.kind === "video",
-            participants: participantNames,
-          };
-          let r = await apns(d.voip_token, jwt, payload, primaryHost());
-          let reason = r.ok ? "" : await r.text();
-          if (r.status === 403 && reason.includes("ExpiredProviderToken")) {
-            jwt = await providerToken(admin, p8, keyId, teamId, true);
-            r = await apns(d.voip_token, jwt, payload, primaryHost());
-            reason = r.ok ? "" : await r.text();
-          }
-          if (r.status === 400 && reason.includes("BadDeviceToken")) {
-            r = await apns(d.voip_token, jwt, payload, otherHost());
-            reason = r.ok ? "" : await r.text();
-          }
-          if (r.status === 410) {
-            // This install's token is dead: clear it (the app re-registers on next launch).
-            await admin.from("group_call_devices").update({ voip_token: null }).eq("device_id", d.device_id);
-          }
-          console.log(`group push call=${call.id} to=${target} device=${d.device_id} status=${r.status} ${reason}`);
-          results.push({ user_id: target, device_id: d.device_id, platform: "ios", sent: r.ok, status: r.status, reason: reason || undefined });
+          if (!d.voip_token) skip("no voip token");
+          else if (!configured) skip("apns not configured");
+          else if (phones.has(d.voip_token)) skip("same phone listed twice");
+          else phones.set(d.voip_token, d);
         } else if (d.platform === "android") {
           // ====================================================================================
           // ANDROID — no FCM in Let Talk yet. The Android app's always-ready (foreground) service
@@ -125,25 +120,65 @@ Deno.serve(async (req: Request) => {
           //               "video": call.kind === "video" ? "1" : "0" } } }
           // using an OAuth token minted from a service-account secret (FCM_SERVICE_ACCOUNT_JSON).
           // ====================================================================================
-          results.push({ user_id: target, device_id: d.device_id, platform: "android", sent: false, reason: "android rings via its always-ready service" });
-        } else {
-          // Web: rings only while Let Talk is open (web push is a separate proposal).
-          results.push({ user_id: target, device_id: d.device_id, platform: "web", sent: false, reason: "web rings in-app" });
-        }
+          skip("android rings via its always-ready service");
+        } else skip("web rings in-app"); // Web: rings only while Let Talk is open (web push is a separate proposal).
       }
-    }
+      if (!phones.size) return results;
+
+      // Take this ring: only one request can, and only while the invite is still unanswered.
+      const mark = (at: string | null, was: string | null) => {
+        const q = admin.from("group_call_participants").update({ pushed_at: at }).eq("call_id", call!.id).eq("user_id", target);
+        return was === null ? q.is("pushed_at", null) : q.eq("pushed_at", was);
+      };
+      const taken = must(await mark(new Date(Math.max(Date.now(), time(m.invited_at) + 1)).toISOString(), m.pushed_at)
+        .eq("state", "invited").eq("invited_at", m.invited_at).select("pushed_at")) as { pushed_at: string }[];
+      if (!taken.length) return [...results, ...no("already rung or answered")];
+
+      // iOS VoIP payload (spec §4). New iPhone builds branch on type == "group_call" FIRST. No `call_id` key on purpose.
+      // `participants` = the others on the call besides the caller and the person being rung.
+      const payload = {
+        type: "group_call",
+        kind: "group",
+        group_call_id: call!.id,
+        caller_id: me,
+        caller_name: callerName,
+        video: call!.kind === "video",
+        participants: all.filter((o) => o.user_id !== me && o.user_id !== target && ["joined", "invited", "ringing"].includes(o.state))
+          .map((o) => short(byId.get(o.user_id)?.name ?? "Let Talk user")),
+      };
+      const rung = await Promise.all([...phones].map(([t, d]) => ringPhone(d, t, payload)));
+      // Nothing got through: let the next try ring.
+      if (!rung.some((r) => r.sent)) await mark(null, taken[0].pushed_at);
+      return [...results, ...rung];
+    };
+
+    // Everyone at the same time, and one person's trouble never stops the others.
+    const results = (await Promise.all(targets.map((m) => ringPerson(m).catch((e): Result[] => {
+      console.log(`group push call=${call!.id} to=${m.user_id} failed: ${(e as Error)?.message}`);
+      return [{ user_id: m.user_id, device_id: "-", platform: "-", sent: false, reason: "server error" }];
+    })))).flat();
 
     return json({ sent: results.some((r) => r.sent), results });
   } catch (e) {
-    return json({ error: String(e) }, 500);
+    console.log(`group push failed: ${(e as Error)?.message}`);
+    return json({ error: "server error" }, 500);
   }
 });
+
+/** The rows, or an error: a check that couldn't be read must never count as "nothing found". */
+function must<T>(r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+}
+function time(at: string) { return new Date(at).getTime(); }
+/** Apple refuses messages over 5 KB. */
+function short(name: string) { const c = [...name]; return c.length > 60 ? c.slice(0, 60).join("") + "…" : name; }
 
 function primaryHost() { return Deno.env.get("APNS_ENV") === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com"; }
 function otherHost() { return primaryHost() === "api.push.apple.com" ? "api.sandbox.push.apple.com" : "api.push.apple.com"; }
 
-function apns(token: string, jwt: string, payload: unknown, host: string) {
-  return fetch(`https://${host}/3/device/${token}`, {
+async function apns(token: string, jwt: string, payload: unknown, host: string): Promise<{ status: number; reason: string }> {
+  const r = await fetch(`https://${host}/3/device/${token}`, {
     method: "POST",
     headers: {
       authorization: `bearer ${jwt}`,
@@ -151,7 +186,9 @@ function apns(token: string, jwt: string, payload: unknown, host: string) {
       "apns-push-type": "voip", "apns-priority": "10", "apns-expiration": "0",
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(APPLE_TIMEOUT_MS),
   });
+  return { status: r.status, reason: r.ok ? "" : await r.text() };
 }
 
 // Same provider-token cache as send-voip-push / send-message-push (apns_token_cache, 50 min):
