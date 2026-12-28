@@ -14,8 +14,8 @@ answer in Play Console on the day: Google changes the forms.
    camera photos, files and voice messages sent in chats; on Android speech goes to the phone's speech service (often Google's);
    the text of a translation also goes to Google Cloud Text-to-Speech for the spoken voice (the policy says a voice built into the phone does it).
    Google compares the policy with the form.
-3. **Deleting an account without the app.** Google asks for a web address for this. The policy offers support@lettalkapp.com; a short page
-   with its own address (for example lettalkapp.com/delete-account) is safer. Not made yet.
+3. **Deleting an account without the app.** Google asks for a web address for this. The live policy offers lettalksupport@gmail.com (read Dec 28, 2026; the copy of the website in this repo still says support@lettalkapp.com); a short page
+   with its own address (for example lettalkapp.com/delete-account) is safer. Text ready in `DELETE_ACCOUNT_PAGE_DRAFT.html`, **not online**.
 
 ## Data safety form
 
@@ -36,7 +36,8 @@ Sold, or used for ads: **no**. No analytics and no ads library of our own in the
 | Contacts | yes: people saved in Let Talk, and one-way codes (hashes) of address book numbers for Find Friends, not kept | app functions | yes | `contacts`, `match-contacts` |
 | App activity: call history, blocks, reports | yes | app functions, safety | no | `calls`, `blocks`, `reports` |
 | Device ID: push token | only if the push wake-up is switched on | call and message alerts | - | `push_tokens` |
-| Device and usage details for Google's text reader (ML Kit) | **to check** | Scan Text in the translator | yes | the picture is read on the phone and not uploaded. ML Kit itself reports technical details to Google; copy the exact answers from Google's page "ML Kit: Android data disclosure" (developers.google.com/ml-kit/android-data-disclosure). That page could **not be read** in runs 12 and 13 (it needs a permission nobody was there to give), so this row is not filled in |
+| App info and performance: diagnostics (ML Kit, Google's text reader) | yes | analytics (Google: "diagnostics and usage analytics") | no, it comes with the library | the picture is read on the phone and not uploaded. ML Kit itself sends Google: phone model and Android version, app name and version, speed, settings, sizes and error codes |
+| Device or other IDs (ML Kit) | yes | analytics | no | a code per installation, "not intended to uniquely identify a user or physical device". Sent over HTTPS, not passed to third parties. [Google's page](https://developers.google.com/ml-kit/android-data-disclosure), stored copy of Dec 27, 2026; it says nothing about deletion |
 | Call sound and video | not stored. Direct between phones, or encrypted through Cloudflare | - | - | WebRTC |
 
 Google does not count passing data to a company that works for us as "sharing". Those are Supabase, Cloudflare, Google Cloud (translation, voice)
@@ -69,4 +70,4 @@ location button must be used for this. [Google's page](https://support.google.co
 only opens it with the form filled in; the app has no permission to change contacts.
 
 ## Still to do for the Play pack
-Two of the six pictures, the ML Kit row, and the microphone video (needs real phones, steps in `CONTENT_RATING_AND_VIDEO_DRAFT.md`). Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.
+The pictures (made on every run, not chosen yet) and the microphone video (needs real phones, steps in `CONTENT_RATING_AND_VIDEO_DRAFT.md`). Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.

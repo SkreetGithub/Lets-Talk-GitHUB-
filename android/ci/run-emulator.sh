@@ -22,7 +22,9 @@ put() {
   done
   return 1
 }
-put "$(find "$APKS" -name app-debug.apk | head -1)"
+NEW="$(find "$APKS" -name app-debug.apk | head -1)"; OLD="$(find "$APKS" -name old-version.apk | head -1)"
+U=0; [ -z "$OLD" ] || bash ci/update-check.sh "$OLD" "$NEW" "$OUT" || U=1
+put "$NEW"
 put "$(find "$APKS" -name app-debug-androidTest.apk | head -1)"
 # On the 16 KB image Android's own "Profile Saver" thread sometimes crashes inside Android (libart: "Check failed: copied_methods_start")
 # and takes the running app along (runs 52254882191 and 52260080245). It only notes which code is used often, to start apps faster later.
@@ -60,6 +62,9 @@ timeout 400 adb shell am instrument -w -e class com.upappllc.lettalk.PermissionR
 # Screenshots are in the app's private files (debug build, so run-as can read them).
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
 adb logcat -d > "$OUT/logcat.txt" || true
+adb logcat -d -b crash > "$OUT/crash-end.txt" 2>/dev/null || true
+adb logcat -d -b events 2>/dev/null | grep "am_anr" | grep "com.upappllc.lettalk," > "$OUT/anr.txt" || true
+echo "LET TALK DURING THE APP TESTS: crashes=$(cat "$OUT/crash.txt" "$OUT/crash-end.txt" | grep -E "Process: com.upappllc.lettalk,|>>> com.upappllc.lettalk <<<" | sort -u | wc -l) freezes=$(wc -l < "$OUT/anr.txt")"
 grep -h "LetTalkDump" "$OUT/logcat.txt" | cut -c1-400 | head -80   # what a test saw or fell back to
 ok() { grep -qE "^OK \([0-9]+ tests?\)" "$1" && ! grep -q "FAILURES!!!" "$1"; }
 if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pictures.txt"; then
@@ -67,5 +72,6 @@ if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pict
 fi
 if [ "$3" = true ]; then python3 ci/store-code-check.py "$(find "$APKS" -name store-check.apk | head -1)" "$OUT" || B=1; fi
 bash ci/print-shots.sh "$OUT" "api$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+echo "RESULT update=$([ -z "$OLD" ] && echo SKIPPED || ([ $U = 0 ] && echo PASS || echo FAIL))"
 echo "RESULT app-tests=$([ $A = 0 ] && echo PASS || echo FAIL) store-code=$([ "$3" != true ] && echo SKIPPED || ([ $B = 0 ] && echo PASS || echo FAIL))"
-exit $((A || B))
+exit $((A || B || U))

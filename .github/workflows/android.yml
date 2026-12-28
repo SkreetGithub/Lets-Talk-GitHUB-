@@ -30,6 +30,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+      # An older Let Talk (Dec 28, 2026), made one version lower: the emulators install it first and then the new one over it.
+      - name: Build an older version for the update test
+        run: |
+          git fetch --depth 1 origin 9d02036265e8db640c809f8adb5b3922fe4ee7cb
+          git worktree add "$RUNNER_TEMP/old" 9d02036265e8db640c809f8adb5b3922fe4ee7cb
+          sed -i 's/versionCode = 3$/versionCode = 2/' "$RUNNER_TEMP/old/android/app/build.gradle.kts"
+          grep -q 'versionCode = 2$' "$RUNNER_TEMP/old/android/app/build.gradle.kts"
+          mkdir -p check
+          (cd "$RUNNER_TEMP/old/android" && gradle assembleDebug --no-daemon --stacktrace)
+          cp "$RUNNER_TEMP/old/android/app/build/outputs/apk/debug/app-debug.apk" check/old-version.apk
       - name: Build test app and its UI tests
         # Public client key only (same value the iPhone app ships). Add it in GitHub:
         # Settings > Secrets and variables > Actions > LETTALK_SUPABASE_ANON_KEY. Without it the app
@@ -65,6 +75,10 @@ jobs:
           KEY_B64: ${{ secrets.LETTALK_UPLOAD_KEYSTORE_BASE64 }}
           LETTALK_UPLOAD_STORE_PASSWORD: ${{ secrets.LETTALK_UPLOAD_STORE_PASSWORD }}
         run: |
+          # A signed file could be sent to Google. Without the server key nobody could sign in with it, so none is made.
+          if [ -n "$KEY_B64" ] && [ -z "$LETTALK_SUPABASE_ANON_KEY" ]; then
+            echo "::error::The upload key is set but LETTALK_SUPABASE_ANON_KEY is not: this store file could not sign anybody in (android/SIGNING.md, step 1)"; exit 1
+          fi
           if [ -n "$KEY_B64" ]; then
             printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
             export LETTALK_UPLOAD_KEYSTORE="$RUNNER_TEMP/upload.jks"
@@ -74,6 +88,12 @@ jobs:
           if [ -n "$KEY_B64" ]; then jarsigner -verify app/build/outputs/bundle/release/*.aab | grep "jar verified"; else echo "STORE BUNDLE: UNSIGNED (no upload key set)"; fi
           if [ -n "$LETTALK_SUPABASE_ANON_KEY" ]; then echo "SERVER KEY: present"; else echo "SERVER KEY: MISSING (the app can't sign in)"; fi
           ls -la app/build/outputs/bundle/release
+      - name: List what the store file asks for (libraries can add permissions of their own)
+        run: |
+          M=$(find app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1); [ -n "$M" ]
+          grep -oE 'package="[^"]+"|versionCode="[^"]+"|versionName="[^"]+"|targetSdkVersion="[^"]+"|minSdkVersion="[^"]+"|debuggable="[^"]+"' "$M" | sed 's/^/STORE FILE: /'
+          grep -oE '<uses-permission[^>]*android:name="[^"]+"' "$M" | grep -oE '"[^"]+"$' | sort -u | sed 's/^/STORE PERMISSION: /'
+          if grep -qE 'gms.permission.AD_ID|debuggable="true"' "$M"; then echo "::error::The store file has an advertising ID permission or is debuggable"; exit 1; fi
       - name: Check native libraries for 16 KB memory pages (Google Play rule)
         run: bash ci/check-16kb.sh app/build/outputs/bundle/release/*.aab
       # Once more if GitHub's connection drops while saving (run 52143763086 lost all its emulator tests that way).
