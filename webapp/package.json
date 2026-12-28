@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "i18n": "node scripts/convert-strings.mjs",
     "e2e": "node e2e/flow.mjs",
-    "e2e:group": "node e2e/group.mjs"
+    "e2e:group": "node e2e/group.mjs",
+    "e2e:install": "node e2e/install.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

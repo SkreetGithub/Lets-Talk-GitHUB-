@@ -138,5 +138,12 @@
 "Continue with SSO": "SSO से जारी रखें",
 "Your company's admin sets it up.": "इसे आपकी कंपनी का एडमिन सेट करता है।",
 "Plan": "प्लान",
-"The call was cut off.": "कॉल कट गई।"
+"The call was cut off.": "कॉल कट गई।",
+"It opens in its own window, like any other app.": "यह किसी भी दूसरे ऐप की तरह अपनी अलग विंडो में खुलता है।",
+"Let Talk is installed on this computer.": "Let Talk इस कंप्यूटर पर इंस्टॉल है।",
+"In Chrome or Edge, click the install icon at the right end of the address bar.": "Chrome या Edge में, एड्रेस बार के दाएँ सिरे पर इंस्टॉल आइकन पर क्लिक करें।",
+"In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.": "Safari में, फ़ाइल मेनू खोलें और Dock में जोड़ें चुनें। इसके लिए macOS Sonoma या उससे नया चाहिए।",
+"This browser can't install Let Talk. Open it in Chrome or Edge to install it.": "यह ब्राउज़र Let Talk इंस्टॉल नहीं कर सकता। इंस्टॉल करने के लिए इसे Chrome या Edge में खोलें।",
+"A new version of Let Talk is ready.": "Let Talk का नया संस्करण तैयार है।",
+"Update": "अपडेट करें"
 }

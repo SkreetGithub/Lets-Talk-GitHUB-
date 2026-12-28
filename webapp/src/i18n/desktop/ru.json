@@ -138,5 +138,12 @@
 "Continue with SSO": "Продолжить через SSO",
 "Your company's admin sets it up.": "Настройку делает администратор вашей компании.",
 "Plan": "План",
-"The call was cut off.": "Звонок прервался."
+"The call was cut off.": "Звонок прервался.",
+"It opens in its own window, like any other app.": "Открывается в отдельном окне, как любое другое приложение.",
+"Let Talk is installed on this computer.": "Let Talk установлено на этом компьютере.",
+"In Chrome or Edge, click the install icon at the right end of the address bar.": "В Chrome или Edge нажмите значок установки справа в адресной строке.",
+"In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.": "В Safari откройте меню «Файл» и выберите «Добавить в Dock». Нужна macOS Sonoma или новее.",
+"This browser can't install Let Talk. Open it in Chrome or Edge to install it.": "Этот браузер не может установить Let Talk. Откройте его в Chrome или Edge, чтобы установить.",
+"A new version of Let Talk is ready.": "Готова новая версия Let Talk.",
+"Update": "Обновить"
 }

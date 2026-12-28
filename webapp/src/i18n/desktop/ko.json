@@ -138,5 +138,12 @@
 "Continue with SSO": "SSO로 계속",
 "Your company's admin sets it up.": "설정은 회사 관리자가 합니다.",
 "Plan": "요금제",
-"The call was cut off.": "통화가 끊어졌습니다."
+"The call was cut off.": "통화가 끊어졌습니다.",
+"It opens in its own window, like any other app.": "다른 앱처럼 별도의 창에서 열립니다.",
+"Let Talk is installed on this computer.": "Let Talk이 이 컴퓨터에 설치되어 있습니다.",
+"In Chrome or Edge, click the install icon at the right end of the address bar.": "Chrome 또는 Edge에서 주소창 오른쪽 끝의 설치 아이콘을 클릭하세요.",
+"In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.": "Safari에서 파일 메뉴를 열고 Dock에 추가를 선택하세요. macOS Sonoma 이상이 필요합니다.",
+"This browser can't install Let Talk. Open it in Chrome or Edge to install it.": "이 브라우저에서는 Let Talk을 설치할 수 없습니다. Chrome 또는 Edge에서 열어 설치하세요.",
+"A new version of Let Talk is ready.": "Let Talk 새 버전이 준비되었습니다.",
+"Update": "업데이트"
 }

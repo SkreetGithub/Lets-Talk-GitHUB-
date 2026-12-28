@@ -10,6 +10,7 @@ import { ProBanner } from "./PlansView";
 import { TranslatorView } from "./TranslatorView";
 import { useMessageAlerts } from "./useMessageAlerts";
 import { previewText } from "./ChatView";
+import { askToInstall, installPrompt, installed } from "../pwa";
 import { t } from "../i18n";
 
 export type Section = "chats" | "calls" | "contacts" | "translator" | "settings";
@@ -118,6 +119,7 @@ export function Shell({ me }: { me: Profile }) {
 }
 
 function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
+  const canInstall = useStore(installPrompt) !== null, isInstalled = useStore(installed);
   return (
     <div className="welcome">
       <div className="welcome-glow" />
@@ -126,6 +128,7 @@ function Welcome({ me, onNew }: { me: Profile; onNew: () => void }) {
       <p>{t("Start a conversation with someone.")}</p>
       <div className="welcome-number" data-tour="invite"><span>{t("My Let Talk Number")}</span><strong><Num>{me.phone}</Num></strong></div>
       <button className="btn primary" onClick={onNew}><Icon name="plus" /> {t("New Message")}</button>
+      {canInstall && !isInstalled && <button className="link" data-testid="install-welcome" onClick={() => void askToInstall()}>{t("Install Let Talk on this computer")}</button>}
       <ProBanner />
     </div>
   );

@@ -27,9 +27,9 @@ const core = createLetTalkCore({
 });
 
 async function boot() {
+  setupPwa(); // before anything that waits for the network
   await core.init();
   if (mock) (await import("./mock")).applyMock(core, params.get("mock") ?? "");
-  setupPwa();
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <CoreContext.Provider value={core}><App /></CoreContext.Provider>

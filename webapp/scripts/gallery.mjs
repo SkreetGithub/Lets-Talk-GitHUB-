@@ -15,6 +15,7 @@ mkdirSync(out, { recursive: true });
 // Positions, not words, so the same steps work in every language.
 const nav = (n) => async (p) => { await p.locator("[data-nav]").first().waitFor(); await p.locator(`[data-nav=${n}]`).first().click(); };
 const setting = (id) => async (p) => { await nav("settings")(p); await p.locator(`[data-page=${id}]`).click(); await p.waitForTimeout(150); };
+const offerInstall = (p) => p.evaluate(() => { window.dispatchEvent(new Event("beforeinstallprompt")); }); // what Chrome sends
 const screens = [
   ["signin", "/?mock"],
   ["signup", "/?mock", async (p) => { await p.locator("[data-testid=to-signup]").click(); }],
@@ -27,6 +28,9 @@ const screens = [
   ["contacts", "/?mock=app", async (p) => { await nav("contacts")(p); await p.locator(".row").first().click(); }],
   ["translator", "/?mock=app", nav("translator")],
   ...["profile", "plan", "language", "voice", "appearance", "devices", "notifications", "privacy", "account", "help", "about"].map((id) => ["settings-" + id, "/?mock=app", setting(id)]),
+  ["install-offer", "/?mock=app", async (p) => { await p.locator("[data-nav]").first().waitFor(); await offerInstall(p); await p.locator("[data-testid=install-welcome]").waitFor(); }],
+  ["install-about", "/?mock=app", async (p) => { await setting("about")(p); await offerInstall(p); await p.locator("[data-testid=install]").waitFor(); }],
+  ["update-bar", "/?mock=app", async (p) => { await p.locator("[data-nav]").first().waitFor(); await p.evaluate(() => { const m = document.createElement("meta"); m.name = "build"; m.content = "1"; document.head.append(m); navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "version", version: "2" } })); }); await p.locator("[data-testid=update-bar]").waitFor(); }],
   ["waitlist", "/?mock=paywall", async (p) => { await p.locator(".plan .btn.primary").first().click(); }],
   ["paywall", "/?mock=paywall", async (p) => { await p.locator(".plans").waitFor(); }],
   ["call", "/?mock=call", async (p) => { await p.locator(".sub-main").waitFor(); }],

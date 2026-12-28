@@ -1,6 +1,21 @@
 # Let Talk desktop: status
 
-Branch `web/desktop-ready`. Updated Dec 27, 2026, 3:35 PM ET (run 3). Nothing is live. No server, website or key was touched.
+Branch `web/desktop-ready`. Updated Dec 27, 2026, 9:25 PM ET (run 4). Nothing is live. No server, website or key was touched.
+
+## Run 4: installing from the browser
+New test `npm run e2e:install`: Chrome really installs the finished build, then the test cuts the internet, breaks the host and publishes a new version.
+On the old code 2 of 20 passed. Now 20 of 20, four runs in a row. One-to-one 49 of 49 and group 29 of 29 still pass.
+1. The part that makes the app work offline often never started (it waited for a page event that had already passed). When it did start, it saved
+   only some of the files, so opening without internet could show a blank page. Now the first visit saves everything, in all 12 languages.
+2. A host outage page (or a connection that never answers) replaced the app. Now the saved copy opens, after 4 seconds at most.
+3. After a release, a window that was still open could ask for files that no longer existed, and a web page could be saved as a program file. Both fixed.
+4. New: "A new version of Let Talk is ready. [Update]" bar. It never reloads by itself and waits until a call is over. Looks for a new version when
+   opened and once an hour.
+5. New: Install button on the start page and in Settings > About, or the steps for Chrome, Edge and Safari. Hidden once installed. 12 languages.
+6. The app claimed a custom title bar it has no layout for (window buttons could have covered the page). Removed.
+
+UNTESTED: a person clicking through Chrome's own install question (the test uses Chrome's install command), real Mac and Windows, Edge, Safari's Add to Dock.
+Mac and Windows packages: ARCHITECTURE.md doesn't call for them, and the installed web app gives its own window and icon. Not built.
 
 ## Run 3: every screen looked at, plan screens translated, calls that get cut off
 Pictures: 27 screens at 1280, 1440 and 1920, light and dark (162), plus all of them in the other 11 languages at 1280 light.
@@ -48,6 +63,7 @@ What the server part needs, and the known limits: `server-changes/GROUP_CALLS_WH
 ## Run the tests
 ```
 npm ci && npm run build
+npm run e2e:install             # 20 steps, installing, offline and new versions. No database needed
 npm run e2e:group               # 29 steps, group calls, five people
 npm run e2e                     # 49 steps, needs Postgres 16 and Playwright. E2E_SHOTS=folder keeps pictures
 node scripts/i18n-check.mjs     # every text in all 12 languages
@@ -60,13 +76,12 @@ access rules and delete-account are the repo's own. It does NOT prove: real Supa
 speech recognition, calls across two networks, or a call with a real iPhone.
 
 ## Next exact task
-Install from the browser: serve the production build, check that Chrome accepts it as installable, opens offline from the installed copy, and picks up
-a new version. Add a clear Install button and Safari/Edge steps if missing. Mark PASS only with a test result.
+Close the UNTESTED rows in FEATURES.md that need no real service, each with a step in e2e/flow.mjs: add by email, pin a chat, change number,
+reset password button, call alert in the background, the voice page, changing microphone or camera during a call.
 
 ## After that
-- Unsigned Mac and Windows test packages, if ARCHITECTURE.md still calls for them. Then the Chrome extension.
+- Then the Chrome extension (side panel), only when the above is finished. Seams are described in ARCHITECTURE.md.
 - Test for: muted before being added to a group call. Run the iPhone group ringing function against a pretend Apple server.
-- UNTESTED rows in FEATURES.md that need no real service: add by email, pin a chat, change number, reset password button, call alert in the background.
 
 ## Only Skreet can do
 1. Say yes to `server-changes/01` (sign-in addresses) and `02` (put it on app.lettalkapp.com). Both are needed to go live.

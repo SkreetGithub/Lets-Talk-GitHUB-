@@ -9,6 +9,7 @@ import { GroupCallOverlay } from "./GroupCall";
 import { Tour, tourOpen, hasSeenTour } from "./Tour";
 import { Toasts, Modal, Spinner, errText, toast } from "./components";
 import { t } from "../i18n";
+import { updateReady } from "../pwa";
 import { BrandMark } from "./icons";
 import { loadLanguage } from "../i18n";
 
@@ -17,10 +18,13 @@ export function App() {
   const session = useStore(core.auth.session);
   const prefs = useStore(core.prefs);
   const online = useOnline();
+  const call = useStore(core.calls.state).status, group = useStore(core.group.state).status;
+  const inCall = call !== "idle" || group !== "idle";
+  const update = useStore(updateReady) && online && !inCall; // never in the middle of a call
   const [langReady, setLangReady] = useState<string | null>(null);
 
   // Whole-UI language (and RTL for Arabic) follows Settings › My Language.
-  useEffect(() => { void loadLanguage(prefs.language).then(() => setLangReady(prefs.language)); }, [prefs.language]);
+  useEffect(() => { void loadLanguage(prefs.language).catch(() => {}).then(() => setLangReady(prefs.language)); }, [prefs.language]);
 
   // Light / dark: follow the computer unless Settings › Appearance says otherwise.
   useEffect(() => {
@@ -48,8 +52,14 @@ export function App() {
     return <div className="splash"><BrandMark size={96} /><div className="splash-bar"><i /></div></div>;
   }
   return (
-    <div key={langReady} className={"app" + (online ? "" : " offline")}>
+    <div key={langReady} className={"app" + (online && !update ? "" : " with-bar")}>
       {!online && <div className="offline-bar" role="status">{t("You're offline")}</div>}
+      {update && (
+        <div className="update-bar" role="status" data-testid="update-bar">
+          <span>{t("A new version of Let Talk is ready.")}</span>
+          <button onClick={() => location.reload()}>{t("Update")}</button>
+        </div>
+      )}
       {session.status === "signedOut" && <AuthScreen />}
       {session.status === "unreachable" && (
         <div className="unreachable" role="alert">

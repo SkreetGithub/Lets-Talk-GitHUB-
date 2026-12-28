@@ -7,7 +7,7 @@ import { LanguagePicker } from "./LanguagePicker";
 import { NumberPicker } from "./NumberPicker";
 import { MyQrModal } from "./ContactsView";
 import { t } from "../i18n";
-import { installPrompt } from "../pwa";
+import { askToInstall, installHelp, installPrompt, installed } from "../pwa";
 import { PlanPage } from "./PlansView";
 import { tourOpen } from "./Tour";
 import { tourStrings } from "../i18n/tour";
@@ -411,12 +411,26 @@ function HelpPage() {
   );
 }
 
+function InstallRow() {
+  const prompt = useStore(installPrompt), done = useStore(installed), help = installHelp();
+  if (done) return <div className="install" data-testid="installed"><strong>{t("Let Talk is installed on this computer.")}</strong></div>;
+  return (
+    <div className="install">
+      {prompt ? <button className="btn primary" data-testid="install" onClick={() => void askToInstall()}>{t("Install Let Talk on this computer")}</button>
+        : <strong>{t("Install Let Talk on this computer")}</strong>}
+      <p className="muted small">{t("It opens in its own window, like any other app.")}</p>
+      {!prompt && <p className="small" data-testid="install-steps">{help === "addressBar" ? t("In Chrome or Edge, click the install icon at the right end of the address bar.")
+        : help === "dock" ? t("In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.")
+        : t("This browser can't install Let Talk. Open it in Chrome or Edge to install it.")}</p>}
+    </div>
+  );
+}
+
 function AboutPage() {
-  const prompt = useStore(installPrompt);
   return (
     <div className="card">
       <div className="kv"><span>{t("Version")}</span><strong>Web 0.1.0</strong></div>
-      {prompt && <button className="btn primary" onClick={() => void prompt.prompt()}>{t("Install Let Talk on this computer")}</button>}
+      <InstallRow />
       <a className="kv-btn" href="https://lettalkapp.com/support/" target="_blank" rel="noreferrer">{t("Help & Support")}</a>
       <a className="kv-btn" href="https://lettalkapp.com/privacy/" target="_blank" rel="noreferrer">{t("Privacy Policy")}</a>
       <a className="kv-btn" href="https://lettalkapp.com/terms/" target="_blank" rel="noreferrer">{t("Terms of Service")}</a>

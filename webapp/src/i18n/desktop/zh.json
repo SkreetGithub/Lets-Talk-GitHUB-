@@ -138,5 +138,12 @@
 "Continue with SSO": "使用 SSO 继续",
 "Your company's admin sets it up.": "由你公司的管理员设置。",
 "Plan": "方案",
-"The call was cut off.": "通话已中断。"
+"The call was cut off.": "通话已中断。",
+"It opens in its own window, like any other app.": "它会像其他应用一样在自己的窗口中打开。",
+"Let Talk is installed on this computer.": "Let Talk 已安装在这台电脑上。",
+"In Chrome or Edge, click the install icon at the right end of the address bar.": "在 Chrome 或 Edge 中，点按地址栏右端的安装图标。",
+"In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.": "在 Safari 中，打开“文件”菜单并选择“添加到程序坞”。需要 macOS Sonoma 或更高版本。",
+"This browser can't install Let Talk. Open it in Chrome or Edge to install it.": "此浏览器无法安装 Let Talk。请在 Chrome 或 Edge 中打开并安装。",
+"A new version of Let Talk is ready.": "Let Talk 新版本已准备好。",
+"Update": "更新"
 }

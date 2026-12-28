@@ -138,5 +138,12 @@
 "Continue with SSO": "Weiter mit SSO",
 "Your company's admin sets it up.": "Der Admin deiner Firma richtet das ein.",
 "Plan": "Tarif",
-"The call was cut off.": "Der Anruf wurde unterbrochen."
+"The call was cut off.": "Der Anruf wurde unterbrochen.",
+"It opens in its own window, like any other app.": "Öffnet sich in einem eigenen Fenster, wie jede andere App.",
+"Let Talk is installed on this computer.": "Let Talk ist auf diesem Computer installiert.",
+"In Chrome or Edge, click the install icon at the right end of the address bar.": "Klicke in Chrome oder Edge rechts in der Adressleiste auf das Installationssymbol.",
+"In Safari, open the File menu and choose Add to Dock. This needs macOS Sonoma or newer.": "Öffne in Safari das Menü „Ablage“ und wähle „Zum Dock hinzufügen“. Erfordert macOS Sonoma oder neuer.",
+"This browser can't install Let Talk. Open it in Chrome or Edge to install it.": "Dieser Browser kann Let Talk nicht installieren. Öffne es dazu in Chrome oder Edge.",
+"A new version of Let Talk is ready.": "Eine neue Version von Let Talk ist bereit.",
+"Update": "Aktualisieren"
 }

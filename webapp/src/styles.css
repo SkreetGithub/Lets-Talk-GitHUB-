@@ -487,9 +487,11 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
 .tabbar .nav-badge { inset-inline-end: calc(50% - 26px); top: -2px; }
 
 /* no internet */
-.app.offline { display: flex; flex-direction: column; }
-.app.offline > .shell, .app.offline > .auth, .app.offline > .unreachable, .app.offline > .number-screen { flex: 1; min-height: 0; height: auto; }
+.app.with-bar { display: flex; flex-direction: column; }
+.app.with-bar > .shell, .app.with-bar > .auth, .app.with-bar > .unreachable, .app.with-bar > .number-screen { flex: 1; min-height: 0; height: auto; }
 .offline-bar { flex: none; background: var(--red-fill); color: #fff; text-align: center; font-size: 13px; font-weight: 600; padding: 6px 12px; }
+.update-bar { flex: none; display: flex; align-items: center; justify-content: center; gap: 14px; background: var(--yellow); color: var(--night); font-size: 13px; font-weight: 600; padding: 6px 12px; }
+.update-bar button { background: var(--night); color: #fff; font-weight: 700; padding: 4px 14px; border-radius: 999px; }
 .unreachable { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
 
 /* messages: copy, retry, shared contact */
@@ -559,3 +561,7 @@ h1, h2, h3 { margin: 0; letter-spacing: -.01em; }
   .settings-page .card { max-width: none; }
 }
 .plan li, .plan h3, .plan strong { overflow-wrap: anywhere; hyphens: auto; }
+
+/* install */
+.install { padding: 13px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; justify-items: start; }
+.install p { margin: 0; }

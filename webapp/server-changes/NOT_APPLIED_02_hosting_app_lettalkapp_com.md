@@ -14,5 +14,7 @@ Nothing has been deployed or purchased. When approved:
 6. Headers (recommended):
    - `Permissions-Policy: camera=(self), microphone=(self), display-capture=()`
    - `Cache-Control: no-cache` for `/index.html` and `/sw.js`; long cache for `/assets/*`
+     (needed: with a long cache on these two, people stay on an old version)
+   - Upload all files of a build together. `index.html` and `sw.js` carry the same build number and must match.
    - A Content-Security-Policy allowing `connect-src https://tbjsaubpwyloyjpiibbr.supabase.co wss://tbjsaubpwyloyjpiibbr.supabase.co`
 7. Website: add an "Open in your browser" link to lettalkapp.com once live (not done).
