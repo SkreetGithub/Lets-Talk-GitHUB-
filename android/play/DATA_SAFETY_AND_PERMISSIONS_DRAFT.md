@@ -68,4 +68,4 @@ location button must be used for this. [Google's page](https://support.google.co
 only opens it with the form filled in; the app has no permission to change contacts.
 
 ## Still to do for the Play pack
-Listing text, 512 icon, 1024x500 banner, screenshots, the microphone video, content rating answers.
+Screenshots, the microphone video, content rating answers. Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.
