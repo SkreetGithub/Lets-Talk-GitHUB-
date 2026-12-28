@@ -48,7 +48,7 @@ if grep -q "Process crashed" "$OUT/instrumentation.txt" && grep -q "name: UiAuto
   all_tests
 fi
 # Pictures for Google Play: sample data, clean status bar, group calls hidden like in the store version.
-if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ]; then
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 36 ] && [ "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 4096 ]; then
   timeout 300 adb shell am instrument -w -e class com.upappllc.lettalk.StorePicturesTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/pictures.txt"
 else echo "OK (0 tests)" > "$OUT/pictures.txt"; fi
 # Again with the permissions taken away: tapping "Don't allow" on Android's own question.

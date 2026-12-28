@@ -108,8 +108,9 @@ jobs:
         include:
           - { api: 30, target: google_apis, profile: '', store: 'false', pages: '' }
           - { api: 36, target: google_apis, profile: pixel_6, store: 'true', pages: '' }
-          # A phone with 16 KB memory pages: the real thing, not only the file check above.
-          - { api: 35, target: google_apis_ps16k, profile: pixel_6, store: 'true', pages: ', 16 KB pages' }
+          # A phone with 16 KB memory pages: the real thing, not only the file check above. Android 16: the Android 15 image
+          # crashed inside Android's own runtime in runs 52254882191, 52260080245 and 52313831190.
+          - { api: 36, target: google_apis_ps16k, profile: pixel_6, store: 'true', pages: ', 16 KB pages' }
     defaults:
       run:
         working-directory: android
@@ -139,7 +140,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: LetTalk-android-screenshots-api${{ matrix.api }}
+          name: LetTalk-android-screenshots-api${{ matrix.api }}-${{ matrix.target }}
           path: android/build/emulator-screens
 
   # Made-up people sign up, chat, call, group call, block and delete their account with the app's own code, against a throwaway

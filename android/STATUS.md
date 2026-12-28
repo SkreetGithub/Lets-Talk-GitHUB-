@@ -408,10 +408,38 @@ Run **52283667271** (commit 16d5488), 60 tests on each phone. Android 11, 16 and
 - The iPhone's own bubble and call colors are too pale for white letters; Android uses darker shades of the same colors.
 - Play drafts: `play/LISTING_DRAFT.md`, `play/graphics/` (icon, banner).
 
-Changed slider test: the newest run on this branch. **Not confirmed yet.**
+Run **52289138654** (commit d4e0ba3): dragging the sliders PASS on all three phones; colors, corners, letters and the call color really used in a chat and a call
+PASS on 16 and 16 KB (all 60 tests), screenshots looked at. On Android 11 the same test stopped one step earlier because the **test** looked for a row that is
+further down on a small phone; changed, PASS in run 52313831190.
 
-### iPhone screens compared with Android (Dec 28, 2026): still missing on Android
-Scanning text with the camera in the translator.
+## Scanning text in the translator (Dec 28, 2026, run 12)
+
+Camera button next to the microphone: take a photo or choose one, the printed text goes into the box. The text is read **on the phone** (Google's ML Kit,
+built into the app, no Google Play services and no internet needed); the picture is not uploaded or kept.
+
+Run **52313831190** (commit e82a272):
+
+| Phone | Result |
+|---|---|
+| Android 11 and Android 16 | 61 of 62 tests PASS, "Don't allow" 2 of 2, store code check PASS on 16. Screenshots looked at |
+| Android 15, 16 KB pages | **FAILED**: Let Talk's process ended inside code made by that image's own Android (null pointer in the JIT cache while drawing), before the new tests. The "Don't allow" failure after it follows from that. Store code check PASS |
+| Whole journey | PASS |
+
+- PASS on 11 and 16: English, Spanish, French, German, Portuguese, Chinese, Japanese, Korean and Hindi, each read letter for letter from a clean printed line
+  (`readingEveryKindOfLetters`); a photo taken sideways; closing the camera; no text; not a photo; camera refused; tapping a slider.
+- **FAILED on both: a text over 5,000 letters** (`scanningTextInTheTranslator`, last step). A real flaw: the box grew with the text and pushed Translate far below
+  the keyboard. The box now stops at 8 lines and scrolls inside. **Not confirmed yet**, see the newest run.
+- **Russian and Arabic can't be scanned** (this reader doesn't know the letters; the iPhone's does more). The app says so instead of showing nonsense.
+- UNTESTED: a real camera, small print, handwriting, bad light; scanning in the shrunk store build (the opening check doesn't scan).
+- The store file grew from 26 to 48 MB (all phone types together; one phone downloads less). All 6 native libraries are 16 KB ready.
+- ML Kit reports technical details about itself to Google: the row in `play/DATA_SAFETY_AND_PERMISSIONS_DRAFT.md` still has to be filled in from Google's page.
+- The 16 KB phone is now Android **16** instead of 15 (newer image). First try is the newest run.
+
+Store pictures: `StorePicturesTest` takes them at full size with sample data and group calls hidden; `play/tools/store-pictures.py` puts them in 1080 x 1920 frames.
+Tried with small pictures only; the real ones come out of the newest run.
+
+### iPhone screens compared with Android (Dec 28, 2026)
+Nothing known is missing any more, except scanning Russian and Arabic, and the iPhone's separate "Scan Document" mode (Take Photo does the same job).
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
@@ -440,7 +468,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
 3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
 4. Location / contact-card messages: built, see above; to try with a real iPhone.
-5. Play: Data safety and permission drafts in `play/`; listing text, icon and banner drafts there too; screenshots not started. Signing is ready for the owner's key (`SIGNING.md`).
+5. Play: Data safety and permission drafts in `play/`; listing text, icon and banner drafts there too; screenshots: see run 12. Signing is ready for the owner's key (`SIGNING.md`).
 
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 

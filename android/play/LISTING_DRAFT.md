@@ -25,7 +25,7 @@ TRANSLATED MESSAGES
 • Send photos, files, voice messages, contacts and your location. These are sent as they are, not translated
 
 TRANSLATOR
-• Type or speak, and hear the answer
+• Type, speak or scan printed text, and hear the answer
 • Keep favorites, history and your language pairs on your phone
 
 YOUR OWN LET TALK NUMBER
@@ -45,14 +45,14 @@ GOOD TO KNOW
 • Both people need Let Talk and an internet connection. A Let Talk number works inside Let Talk only
 • Let Talk cannot call emergency numbers such as 911
 • Translation is done by online services and can be wrong. Do not rely on it for medical, legal or emergency matters
-• Some phones cannot turn speech in every language into text
+• Some phones cannot turn speech in every language into text. Printed Russian and Arabic cannot be scanned
 
 ## Pictures
 | What | File | Size |
 |---|---|---|
 | Icon | `graphics/icon-512.png` | 512 x 512 |
 | Banner | `graphics/banner-1024x500.png` (made from `banner.html`) | 1024 x 500 |
-| Phone screenshots (2 to 8) | **not made yet** | |
+| Phone screenshots (2 to 8) | made by `tools/store-pictures.py` from the test phone, **not made yet** | 1080 x 1920 |
 
 ## Owner to decide or confirm
 - The name, and category **Communication**

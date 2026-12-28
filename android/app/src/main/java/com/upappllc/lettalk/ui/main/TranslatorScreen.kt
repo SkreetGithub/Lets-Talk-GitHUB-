@@ -331,6 +331,7 @@ fun TranslatorScreen() {
                 { IconButton(onClick = { stopReading(); closeEars(); beQuiet(); input = ""; output = ""; outputOf = ""; error = null }) { Icon(Icons.Filled.Close, t("Clear")) } }
             },
             minLines = 4,
+            maxLines = 8,      // a scanned page scrolls inside the box; Translate stays near
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
         )
