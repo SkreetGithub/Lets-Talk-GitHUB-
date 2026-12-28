@@ -70,4 +70,4 @@ location button must be used for this. [Google's page](https://support.google.co
 only opens it with the form filled in; the app has no permission to change contacts.
 
 ## Still to do for the Play pack
-The pictures (made on every run, not chosen yet) and the microphone video (needs real phones, steps in `CONTENT_RATING_AND_VIDEO_DRAFT.md`). Listing text, icon and banner: `LISTING_DRAFT.md` and `graphics/`.
+The microphone video (needs real phones, steps in `CONTENT_RATING_AND_VIDEO_DRAFT.md`). Listing text, icon, banner and the six pictures: `LISTING_DRAFT.md` and `graphics/`.
