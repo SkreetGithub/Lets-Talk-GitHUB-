@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,6 +114,7 @@ private class Ears(val speech: SpeechInput) {
 private const val MOST_LETTERS = 5000
 
 /** Translator tab: two languages, one conversation (server `translate` function, like iOS). Type, speak or take a picture of text; history and favorites stay on this phone. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TranslatorScreen() {
     val context = LocalContext.current
@@ -371,10 +374,13 @@ fun TranslatorScreen() {
             ) { Icon(Icons.Filled.PhotoCamera, t("Scan Text"), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
         }
         Spacer(Modifier.height(12.dp))
+        // A long text above and the keyboard below can hide this box: the page slides to a new answer or message by itself.
+        val answer = remember { BringIntoViewRequester() }
+        LaunchedEffect(error, output) { if (error != null || output.isNotBlank()) answer.bringIntoView() }
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).bringIntoViewRequester(answer)
         ) {
             Column(Modifier.padding(16.dp)) {
                 Text(to.native, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
