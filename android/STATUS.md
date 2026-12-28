@@ -322,8 +322,8 @@ New, PASS on all three phones, screenshots from 11 and 16 looked at:
 
 **Bug found: Sign in with Google cancelled itself.** Coming back from Google, the app stopped its own request at the next screen redraw. Only a
 server answering within milliseconds, like the one in the test, got through; on a real network it would fail most of the time with
-"The coroutine scope left the composition". Fixed in the commit after that run, and the test's network is now slow (0.7 s). **Not confirmed
-yet: read run 52212022972 (commit 5d8765f).** The browser part with the real Google is still UNTESTED.
+"The coroutine scope left the composition". Fixed in the commit after that run, and the test's network is now slow (0.7 s). Confirmed:
+all 52 tests PASS on Android 11, 15 (16 KB) and 16 in run 52212022972 (commit 5d8765f). The browser part with the real Google is still UNTESTED.
 
 `internetGoesAwayAndComesBack` (red once on Android 11 in run 52190963992, the call still "Connected" after 30 s) passed on all phones. The test now
 checks that the phone has no address left and switches again if it has. Why it failed that once is **not known**; if it fails again
@@ -333,9 +333,38 @@ Group calls, server part: `server-NOT-APPLIED/09c_group_calls_two_devices.sql` (
 phone and a computer was dropped from the call when the other device reported "missed" late. It loads and can run twice; the two-device
 case itself is tested by the desktop's `npm run e2e:group`, not here.
 
+## Appearance, a translator that listens, and a crash at the start (Dec 28, 2026, run 9)
+
+Run 52230444657 (commit ed84a03):
+
+| Phone | Result |
+|---|---|
+| Android 11 | PASS, all 54 tests, "Don't allow" 2 of 2. Screenshots looked at |
+| Android 16, and Android 15 with 16 KB pages | **FAILED**: the app closed during `sendingAContact`, a real bug, see below. The tests after it did not run, so the new screens are **not proven** there. Store code check PASS |
+| Whole journey (throwaway server) | **FAILED**: the app's process ended after 2 minutes, with no Java error in the log. **Cause not known** |
+
+**Bug found: opening a chat while the app was still starting closed it** (Android 13 and newer, slow internet). The start-up work was cancelled when
+the chat opened, but every request in it swallowed that and it went on to ask for the notification permission from a screen that was gone. Fixed in
+commit a1527c7 with its own test (`openingAChatWhileTheAppIsStillStarting`). **Not confirmed yet: read run 52234575383.**
+It came out because the pretend server in `FailureTest` now takes 150 ms for every answer; before, it answered at once.
+
+New, PASS on Android 11 only so far:
+- **Settings › Appearance**: Light, Dark, System and the iPhone's seven colors. Saved with the account under the iPhone's name (`settings.theme`), the other
+  settings stay; changed without internet it goes up at the next start. The colors are darker than the iPhone's, so white letters on them can be
+  read (4.5 : 1 or better, checked in the test). (`appearance`)
+- **Translator**: speaking into the box, history (last 100), favorites with the five languages used most, Clear, stop speaking, speak automatically. Only on
+  this phone, per account, removed when the account is deleted. The microphone stops when leaving the tab, the app, or when a call comes in.
+  (`translatorSpeakHistoryAndFavorites`; it goes through Android's own speech path to a pretend speech service, `PretendEars.java`.
+  A **real voice, Google's speech service, and stopping for a call are UNTESTED**.)
+- Microphone refused in the translator: reason and Open Settings. (`everythingRefused`)
+- **The text before translating was wrong on Android**: it said speech is turned into text on the phone. The phone's speech service (often Google's) does it
+  and may use the internet. Corrected in 12 languages (not read by native speakers). The Data safety answers and the privacy policy must say the same.
+
+Small flaw seen, not new: on 320 dp wide phones the highlight behind "More" is cut off at the edge of the screen.
+
 ### iPhone screens compared with Android (Dec 27, 2026): still missing on Android
 Scanning text with the camera in the translator · scanning a QR code from a saved photo ·
-Appearance (light, dark, colors) · translator: speaking into it, history, favorites · call notifications on/off · vibration, volume, mirror front camera ·
+Chat & Call Style (bubble colors, corners, letter size) · translator: quick pairs · call notifications on/off · vibration, volume, mirror front camera ·
 "Also save to phone contacts" · Data & Storage.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
