@@ -345,10 +345,10 @@ Run 52230444657 (commit ed84a03):
 
 **Bug found: opening a chat while the app was still starting closed it** (Android 13 and newer, slow internet). The start-up work was cancelled when
 the chat opened, but every request in it swallowed that and it went on to ask for the notification permission from a screen that was gone. Fixed in
-commit a1527c7 with its own test (`openingAChatWhileTheAppIsStillStarting`). **Not confirmed yet: read run 52234575383.**
+commit a1527c7 with its own test (`openingAChatWhileTheAppIsStillStarting`). **Confirmed: run 52234575383, all 55 tests on Android 11, 15 (16 KB) and 16, whole journey PASS.**
 It came out because the pretend server in `FailureTest` now takes 150 ms for every answer; before, it answered at once.
 
-New, PASS on Android 11 only so far:
+New, PASS on all three phones (run 52234575383, screenshots looked at):
 - **Settings › Appearance**: Light, Dark, System and the iPhone's seven colors. Saved with the account under the iPhone's name (`settings.theme`), the other
   settings stay; changed without internet it goes up at the next start. The colors are darker than the iPhone's, so white letters on them can be
   read (4.5 : 1 or better, checked in the test). (`appearance`)
@@ -362,10 +362,36 @@ New, PASS on Android 11 only so far:
 
 Small flaw seen, not new: on 320 dp wide phones the highlight behind "More" is cut off at the edge of the screen.
 
+## Quiet calls, vibration, mirror, QR from a photo, and settings the iPhone can read (Dec 28, 2026, run 10)
+
+Run 52254882191 (commit 427f6a7):
+
+| Phone | Result |
+|---|---|
+| Android 16 | PASS, all 58 tests, "Don't allow" 2 of 2, store code check. Screenshots looked at |
+| Android 11 | 56 of 58. New things PASS. Failed: the walkthrough looked for a field that is now further down (test changed), and losing internet in a call (below) |
+| Android 15, 16 KB pages | **FAILED**: stopped halfway. A test tapped a button that had just been redrawn (changed), then the app crashed inside Android's own runtime; the emulator's keyboard app crashed 40 seconds earlier. The image is the likely cause, **not proven**. Ringing and vibration passed first; the rest is not proven there. Store code check PASS |
+| Whole journey | **FAILED**: the made-up person's connection was closed in a way that ends the app inside WebRTC. That is test code (`GroupPerson`); probably closed twice at once. Changed. It is likely, not proven, that run 52230444657 had the same cause |
+
+Changed tests: commit 5a14375, run **52260080245**. **Not confirmed yet.**
+
+New:
+- **Settings saved on Android were lost on an iPhone.** The iPhone reads its settings all or nothing, and Android saved only its own. The iPhone ignored
+  them and would write its own over them. Android now always saves the complete set (`IphoneSettings.kt`, checked in `privacySettings` and
+  `audioAndVideoSettings`). Not tried with a real iPhone.
+- **A phone on vibrate did nothing for a call.** It now vibrates while ringing (Android's own vibration log confirms it), with a switch in Audio & Video.
+- Call notifications on/off: off means no ringing and no notification while Let Talk is not open; the caller is not turned away. (`ringingVibrationAndQuietCalls`)
+- Mirror Front Camera. The back camera is no longer mirrored (signs were unreadable): **UNTESTED**, needs a real camera.
+- Scan a QR code from a saved photo; "Also save to Android Contacts" opens the phone's Contacts filled in, no new permission. (`qrCodeFromAPhoto`)
+
+Losing internet in a call on Android 11: the call stayed "Connected" for 30 s after the network was gone. Same as in run 52190963992, passed in the runs between.
+Both ends are inside one emulator, so the test may be at fault; **not known**. The test now waits until the network stays away and prints what is left.
+
+Play pack started: `play/DATA_SAFETY_AND_PERMISSIONS_DRAFT.md`. It found that **"Always ready for calls" may be refused by Google**.
+
 ### iPhone screens compared with Android (Dec 27, 2026): still missing on Android
-Scanning text with the camera in the translator · scanning a QR code from a saved photo ·
-Chat & Call Style (bubble colors, corners, letter size) · translator: quick pairs · call notifications on/off · vibration, volume, mirror front camera ·
-"Also save to phone contacts" · Data & Storage.
+Scanning text with the camera in the translator ·
+Chat & Call Style (bubble colors, corners, letter size) · translator: quick pairs · volume, video quality · Data & Storage.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
@@ -394,7 +420,7 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 2. Speech recognition during calls depends on the phone's speech service (fed the call audio on Android 13+); needs a device test.
 3. Answering from a Bluetooth headset while Let Talk is fully in the background may need the app opened on Android 14+ (mic permission rules); to verify on a device.
 4. Location / contact-card messages: built, see above; to try with a real iPhone.
-5. Play listing and Data safety drafts not started. Signing is ready for the owner's key (`SIGNING.md`).
+5. Play: Data safety and permission drafts in `play/`; listing, banner, screenshots not started. Signing is ready for the owner's key (`SIGNING.md`).
 
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 
