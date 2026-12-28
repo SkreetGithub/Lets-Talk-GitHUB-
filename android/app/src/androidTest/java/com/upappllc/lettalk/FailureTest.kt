@@ -62,6 +62,8 @@ internal class PretendServer : Interceptor {
     val log = CopyOnWriteArrayList<String>()
 
     @Volatile var offline = false
+    /** A real network needs time; an instant answer hides mistakes. */
+    @Volatile var slowMs = 0L
     /** Requests whose "METHOD path" starts with this never arrive. */
     @Volatile var lost: String? = null
     /** These arrive, but the phone never hears the answer. */
@@ -89,6 +91,7 @@ internal class PretendServer : Interceptor {
         val q = chain.request()
         val path = q.url.encodedPath
         val name = "${q.method} $path"
+        if (slowMs > 0) Thread.sleep(slowMs)
         if (offline || lost?.let { name.startsWith(it) } == true) throw IOException("no internet")
         val sent = Buffer().also { q.body?.writeTo(it) }.readUtf8()
         val size = q.body?.contentLength()?.toInt() ?: 0
@@ -854,8 +857,10 @@ class FailureTest {
         scrollFor(By.textContains("Please check your connection"), "the reason, also on Sign Up")
         assertNull(Supa.session)
         server.offline = false
+        server.slowMs = 700                                           // like a real network: the screen redraws many times meanwhile
         googleComesBack("code=abc")
         see("Get Your Let Talk Number")
+        server.slowMs = 0
         assertEquals("Google Person", server.rows("profiles").first { it.optString("email") == "g@example.com" }.getString("name"))
         try { device.setOrientationLeft(); Thread.sleep(3_000) } finally { device.setOrientationNatural(); device.unfreezeRotation() }
         Thread.sleep(2_000)

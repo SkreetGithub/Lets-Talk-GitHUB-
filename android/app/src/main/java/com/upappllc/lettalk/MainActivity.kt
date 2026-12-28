@@ -227,9 +227,13 @@ fun LetTalkApp() {
     LaunchedEffect(AuthCallback.pending) {
         val uri = AuthCallback.pending ?: return@LaunchedEffect
         AuthCallback.pending = null
-        runCatching { Supa.completeGoogleSignIn(uri) }
-            .onSuccess { routeAfterSignIn() }
-            .onFailure { googleError = authMessage(it) }
+        // Not in this effect itself: clearing "pending" ends it at the next frame, and with it the sign-in, unless the server
+        // answers within a few milliseconds ("The coroutine scope left the composition", run 52208252802).
+        scope.launch {
+            runCatching { Supa.completeGoogleSignIn(uri) }
+                .onSuccess { routeAfterSignIn() }
+                .onFailure { googleError = authMessage(it) }
+        }
     }
 
     LaunchedEffect(AuthCallback.openChat) {
