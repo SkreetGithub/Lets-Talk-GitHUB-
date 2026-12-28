@@ -35,7 +35,7 @@ import kotlin.concurrent.thread
  * again until there are none (or the app already noticed). If the call then still counts as connected, it is the app's fault.
  */
 internal object Internet {
-    private fun links(): List<String> = runCatching {
+    fun links(): List<String> = runCatching {
         java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
             .flatMap { n -> n.inetAddresses.toList().filter { !it.isLinkLocalAddress && !it.isLoopbackAddress }.map { "${n.name} ${it.hostAddress}" } }
     }.getOrDefault(emptyList())
@@ -47,8 +47,11 @@ internal object Internet {
             // Airplane mode alone left a working link on the 16 KB emulator once (run 52121702511).
             shell("svc wifi disable")
             shell("svc data disable")
-            for (i in 1..20) {
-                if (links().isEmpty() || noticed()) {
+            var quiet = 0
+            for (i in 1..28) {
+                // Gone for two seconds, not only for a moment: on Android 11 it was "gone" after 117 ms and the call went on (run 52254882191).
+                quiet = if (links().isEmpty()) quiet + 1 else 0
+                if (quiet >= 8 || noticed()) {
                     android.util.Log.w("LetTalkDump", "internet off after ${System.currentTimeMillis() - start} ms, switched ${turn + 1} times, left: ${links()}")
                     return
                 }

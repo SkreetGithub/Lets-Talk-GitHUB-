@@ -203,6 +203,7 @@ class DemoWalkthroughTest {
         textContains("Scan QR Code")
         textContains("From My")
         shot("add_contact")
+        scrollToBottom()                 // the form is below the ways to scan; a small phone shows only its first field
         val form = editTexts(3)
         form[0].text = "Test Friend"
         form[1].text = "(404) 555-0123"

@@ -259,6 +259,12 @@ class FailureTest {
             device.wait(Until.findObject(s), timeout / 2)
         } ?: run { shot("FAILED"); fail("not on screen: $what. Server: ${server.log.takeLast(12)}"); throw IllegalStateException() }
 
+    /** The chat redraws itself all the time; what was just found may already be a new one. */
+    private fun press(t: String) {
+        repeat(4) { try { find(By.text(t), t).click(); return } catch (e: androidx.test.uiautomator.StaleObjectException) { Thread.sleep(200) } }
+        find(By.text(t), t).click()
+    }
+
     private fun see(t: String) = find(By.textContains(t), t)
     private fun gone(t: String) {
         if (device.wait(Until.gone(By.textContains(t)), 15_000) != true) { shot("FAILED"); fail("still on screen: $t") }
@@ -542,11 +548,11 @@ class FailureTest {
         assertEquals("nothing arrived yet", before, server.uploads.size)
         server.lost = null
         server.answerLost = "POST /storage/v1/object/$bucket"
-        find(By.text("Try Again"), "Try Again").click()
+        press("Try Again")
         until("the upload arrived") { server.uploads.size == before + 1 }
         see("Couldn't send it")
         server.answerLost = "POST /rest/v1/messages"
-        find(By.text("Try Again"), "Try Again").click()
+        press("Try Again")
         until("the message arrived") { mine(type).size == 1 }
         see("Couldn't send it")
         server.answerLost = null
@@ -693,7 +699,7 @@ class FailureTest {
         choose()
         see("Please check your connection")
         server.lost = null
-        find(By.text("Try Again"), "Try Again").click()
+        press("Try Again")
         see("Add contacts in the Contacts tab first.")
         find(By.text("Cancel"), "Cancel").click()
         server.add("contacts", JSONObject().put("id", "K1").put("owner_id", me).put("name", "Cy Young").put("phone", "(404) 555-0133")

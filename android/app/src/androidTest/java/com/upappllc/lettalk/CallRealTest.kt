@@ -62,8 +62,9 @@ class CallRealTest {
     private fun until(what: String, seconds: Int = 25, check: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < end) { if (check()) return; Thread.sleep(100) }
+        val links = Internet.links()
         shot("FAILED")
-        fail("Not within $seconds s: $what. status=${status()} error=${ui { app.errorMessage }} server=${world.ids().map { world.status(it) }}")
+        fail("Not within $seconds s: $what. network=$links status=${status()} error=${ui { app.errorMessage }} server=${world.ids().map { world.status(it) }}")
     }
 
     /** Both ends say connected, and sound packets from the app keep arriving. */

@@ -27,6 +27,8 @@ internal class GroupPerson(val id: String, private val net: GroupServer) {
     val links = ConcurrentHashMap<String, Link>()
     private val seen = mutableSetOf<String>()
     @Volatile private var call: String? = null
+    /** A connection closed twice at once (told "bye" and leaving in the same moment) ends the whole app inside WebRTC (run 52254882191). */
+    private val lock = Any()
     @Volatile private var alive = true
     private var joinedAt = Instant.EPOCH
 
@@ -40,7 +42,7 @@ internal class GroupPerson(val id: String, private val net: GroupServer) {
     }
 
     /** Joins and, as the newest, offers to everyone already in. */
-    fun join(callId: String) {
+    fun join(callId: String) = synchronized(lock) {
         runBlocking { net.setState(callId, "joined") }
         val everyone = runBlocking { net.roster(callId) }.first
         joinedAt = everyone.first { it.userId == id }.joinedAt!!
@@ -64,12 +66,16 @@ internal class GroupPerson(val id: String, private val net: GroupServer) {
     }
 
     /** The app dies: connections gone, nobody told. */
-    fun vanish() { call = null; links.values.forEach { it.close() }; links.clear() }
+    fun vanish() = synchronized(lock) { call = null; links.values.forEach { it.close() }; links.clear() }
     fun stop() { alive = false; vanish() }
 
     private fun poll() {
         val c = call ?: return
         val fresh = runBlocking { net.signals(c, joinedAt) }.filter { seen.add(it.id) }
+        synchronized(lock) { if (call != c) return; use(fresh, c) }
+    }
+
+    private fun use(fresh: List<com.upappllc.lettalk.group.GroupSignal>, c: String) {
         for (s in fresh.filter { it.type != "iceCandidate" } + fresh.filter { it.type == "iceCandidate" }) when (s.type) {
             "offer" -> {
                 var l = links[s.fromId]
@@ -160,6 +166,8 @@ internal class GroupPerson(val id: String, private val net: GroupServer) {
 
         /** Sound packets that really arrived from the other side. */
         fun audioPackets(): Long {
+            synchronized(lock) {
+                if (closed) return -1
             val n = AtomicLong(-1); val done = CountDownLatch(1)
             pc.getStats { r ->
                 r.statsMap.values.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }
@@ -167,10 +175,12 @@ internal class GroupPerson(val id: String, private val net: GroupServer) {
                 done.countDown()
             }
             done.await(5, TimeUnit.SECONDS)
-            return n.get()
+                return n.get()
+            }
         }
 
-        fun close() { connected = false; runCatching { pc.dispose() } }
+        private var closed = false
+        fun close() = synchronized(lock) { if (!closed) { closed = true; connected = false; runCatching { pc.dispose() } } }
 
         override fun onIceCandidate(c: IceCandidate) {
             thread { repeat(3) { if (runCatching { runBlocking { net.send(callId, other, "iceCandidate", null, c.sdp, c.sdpMLineIndex, c.sdpMid) } }.isSuccess) return@thread; Thread.sleep(300) } }
