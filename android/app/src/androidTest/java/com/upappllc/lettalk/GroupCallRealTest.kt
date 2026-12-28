@@ -398,8 +398,8 @@ class GroupCallRealTest {
         until("the group call on the locked screen") { status() == GroupStatus.Incoming && device.isScreenOn && front.appInForeground }
         assertTrue("still locked", keys.isDeviceLocked)
         shot("10_ringing_locked")
-        val answer = device.wait(Until.findObject(By.desc("Answer")), 8_000) ?: device.findObject(By.text("Answer"))
-        assertNotNull("Answer", answer)
+        val answer = device.wait(Until.findObject(By.desc("Voice Call")), 8_000) ?: device.findObject(By.text("Voice Call"))
+        assertNotNull("Voice Call", answer)
         answer.click()
         assertTalking(a)
         assertTrue("answered without unlocking", keys.isDeviceLocked)
