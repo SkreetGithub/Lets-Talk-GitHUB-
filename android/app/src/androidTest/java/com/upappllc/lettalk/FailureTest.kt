@@ -959,8 +959,9 @@ class FailureTest {
             assertEquals(before, cameraOpened)
 
             val asked = server.log.count { it.contains("/translate") }
+            fields(1)[0].click()                                          // typed the way a person does it: the keyboard is open
             fields(1)[0].text = "word ".repeat(1_001)
-            reach(By.text("Translate"), "Translate").click()
+            still(By.text("Translate"), "Translate").click()
             reach(By.textContains("too long to translate at once"), "the reason")
             assertEquals("not even sent", asked, server.log.count { it.contains("/translate") })
         } finally { instrumentation.removeMonitor(monitor); saved.delete() }
@@ -1589,6 +1590,19 @@ class FailureTest {
             device.findObject(By.scrollable(true))?.scroll(d, 0.7f)
             device.wait(Until.findObject(s), 1_000)?.let { return it }
         }
+        return find(s, what)
+    }
+
+    /** Like reach, for something that just moved: a box that grows pushes the button down, and a tap on its old place hits the box. */
+    private fun still(s: BySelector, what: String): UiObject2 {
+        var last = reach(s, what).visibleBounds; var calm = 0
+        val end = System.currentTimeMillis() + 15_000
+        while (calm < 4 && System.currentTimeMillis() < end) {
+            Thread.sleep(250)
+            val now = reach(s, what).visibleBounds
+            calm = if (now == last) calm + 1 else 0; last = now
+        }
+        if (calm < 4) { shot("FAILED"); fail("never stood still: $what at $last") }
         return find(s, what)
     }
 

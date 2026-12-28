@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -176,9 +177,10 @@ fun TranslatorScreen() {
     fun translate() {
         val text = input.trim()
         if (text.isEmpty() || busy) return
+        focus.clearFocus()      // the keyboard would cover the answer, or the reason there is none
         if (text.length > MOST_LETTERS) { error = t("That text is too long to translate at once. Please make it shorter."); return }
         if (!AppState.aiConsent) { askConsent = "translate"; return }
-        closeEars(); beQuiet(); focus.clearFocus()
+        closeEars(); beQuiet()
         val f = from.code; val g = to.code
         busy = true; error = null
         scope.launch {
@@ -284,7 +286,7 @@ fun TranslatorScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
         LargeTitle(t("Translator")) {
             IconButton(onClick = { closeEars(); beQuiet(); page = "history" }) { Icon(Icons.Filled.History, t("History"), tint = MaterialTheme.colorScheme.primary) }
             IconButton(onClick = { closeEars(); beQuiet(); page = "favorites" }) { Icon(Icons.Filled.Favorite, t("Favorites"), tint = LT.Red) }
