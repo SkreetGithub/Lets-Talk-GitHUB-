@@ -237,6 +237,7 @@ class FailureTest {
             GroupCallManager.stopWatchingIncoming()
             CallManager.errorMessage = null
             Outbox.clear()
+            forgetMissedCalls()
             Supa.useServerForTests(null)
             AppState.signedOut()
             AppState.sessionEnded = false
@@ -825,6 +826,92 @@ class FailureTest {
                 until("$type says $says") { text() == says }
             }
         } finally { manager.cancel(ana.hashCode()) }
+    }
+
+    /** The notification is in my language, with the original when it can't be translated, and nothing is sent out before I agreed. */
+    @Test
+    fun messageNotificationInMyLanguage() {
+        signedIn()
+        server.translations["See you at noon"] = "Nos vemos al mediodía"
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        fun text() = manager.activeNotifications.firstOrNull { it.id == ana.hashCode() }?.notification?.extras?.getCharSequence("android.text")?.toString()
+        fun asked() = server.log.count { it.startsWith("POST /functions/v1/translate") }
+        fun arrives(id: String, content: String, lang: String) = runBlocking {
+            com.upappllc.lettalk.ready.MessageNotifier.notify(context, JSONObject().put("id", id).put("sender_id", ana).put("type", "text").put("content", content).put("metadata", """{"lang":"$lang"}"""))
+        }
+        try {
+            instrumentation.runOnMainSync { AppState.changeLanguage("es"); AppState.changeAiConsent(false) }
+            arrives("L-1", "See you at noon", "en")
+            until("the original before I agreed") { text() == "See you at noon" }
+            assertEquals("nothing sent to translate", 0, asked())
+
+            instrumentation.runOnMainSync { AppState.changeAiConsent(true) }
+            arrives("L-2", "See you at noon", "en")
+            until("in Spanish") { text() == "Nos vemos al mediodía" }
+            val before = asked()
+            assertTrue(before > 0)
+            arrives("L-3", "Ya voy", "es")
+            until("already Spanish: as it is") { text() == "Ya voy" }
+            assertEquals("and not sent out", before, asked())
+
+            server.lost = "POST /functions/v1/translate"
+            arrives("L-4", "Call me later", "en")
+            until("the original when it can't be translated") { text() == "Call me later" }
+        } finally {
+            server.lost = null
+            manager.cancel(ana.hashCode())
+            instrumentation.runOnMainSync { AppState.changeLanguage("en") }
+        }
+    }
+
+    /** Tapping a missed call opens the list of calls, also from inside a chat, and then the notification has done its job. */
+    @Test
+    fun missedCallOpensTheCallsTab() {
+        signedIn()
+        open()
+        find(By.text("Ana Ruiz"), "Ana Ruiz").click()
+        see("See you at noon")
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        instrumentation.runOnMainSync { com.upappllc.lettalk.call.IncomingCallNotifier.missed("Ana Ruiz", true, "missed-1") }
+        until("a missed call") { missedCalls() == listOf("Ana Ruiz" to "Missed Call · Video") }
+        device.openNotification()
+        Thread.sleep(1_500)
+        if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+        find(By.textContains("Missed Call · Video"), "the notification")
+        shot("missed_call")
+        find(By.textContains("Missed Call · Video"), "the notification").click()
+        see("Search calls")
+        until("the notification is gone") { missedCalls().isEmpty() }
+    }
+
+    /** Android 14 and newer can keep calls from filling the locked screen: Settings says so and leads to Android's own switch. */
+    @Test
+    fun fullScreenCallsNotAllowed() {
+        if (Build.VERSION.SDK_INT < 34) return           // older phones have no such switch
+        fun allow(on: Boolean) = device.executeShellCommand("cmd appops set ${context.packageName} USE_FULL_SCREEN_INTENT ${if (on) "default" else "deny"}")
+        val allowed = { com.upappllc.lettalk.call.IncomingCallNotifier.fullScreenAllowed(context) }
+        val asked = CopyOnWriteArrayList<Intent>()
+        val monitor = outside { i -> if (i.action == "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT") { asked += i; Intent() } else null }
+        try {
+            allow(false)
+            until("Android says no") { !allowed() }
+            signedIn()
+            open()
+            find(By.text("More"), "More").click()
+            scrollFor(By.text("Audio & Video"), "Audio & Video").click()
+            val button = scrollFor(By.text("Allow full-screen calls"), "Allow full-screen calls")
+            shot("full_screen_calls")
+            button.click()
+            until("Android's switch for Let Talk") { asked.size == 1 && asked[0].data.toString() == "package:${context.packageName}" }
+            find(By.text("Allow full-screen calls"), "still there: nothing was switched on")
+            allow(true)
+            until("Android says yes") { allowed() }
+            find(By.text("Allow full-screen calls"), "Allow full-screen calls").click()       // coming back looks again
+            gone("Allow full-screen calls")
+        } finally { allow(true); instrumentation.removeMonitor(monitor) }
     }
 
     /** Hidden is only shown when the server has it, the iPhone's other settings stay, and it holds for calls and notifications. */

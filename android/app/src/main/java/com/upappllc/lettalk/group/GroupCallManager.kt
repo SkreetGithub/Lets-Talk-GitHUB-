@@ -17,6 +17,7 @@ import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Db
 import com.upappllc.lettalk.data.Profile
 import com.upappllc.lettalk.demo.Demo
+import com.upappllc.lettalk.ui.t
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -214,6 +215,7 @@ object GroupCallManager {
             delay(45_000)
             if (status == GroupStatus.Incoming && callId == id) {
                 scope.launch { runCatching { server.setState(id, "missed") } }
+                noteMissed(id)
                 finish()
             }
         }
@@ -222,6 +224,8 @@ object GroupCallManager {
             while (isActive && status == GroupStatus.Incoming) { refreshRoster(); delay(1500) }
         }
     }
+
+    private fun noteMissed(id: String) = IncomingCallNotifier.missed(hostName, kind == "video", "group:$id")
 
     fun accept(video: Boolean) {
         val id = callId ?: return
@@ -324,7 +328,7 @@ object GroupCallManager {
             val supported = server.supported(listOf(one.otherId, newPersonId))
             val missing = listOf(one.otherId to one.otherName, newPersonId to newPersonName).firstOrNull { it.first.lowercase() !in supported }
             if (missing != null) {
-                problem = "${missing.second} needs the latest Let Talk to join group calls."
+                problem = t("%s needs the latest Let Talk to join group calls.", missing.second)
                 return@launch
             }
             if (isBusy || CallManager.call?.id != one.id) return@launch
@@ -448,10 +452,15 @@ object GroupCallManager {
         if (status == GroupStatus.Incoming && !ended && people.none { it.state == "joined" }) {
             // The caller gave up: don't ring for an empty call.
             scope.launch { runCatching { server.setState(id, "missed") } }
+            noteMissed(id)
             finish()
             return false
         }
-        if (status == GroupStatus.Incoming && (ended || roster[me]?.state == "joined")) { finish(); return false }   // over, or answered on another device
+        if (status == GroupStatus.Incoming && (ended || roster[me]?.state == "joined")) {   // over, or answered on another device
+            if (roster[me]?.state in setOf("invited", "ringing", "missed")) noteMissed(id)
+            finish()
+            return false
+        }
         if (ended && status == GroupStatus.InCall) {
             message = "Everyone left"
             tellServerILeft(id, emptyList())     // the server's list shouldn't show me as still in it
@@ -482,7 +491,7 @@ object GroupCallManager {
             if (saidBye.containsKey(p.userId) && saidBye[p.userId] == p.joinedAt) continue
             val theirs = p.joinedAt ?: Instant.EPOCH
             if (mine.isAfter(theirs) || (mine == theirs && me < p.userId)) offerTo(p.userId)
-            else if (System.currentTimeMillis() - (downSince[p.userId] ?: Long.MAX_VALUE) in 20_000..22_000) say("Couldn't connect to ${names[p.userId]?.name ?: ""}")
+            else if (System.currentTimeMillis() - (downSince[p.userId] ?: Long.MAX_VALUE) in 20_000..22_000) say(t("Couldn't connect to %s", names[p.userId]?.name ?: ""))
         }
         // Alone with nobody ringing → the call is over.
         if (status == GroupStatus.InCall && roster.isNotEmpty() && roster.values.none { it.userId != me && counts(it) }) {

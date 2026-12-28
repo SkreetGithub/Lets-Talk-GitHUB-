@@ -91,7 +91,7 @@ fun GroupPeoplePicker(title: String, max: Int, exclude: Set<String>, onDone: (Li
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Up to $max", fontSize = 12.sp)
+                Text(t("Up to %s", max), fontSize = 12.sp)
                 if (contacts.isEmpty()) Text(t("Add contacts in the Contacts tab first."))
                 contacts.forEach { c ->
                     val on = picked.any { it.id == c.id }
@@ -195,7 +195,7 @@ private fun Tile(tile: GroupTile?, modifier: Modifier) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val mutedIcon = if (isMe) GroupCallManager.muted else tile!!.muted
-                if (mutedIcon) Icon(Icons.Filled.MicOff, "Muted", tint = Color.White, modifier = Modifier.size(14.dp))
+                if (mutedIcon) Icon(Icons.Filled.MicOff, t("Muted"), tint = Color.White, modifier = Modifier.size(14.dp))
                 Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -252,12 +252,12 @@ fun GroupCallScreen() {
         } else Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Group call · ${GroupCallManager.tiles.size + 1}/${GroupCallManager.MAX}",
+                    t("Group call") + " · ${GroupCallManager.tiles.size + 1}/${GroupCallManager.MAX}",
                     color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                 )
-                if (GroupCallManager.videoPausedForBandwidth) Text("Video paused to keep audio clear", color = LT.Orange, fontSize = 12.sp)
+                if (GroupCallManager.videoPausedForBandwidth) Text(t("Video paused to keep audio clear"), color = LT.Orange, fontSize = 12.sp)
             }
-            GroupCallManager.message?.let { Text(it, color = LT.Orange, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+            GroupCallManager.message?.let { Text(t(it), color = LT.Orange, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
 
             // Grid
             val remote = GroupCallManager.tiles.values.toList()
@@ -277,16 +277,16 @@ fun GroupCallScreen() {
 
             // Controls
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Small(if (GroupCallManager.muted) Icons.Filled.MicOff else Icons.Filled.Mic, GroupCallManager.muted, "Mute") { GroupCallManager.toggleMute() }
+                Small(if (GroupCallManager.muted) Icons.Filled.MicOff else Icons.Filled.Mic, GroupCallManager.muted, t("Mute")) { GroupCallManager.toggleMute() }
                 Small(if (GroupCallManager.cameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff, GroupCallManager.cameraOn, t("Video")) {
                     if (GroupCallManager.cameraOn || ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
                         GroupCallManager.toggleCamera()
                     } else cameraPermission.launch(Manifest.permission.CAMERA)
                 }
-                Small(Icons.Filled.Headset, GroupCallManager.audioOnly, "Audio only") { GroupCallManager.toggleAudioOnly() }
+                Small(Icons.Filled.Headset, GroupCallManager.audioOnly, t("Audio only")) { GroupCallManager.toggleAudioOnly() }
                 Small(Icons.AutoMirrored.Filled.VolumeUp, GroupCallManager.speakerOn, t("Speaker Mode")) { GroupCallManager.setSpeaker(!GroupCallManager.speakerOn) }
-                if (remote.size + 1 < GroupCallManager.MAX) Small(Icons.Filled.PersonAdd, false, "Add person") { adding = true }
-                Round(Icons.Filled.CallEnd, LT.Red, "Leave call") { GroupCallManager.leave() }
+                if (remote.size + 1 < GroupCallManager.MAX) Small(Icons.Filled.PersonAdd, false, t("Add person")) { adding = true }
+                Round(Icons.Filled.CallEnd, LT.Red, t("Leave call")) { GroupCallManager.leave() }
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = { GroupTranslation.speakAloud = !GroupTranslation.speakAloud }) {
@@ -298,7 +298,7 @@ fun GroupCallScreen() {
 
     if (adding) {
         GroupPeoplePicker(
-            title = "Add person",
+            title = t("Add person"),
             max = GroupCallManager.MAX - 1 - GroupCallManager.tiles.size,
             exclude = GroupCallManager.tiles.keys,
             onDone = { people -> adding = false; people.forEach { p -> p.userId?.let { GroupCallManager.addPerson(it) } } },

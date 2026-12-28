@@ -1,0 +1,49 @@
+package com.upappllc.lettalk
+
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertNotNull
+
+/** Heads-up first (it goes away by itself), else the notification shade. */
+internal fun tapOnTheNotification(label: String, shot: (String) -> Unit) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val context = instrumentation.targetContext
+    // Android 15 and 16 put an icon and invisible marks inside the text; there the plain word is the description (seen in run 52165545903).
+    val b = if (android.os.Build.VERSION.SDK_INT >= 35) By.desc(java.util.regex.Pattern.compile("(?i)$label"))
+        else By.text(java.util.regex.Pattern.compile("(?is).*\\b$label\\b.*"))
+    if (device.wait(Until.hasObject(b), 3_000) != true) device.openNotification()
+    Thread.sleep(1_500)
+    if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+    val found = device.wait(Until.findObject(b), 10_000)
+    shot("08_notification_$label")
+    if (found != null) {
+        android.util.Log.w("LetTalkDump", "$label: tapped with a finger")
+        (device.findObject(b) ?: found).click()
+        return
+    }
+    // Not found: say what it does find, then do what the button does.
+    val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+    Regex("<node [^>]*>").findAll(dump).map { it.value }.filter { Regex("(?i)(text|content-desc)=\"[^\"]+\"").containsMatchIn(it) || it.contains("action") }
+        .take(60).forEach { android.util.Log.w("LetTalkDump", it.replace(Regex("(checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected|index|NAF)=\"[^\"]*\" ?"), "")) }
+    val n = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.first { it.id == 4202 }.notification
+    @Suppress("DEPRECATION")
+    val action = n.actions?.firstOrNull { it.title.toString().contains(label, true) }?.actionIntent
+        ?: n.extras.getParcelable<android.app.PendingIntent>("android.${label}Intent")
+    assertNotNull("the $label button does something", action)
+    android.util.Log.w("LetTalkDump", "$label: NOT tapped, its own action was sent")
+    val options = if (android.os.Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
+        .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
+    action!!.send(context, 0, null, null, null, null, options)
+    device.executeShellCommand("cmd statusbar collapse")
+}
+
+/** The "Missed call" notifications that are up: name to text. */
+internal fun missedCalls(): List<Pair<String, String>> =
+    InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+        .filter { it.id == 4204 }.map { it.notification.extras.getCharSequence("android.title").toString() to it.notification.extras.getCharSequence("android.text").toString() }
+
+internal fun forgetMissedCalls() = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.app.NotificationManager::class.java)
+    .let { m -> m.activeNotifications.filter { it.id == 4204 }.forEach { m.cancel(it.tag, it.id) } }

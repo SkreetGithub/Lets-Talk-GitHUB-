@@ -223,7 +223,7 @@ object CallManager {
         IncomingCallNotifier.show(call?.otherName ?: "Let Talk", row.isVideo, row.id)
         Telecom.reportIncoming(row.id, call?.otherName ?: "Let Talk", row.isVideo)
         watchCall(row.id)
-        startTimeout(RING_TIMEOUT_MS) { finish(CallStatus.Ended) }
+        startTimeout(RING_TIMEOUT_MS) { noteMissed(); finish(CallStatus.Ended) }
     }
 
     /** Incoming call reported by ReadyService (Realtime) or a notification tap: ring now. */
@@ -793,7 +793,11 @@ object CallManager {
                 val row = runCatching { server.call(callId) }.getOrNull()
                 if (row != null && callId == activeCallId) {
                     when (row.status) {
-                        "rejected", "ended", "missed" -> { finish(CallStatus.Ended); return@launch }
+                        "rejected", "ended", "missed" -> {
+                            if (row.status != "rejected") noteMissed()        // "rejected": I declined on another device
+                            finish(CallStatus.Ended)
+                            return@launch
+                        }
                         "answered" -> {
                             if (status == CallStatus.Initiating) {
                                 status = CallStatus.Connecting
@@ -824,6 +828,12 @@ object CallManager {
     private fun cancelTimeout() {
         timeoutJob?.cancel()
         timeoutJob = null
+    }
+
+    /** The caller gave up, or it rang long enough. Not when I declined, or answered on another device. */
+    private fun noteMissed() {
+        val c = call ?: return
+        if (status == CallStatus.Incoming) IncomingCallNotifier.missed(c.otherName, c.isVideo, c.id)
     }
 
     // ------------------------------------------------------------------ Ringing

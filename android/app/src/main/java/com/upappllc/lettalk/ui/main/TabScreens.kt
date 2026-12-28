@@ -98,6 +98,7 @@ fun RecentsScreen(onCall: StartCall, onMessage: (String) -> Unit) {
 
     LaunchedEffect(Unit) {
         while (true) {
+            com.upappllc.lettalk.call.IncomingCallNotifier.clearMissed()
             runCatching { Db.calls() }.onSuccess { calls = it; misses = 0 }.onFailure { misses++ }
             delay(5000)
         }
@@ -217,7 +218,7 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
     Column(Modifier.fillMaxSize()) {
         LargeTitle(t("Contacts")) {
             if (onGroupCall != null) {
-                IconButton(onClick = { pickGroup = true }, modifier = Modifier.tourTarget("group")) { Icon(Icons.Filled.Groups, "New group call", tint = LT.Green) }
+                IconButton(onClick = { pickGroup = true }, modifier = Modifier.tourTarget("group")) { Icon(Icons.Filled.Groups, t("New group call"), tint = LT.Green) }
             }
             IconButton(onClick = onAdd) { Icon(Icons.Filled.PersonAdd, t("Add Contact"), tint = LT.Green) }
         }
@@ -278,5 +279,5 @@ fun ContactsScreen(onAdd: () -> Unit, onMessage: (String) -> Unit, onCall: Start
 
 @Composable
 private fun GroupPickerHost(show: Boolean, onDone: (List<String>) -> Unit, onCancel: () -> Unit) {
-    if (show) com.upappllc.lettalk.ui.call.GroupPeoplePicker("New group call", 3, emptySet(), { people -> onDone(people.mapNotNull { it.userId }) }, onCancel)
+    if (show) com.upappllc.lettalk.ui.call.GroupPeoplePicker(t("New group call"), 3, emptySet(), { people -> onDone(people.mapNotNull { it.userId }) }, onCancel)
 }

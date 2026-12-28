@@ -14,7 +14,7 @@ import android.widget.Toast
 fun openSafely(context: Context, open: () -> Unit) {
     runCatching(open).onFailure {
         Log.w("LetTalk", "nothing on this phone can open this", it)
-        Toast.makeText(context, "No app on this phone can open this.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, t("No app on this phone can open this."), Toast.LENGTH_LONG).show()
     }
 }
 

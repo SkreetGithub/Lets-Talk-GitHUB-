@@ -228,6 +228,7 @@ class GroupCallRealTest {
         device.waitForIdle()
         Thread.sleep(1500)
         until("the last call to be over", 10) { status() == GroupStatus.Idle }
+        forgetMissedCalls()
     }
 
     @After
@@ -236,6 +237,7 @@ class GroupCallRealTest {
         ui { app.leave(); app.stopWatchingIncoming() }
         people.forEach { it.stop() }
         Thread.sleep(2000)
+        forgetMissedCalls()
         ui {
             app.server = GroupSignaling
             app.problem = null
@@ -341,6 +343,46 @@ class GroupCallRealTest {
         a.leave(); b.leave()
         until("stops ringing when nobody is there any more", 8) { status() == GroupStatus.Idle }
         until("counted as missed") { world.state(id, me) == "missed" }
+    }
+
+    private fun notification(id: Int) = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.any { it.id == id }
+
+    /** Let Talk is in the background: Decline and Answer on the notification, the call goes on after leaving the app, and a missed one is noted. */
+    @Test
+    fun groupCallInTheBackground() {
+        val a = Person(ana); val b = Person(ben)
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        val id = a.host(listOf(me, ben))
+        b.join(id)
+        ui { app.startWatchingIncoming() }
+        until("ringing with a notification") { status() == GroupStatus.Incoming && notification(4202) }
+        tapOnTheNotification("decline") { shot("09_$it") }
+        until("declined") { world.state(id, me) == "declined" && status() == GroupStatus.Idle }
+        until("the notification is gone", 5) { !notification(4202) }
+        assertFalse("the app stayed closed", com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground)
+        assertEquals("declined is not missed", emptyList<Any>(), missedCalls())
+        device.pressHome()
+
+        a.invite(me)
+        until("ringing again with a notification") { status() == GroupStatus.Incoming && notification(4202) }
+        tapOnTheNotification("answer") { shot("09_$it") }
+        assertTalking(a); assertTalking(b)
+        until("the ringing notification is gone", 5) { !notification(4202) }
+
+        device.pressHome()
+        until("the 'in a call' notification", 5) { notification(4201) }
+        Thread.sleep(8000)
+        assertTalking(a); assertTalking(b)
+        ui { app.leave() }
+        until("over") { status() == GroupStatus.Idle && world.state(id, me) == "left" }
+        until("no notification left", 5) { !notification(4201) && !notification(4202) }
+
+        a.invite(me)
+        until("ringing once more") { status() == GroupStatus.Incoming && notification(4202) }
+        a.leave(); b.leave()
+        until("stops ringing") { status() == GroupStatus.Idle && !notification(4202) }
+        until("a missed call from Ana", 5) { missedCalls() == listOf("Ana Ruiz" to "Missed Call · Audio") }
     }
 
     @Test

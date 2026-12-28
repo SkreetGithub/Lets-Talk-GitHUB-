@@ -93,7 +93,7 @@ class ReadyService : Service() {
         val n: Notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Let Talk")
-            .setContentText("Ready for calls")
+            .setContentText(t("Ready for calls"))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setContentIntent(open)

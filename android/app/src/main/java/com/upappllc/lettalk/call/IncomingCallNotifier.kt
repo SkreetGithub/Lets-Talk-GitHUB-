@@ -31,6 +31,8 @@ import com.upappllc.lettalk.ui.t
 object IncomingCallNotifier {
     private const val CHANNEL = "lettalk_incoming"
     private const val ID = 4202
+    private const val MISSED_CHANNEL = "lettalk_missed"
+    private const val MISSED_ID = 4204
     private lateinit var appContext: Context
 
     fun init(context: Context) {
@@ -80,6 +82,44 @@ object IncomingCallNotifier {
             .build()
         runCatching { NotificationManagerCompat.from(appContext).notify(ID, notification) }
     }
+
+    /**
+     * It rang and nobody answered: stays until it is tapped, swiped away or the Calls tab is opened.
+     * Also while Let Talk is on the screen: on a locked phone ringing opens Let Talk by itself, and nobody may have been looking.
+     */
+    fun missed(callerName: String, video: Boolean, callId: String) {
+        if (!AppState.notifyCalls) return
+        if (Build.VERSION.SDK_INT >= 26) appContext.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(MISSED_CHANNEL, t("Missed Call"), NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(
+            appContext, 4,
+            Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("open_calls", true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(appContext, MISSED_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(callerName.ifBlank { "Let Talk" })
+            .setContentText(t("Missed Call") + " · " + t(if (video) "Video" else "Audio"))
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        // Without the notification permission Android shows nothing; the call is still in the list.
+        runCatching { NotificationManagerCompat.from(appContext).notify(callId, MISSED_ID, n) }
+    }
+
+    /** The Calls tab is on the screen: they have been seen. Not while Let Talk is in the background or the phone is locked. */
+    fun clearMissed() {
+        if (!appInForeground || appContext.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        runCatching {
+            val manager = appContext.getSystemService(NotificationManager::class.java)
+            manager.activeNotifications.filter { it.id == MISSED_ID }.forEach { manager.cancel(it.tag, it.id) }
+        }
+    }
+
+    /** Android 14 and newer can keep a call from filling the locked screen; then it is only a banner. */
+    fun fullScreenAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
     fun cancel() {
         runCatching { NotificationManagerCompat.from(appContext).cancel(ID) }

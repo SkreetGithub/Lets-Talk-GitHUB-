@@ -469,7 +469,21 @@ Added, result in the newest run:
 - The log counts Let Talk's own crashes and freezes during the app tests.
 - ML Kit answers filled in, deletion page text (`play/DELETE_ACCOUNT_PAGE_DRAFT.html`, not online), contact email as on the live site.
 
-Not covered: on Android 14 and newer the app doesn't check whether Android allows the full-screen call (`canUseFullScreenIntent`). If it doesn't, the call shows as a banner only.
+## Missed calls, full-screen calls, group calls in the background (Dec 28, 2026, run 15)
+
+Store pictures: the six in `play/graphics/phone-*.png` come from run 52351347189, looked at one by one (clock 10:00, no group call button, no "no internet" mark).
+Sign Up with the terms looked at on Android 11 and 16: nothing cut off.
+
+Written after that, **NOT CONFIRMED until the newest run**:
+
+| What | Test |
+|---|---|
+| **A missed call left no trace** unless the Calls tab was opened. Now a notification with the name; tapping it opens Calls. Not when I declined or answered on another phone, and not with Calls notifications off | `missedCallLeavesANotification`, `missedCallOpensTheCallsTab` |
+| Full-screen calls: on Android 14 and newer that switch can be off, and then a call is only a small banner. Audio & Video now says so and leads to Android's switch | `fullScreenCallsNotAllowed` |
+| Group call with Let Talk in the background: Decline and Answer on the notification, the call goes on after leaving the app, a missed one is noted | `groupCallInTheBackground` |
+| Fixed: after a very quick answer or decline, Android's call system could put the ringing notification of a group call back up (found by reading the code, not seen) | none |
+| Message notification in my language, the original when that fails, nothing sent out before I agreed | `messageNotificationInMyLanguage` |
+| The "Always ready for calls" question and page, and every text in group calls, were English in all 12 languages. Translated, not read by native speakers | only the English ones are used in tests |
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 

@@ -103,6 +103,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.upappllc.lettalk.call.VideoQuality
+import com.upappllc.lettalk.call.IncomingCallNotifier
 import com.upappllc.lettalk.call.VoicePlayer
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.group.GroupSignaling
@@ -617,16 +618,12 @@ private fun AudioPage(onBack: () -> Unit) {
             ToggleRow(t("Mirror Front Camera"), AppState.mirrorFrontCamera) { account.save("video", "mirrorFrontCamera", it) }
         }
         SettingsGroup(t("Calls")) {
-            ToggleRow("Always ready for calls", AppState.alwaysReady) { on ->
+            ToggleRow(t("Always ready for calls"), AppState.alwaysReady) { on ->
                 AppState.changeAlwaysReady(on)
                 if (on) ReadyService.start(context) else ReadyService.stop(context)
             }
         }
-        Footnote(
-            "Keeps a small \"Ready for calls\" notification so your phone rings even when Let Talk is closed. " +
-                "Uses a little battery. Some phones (for example Xiaomi or Samsung) may still stop it: allow Let Talk " +
-                "to run in the background in the phone's battery settings."
-        )
+        Footnote(t("Keeps a small notification so your phone rings even when Let Talk is closed. Uses a little battery. Some phones (for example Xiaomi or Samsung) may still stop it: allow Let Talk to run in the background in the phone's battery settings."))
         if (AppState.alwaysReady && !ReadyService.isIgnoringBatteryOptimizations(context)) {
             TextButton(onClick = {
                 runCatching {
@@ -634,7 +631,16 @@ private fun AudioPage(onBack: () -> Unit) {
                         Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
                     )
                 }
-            }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("Allow background use") }
+            }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Allow background use")) }
+        }
+        // Android 14 and newer: whether a call may fill the locked screen is the phone's own switch, and it can be off.
+        var fullScreen by remember { mutableStateOf(IncomingCallNotifier.fullScreenAllowed(context)) }
+        val back = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { fullScreen = IncomingCallNotifier.fullScreenAllowed(context) }
+        if (!fullScreen) {
+            Footnote(t("This phone only shows a small banner for calls while it is locked or Let Talk is closed. Allow full-screen notifications to see who is calling."))
+            TextButton(onClick = {
+                openSafely(context) { back.launch(Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", android.net.Uri.parse("package:" + context.packageName))) }
+            }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("Allow full-screen calls")) }
         }
     }
 }

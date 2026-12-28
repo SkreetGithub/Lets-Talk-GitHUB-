@@ -363,7 +363,7 @@ fun CallScreen() {
                         }
                         RoundControl(Icons.AutoMirrored.Filled.VolumeUp, CallManager.speakerOn, t("Speaker Mode")) { CallManager.toggleSpeaker() }
                         if (CallManager.videoOn) RoundControl(Icons.Filled.Cameraswitch, false, "Flip") { CallManager.switchCamera() }
-                        if (GroupFlag.enabled && connected) RoundControl(Icons.Filled.PersonAdd, false, "Add person") { addingPerson = true }
+                        if (GroupFlag.enabled && connected) RoundControl(Icons.Filled.PersonAdd, false, t("Add person")) { addingPerson = true }
                     }
                     Spacer(Modifier.height(26.dp))
                 }
@@ -380,7 +380,7 @@ fun CallScreen() {
         }
     }
     if (addingPerson) {
-        GroupPeoplePicker("Add person", 1, setOf(call.otherId), { people ->
+        GroupPeoplePicker(t("Add person"), 1, setOf(call.otherId), { people ->
             addingPerson = false
             people.firstOrNull()?.let { p -> p.userId?.let { GroupCallManager.upgradeFromOneToOne(it, p.name) } }
         }, { addingPerson = false })

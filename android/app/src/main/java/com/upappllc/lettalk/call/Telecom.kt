@@ -17,6 +17,7 @@ import android.telecom.VideoProfile
 import android.util.Log
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
+import com.upappllc.lettalk.group.GroupStatus
 
 /**
  * Android's own call system (Telecom, "self-managed" ConnectionService): Let Talk calls are real
@@ -119,6 +120,7 @@ class LetTalkConnection(val callId: String) : Connection() {
 
     /** Self-managed apps show their own ringing UI: our full-screen call notification. */
     override fun onShowIncomingCallUi() {
+        if (group && (GroupCallManager.status != GroupStatus.Incoming || "group:${GroupCallManager.callId}" != callId)) return      // the same for a group call
         if (group) { IncomingCallNotifier.show(GroupCallManager.hostName, GroupCallManager.kind == "video", callId); return }
         val c = CallManager.call ?: return
         if (c.id != callId || CallManager.status != CallStatus.Incoming) return     // answered or over before Android got here

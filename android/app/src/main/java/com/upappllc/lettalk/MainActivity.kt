@@ -103,6 +103,8 @@ object AuthCallback {
     var pending by mutableStateOf<Uri?>(null)
     /** A message notification was tapped: open the chat with this user. */
     var openChat by mutableStateOf<String?>(null)
+    /** A missed call notification was tapped: show the Calls tab. */
+    var openCalls by mutableStateOf(false)
 }
 
 class MainActivity : ComponentActivity() {
@@ -132,6 +134,7 @@ class MainActivity : ComponentActivity() {
         // Demo mode (emulator tests / showing the app without a server): only with this launch extra.
         if (BuildConfig.DEMO_ALLOWED && intent?.getBooleanExtra("lettalk_demo", false) == true) Demo.enable(applicationContext)
         intent?.getStringExtra("open_chat")?.let { AuthCallback.openChat = it }
+        if (intent?.getBooleanExtra("open_calls", false) == true) AuthCallback.openCalls = true
         val data = intent?.data
         if (data != null && data.scheme == "lettalk" && data.host == "auth-callback") AuthCallback.pending = data
         intent?.getStringExtra("call_id")?.let { if (intent.getBooleanExtra("answer", false)) CallManager.answerRequested = it }
@@ -242,6 +245,11 @@ fun LetTalkApp() {
         if (Supa.session == null) return@LaunchedEffect
         AuthCallback.openChat = null
         nav.navigate(Routes.chat(other))
+    }
+
+    // Back to the tabs from a chat or a page; the tabs then show Calls (right away, or once the app has started).
+    LaunchedEffect(AuthCallback.openCalls) {
+        if (AuthCallback.openCalls) nav.popBackStack(Routes.MAIN, inclusive = false)
     }
 
     // The server ended this sign-in: say so, instead of an app where nothing loads and no call arrives.
@@ -356,6 +364,9 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
         Tab(t("Translator"), Icons.Filled.Translate),
         Tab(t("More"), Icons.Filled.MoreHoriz),
     )
+    LaunchedEffect(AuthCallback.openCalls) {
+        if (AuthCallback.openCalls) { AuthCallback.openCalls = false; selected = 1 }
+    }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val context = LocalContext.current
     var askBattery by remember { mutableStateOf(false) }
@@ -395,8 +406,8 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
     if (askBattery) {
         AlertDialog(
             onDismissRequest = { askBattery = false; AppState.markBatteryAsked() },
-            title = { Text("Always ready for calls") },
-            text = { Text("So your phone rings even when Let Talk is closed, allow Let Talk to run in the background (Android will ask to stop optimising its battery use). You can turn this off in Settings.") },
+            title = { Text(t("Always ready for calls")) },
+            text = { Text(t("So your phone rings even when Let Talk is closed, allow Let Talk to run in the background (Android will ask to stop optimising its battery use). You can turn this off in Settings.")) },
             confirmButton = {
                 TextButton(onClick = {
                     askBattery = false

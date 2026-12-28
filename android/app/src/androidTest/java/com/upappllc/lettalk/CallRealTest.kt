@@ -114,6 +114,7 @@ class CallRealTest {
         device.waitForIdle()
         Thread.sleep(1500)
         until("the last call to be over", 10) { status() == CallStatus.Idle }
+        forgetMissedCalls()
     }
 
     @After
@@ -123,6 +124,7 @@ class CallRealTest {
         ui { app.hangUp() }
         her.stop()
         Thread.sleep(2000)
+        forgetMissedCalls()
         ui {
             app.stopWatchingIncoming()
             app.server = Signaling
@@ -325,37 +327,6 @@ class CallRealTest {
         until("the server knows") { world.status(id) == "ended" }
     }
 
-    /** Heads-up first (it goes away by itself), else the notification shade. */
-    private fun onTheNotification(label: String) {
-        // Android 15 and 16 put an icon and invisible marks inside the text; there the plain word is the description (seen in run 52165545903).
-        val b = if (android.os.Build.VERSION.SDK_INT >= 35) By.desc(java.util.regex.Pattern.compile("(?i)$label"))
-            else By.text(java.util.regex.Pattern.compile("(?is).*\\b$label\\b.*"))
-        if (device.wait(Until.hasObject(b), 3_000) != true) device.openNotification()
-        Thread.sleep(1_500)
-        if (android.os.Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
-        val found = device.wait(Until.findObject(b), 10_000)
-        shot("08_notification_$label")
-        if (found != null) {
-            android.util.Log.w("LetTalkDump", "$label: tapped with a finger")
-            (device.findObject(b) ?: found).click()
-            return
-        }
-        // Not found: say what it does find, then do what the button does.
-        val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
-        Regex("<node [^>]*>").findAll(dump).map { it.value }.filter { Regex("(?i)(text|content-desc)=\"[^\"]+\"").containsMatchIn(it) || it.contains("action") }
-            .take(60).forEach { android.util.Log.w("LetTalkDump", it.replace(Regex("(checkable|checked|clickable|enabled|focusable|focused|scrollable|long-clickable|password|selected|index|NAF)=\"[^\"]*\" ?"), "")) }
-        val n = context.getSystemService(android.app.NotificationManager::class.java).activeNotifications.first { it.id == 4202 }.notification
-        @Suppress("DEPRECATION")
-        val action = n.actions?.firstOrNull { it.title.toString().contains(label, true) }?.actionIntent
-            ?: n.extras.getParcelable<android.app.PendingIntent>("android.${label}Intent")
-        assertNotNull("the $label button does something", action)
-        android.util.Log.w("LetTalkDump", "$label: NOT tapped, its own action was sent")
-        val options = if (android.os.Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
-            .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle() else null
-        action!!.send(context, 0, null, null, null, null, options)
-        device.executeShellCommand("cmd statusbar collapse")
-    }
-
     /** Decline works without opening the app; Answer opens the call and answers it. */
     @Test
     fun answerAndDeclineOnTheNotification() {
@@ -363,20 +334,40 @@ class CallRealTest {
         Thread.sleep(2500)
         val first = her.call(me)
         until("ringing with a notification") { status() == CallStatus.Incoming && notification(4202) }
-        onTheNotification("decline")
+        tapOnTheNotification("decline") { shot(it) }
         until("declined") { world.status(first) == "rejected" && status() == CallStatus.Idle }
         until("the notification is gone", 5) { !notification(4202) }
         assertFalse("the app stayed closed", com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground)
+        assertEquals("declined is not missed", emptyList<Any>(), missedCalls())
         her.vanish()
         device.pressHome()
 
         val second = her.call(me)
         until("ringing with a notification") { status() == CallStatus.Incoming && notification(4202) }
-        onTheNotification("answer")
+        tapOnTheNotification("answer") { shot(it) }
         assertTalking()
         assertEquals("answered", world.status(second))
         tap("End call")
         until("closed") { status() == CallStatus.Idle }
+    }
+
+    /** She gives up while it rings and Let Talk is not open: her name stays as a missed call. Not when I answered on another phone. */
+    @Test
+    fun missedCallLeavesANotification() {
+        device.pressHome()
+        Thread.sleep(2500)
+        val first = her.call(me)
+        until("ringing") { status() == CallStatus.Incoming && notification(4202) }
+        world.client(me).let { other -> kotlinx.coroutines.runBlocking { other.answer(first, false) } }      // my other phone
+        until("stops ringing here") { status() == CallStatus.Idle && !notification(4202) }
+        assertEquals("answered elsewhere is not missed", emptyList<Any>(), missedCalls())
+        her.vanish()
+
+        her.call(me)
+        until("ringing") { status() == CallStatus.Incoming && notification(4202) }
+        her.hangUp()
+        until("stops ringing") { status() == CallStatus.Idle && !notification(4202) }
+        until("a missed call from Ana", 5) { missedCalls() == listOf("Ana Ruiz" to "Missed Call · Audio") }
     }
 
     /** Ringtone and vibration, each only when wanted; with call notifications off the phone stays quiet until I open Let Talk. */
