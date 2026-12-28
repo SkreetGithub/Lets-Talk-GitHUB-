@@ -45,11 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -120,6 +122,12 @@ class MainActivity : ComponentActivity() {
         // Only a fresh start: after turning the phone or changing the language Android hands over the old one again
         // (the Google code would be used twice, a chat from a notification would open again).
         if (savedInstanceState == null) handleIntent(intent)
+        // Calls ring over the lock screen, everything else stays behind it. Not from the drawn screen (LaunchedEffect): that stands
+        // still while Let Talk is in the background, so a locked phone didn't show the call, and after a call that ended with the
+        // screen off, the chats could be seen for a moment without unlocking.
+        lifecycleScope.launch {
+            snapshotFlow { CallManager.status != CallStatus.Idle || GroupCallManager.status != GroupStatus.Idle }.collect { showOverLockScreen(it) }
+        }
         setContent {
             LetTalkTheme { LetTalkApp() }
         }
@@ -148,7 +156,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Show the call screen over the lock screen while a call rings or runs. */
-    fun showOverLockScreen(on: Boolean) {
+    private fun showOverLockScreen(on: Boolean) {
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(on)
             setTurnScreenOn(on)
@@ -262,11 +270,6 @@ fun LetTalkApp() {
         AppState.signedOut()
         googleError = t("You were signed out. Please sign in again.")
         nav.goTo(Routes.SIGN_IN)
-    }
-
-    // Calls ring over the lock screen.
-    LaunchedEffect(CallManager.status, GroupCallManager.status) {
-        (context as? MainActivity)?.showOverLockScreen(CallManager.status != CallStatus.Idle || GroupCallManager.status != GroupStatus.Idle)
     }
 
     Box(Modifier.fillMaxSize()) {

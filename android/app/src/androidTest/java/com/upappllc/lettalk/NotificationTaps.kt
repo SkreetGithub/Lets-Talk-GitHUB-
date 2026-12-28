@@ -47,3 +47,39 @@ internal fun missedCalls(): List<Pair<String, String>> =
 
 internal fun forgetMissedCalls() = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.app.NotificationManager::class.java)
     .let { m -> m.activeNotifications.filter { it.id == 4204 }.forEach { m.cancel(it.tag, it.id) } }
+
+/** A phone locked with a PIN and its screen off, Let Talk in the background. Always unlocked again: every other test needs that. */
+internal fun onALockedPhone(until: (String, () -> Boolean) -> Unit, test: (android.app.KeyguardManager) -> Unit) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val keys = instrumentation.targetContext.getSystemService(android.app.KeyguardManager::class.java)
+    fun say(command: String) = android.util.Log.w("LetTalkDump", "$command: " + device.executeShellCommand(command).trim())
+    try {
+        say("locksettings set-pin 1234")
+        until("the phone has a PIN") { keys.isDeviceSecure }
+        device.pressHome()
+        until("Let Talk is in the background") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground }
+        device.sleep()
+        until("locked, screen off") { !device.isScreenOn && keys.isDeviceLocked }
+        test(keys)
+    } finally {
+        say("locksettings clear --old 1234")
+        device.wakeUp()
+        say("wm dismiss-keyguard")
+        val end = System.currentTimeMillis() + 15_000
+        while (keys.isKeyguardLocked && System.currentTimeMillis() < end) Thread.sleep(200)
+        android.util.Log.w("LetTalkDump", "unlocked again: secure=${keys.isDeviceSecure} locked=${keys.isKeyguardLocked}")
+        device.pressHome()
+    }
+}
+
+/** The screen is switched on: Let Talk must not be seen, not even for a moment. */
+internal fun wakeUpAndLetTalkStaysHidden() {
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    device.wakeUp()
+    val end = System.currentTimeMillis() + 3_000
+    while (System.currentTimeMillis() < end) {
+        org.junit.Assert.assertFalse("Let Talk over the lock screen without a call", com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground)
+        Thread.sleep(20)
+    }
+}

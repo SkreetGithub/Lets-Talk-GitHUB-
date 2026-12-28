@@ -436,4 +436,38 @@ class CallRealTest {
         until("no notification left", 5) { !notification(4201) && !notification(4202) }
         assertTrue(world.status(id) == "ended")
     }
+
+    /** Locked with a PIN, screen off: the call lights up the screen, can be answered without the PIN, and nothing else of Let Talk shows. */
+    @Test
+    fun ringsOnALockedPhone() = onALockedPhone({ what, check -> until(what, check = check) }) { keys ->
+        val front = com.upappllc.lettalk.call.IncomingCallNotifier
+        val first = her.call(me)
+        until("the call on the locked screen") { status() == CallStatus.Incoming && device.isScreenOn && front.appInForeground }
+        assertTrue("still locked", keys.isDeviceLocked)
+        shot("09_ringing_locked")
+        tap("Answer")
+        assertTalking()
+        assertEquals("answered", world.status(first))
+        assertTrue("answered without unlocking", keys.isDeviceLocked)
+        shot("10_connected_locked")
+        device.sleep()
+        until("screen off") { !device.isScreenOn }
+        assertTalking()                                          // the call goes on in the pocket
+        her.hangUp()
+        until("closed", 6) { status() == CallStatus.Idle }
+        Thread.sleep(1_000)
+        wakeUpAndLetTalkStaysHidden()
+        her.vanish()
+
+        device.sleep()
+        until("screen off") { !device.isScreenOn }
+        her.call(me)
+        until("the second call on the locked screen") { status() == CallStatus.Incoming && device.isScreenOn && front.appInForeground }
+        her.hangUp()
+        until("stops ringing") { status() == CallStatus.Idle }
+        until("the lock screen is back") { !front.appInForeground }
+        assertTrue("still locked", keys.isDeviceLocked)
+        assertEquals("she is not forgotten", listOf("Ana Ruiz" to "Missed Call · Audio"), missedCalls())
+        shot("11_missed_locked")
+    }
 }

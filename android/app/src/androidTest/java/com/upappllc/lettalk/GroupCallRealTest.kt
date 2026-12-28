@@ -6,7 +6,9 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.call.CallStatus
 import com.upappllc.lettalk.call.Signaling
@@ -28,6 +30,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -383,6 +386,31 @@ class GroupCallRealTest {
         a.leave(); b.leave()
         until("stops ringing") { status() == GroupStatus.Idle && !notification(4202) }
         until("a missed call from Ana", 5) { missedCalls() == listOf("Ana Ruiz" to "Missed Call · Audio") }
+    }
+
+    /** Locked with a PIN, screen off: a group call lights up the screen and can be answered; after it only the lock screen is left. */
+    @Test
+    fun groupCallOnALockedPhone() = onALockedPhone({ what, check -> until(what, check = check) }) { keys ->
+        val front = com.upappllc.lettalk.call.IncomingCallNotifier
+        val a = Person(ana)
+        val id = a.host(listOf(me))
+        ui { app.startWatchingIncoming() }
+        until("the group call on the locked screen") { status() == GroupStatus.Incoming && device.isScreenOn && front.appInForeground }
+        assertTrue("still locked", keys.isDeviceLocked)
+        shot("10_ringing_locked")
+        val answer = device.wait(Until.findObject(By.desc("Answer")), 8_000) ?: device.findObject(By.text("Answer"))
+        assertNotNull("Answer", answer)
+        answer.click()
+        assertTalking(a)
+        assertTrue("answered without unlocking", keys.isDeviceLocked)
+        shot("11_in_call_locked")
+        device.sleep()
+        until("screen off") { !device.isScreenOn }
+        a.leave()
+        ui { app.leave() }
+        until("over") { status() == GroupStatus.Idle && world.state(id, me) == "left" }
+        Thread.sleep(1_000)
+        wakeUpAndLetTalkStaysHidden()
     }
 
     @Test

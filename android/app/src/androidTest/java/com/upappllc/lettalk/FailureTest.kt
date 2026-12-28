@@ -891,7 +891,11 @@ class FailureTest {
     @Test
     fun fullScreenCallsNotAllowed() {
         if (Build.VERSION.SDK_INT < 34) return           // older phones have no such switch
-        fun allow(on: Boolean) = device.executeShellCommand("cmd appops set ${context.packageName} USE_FULL_SCREEN_INTENT ${if (on) "default" else "deny"}")
+        // "--uid": that is what Android's own switch sets, and it wins over the value for the package (run 52383080434 set only that one).
+        fun allow(on: Boolean) {
+            val said = device.executeShellCommand("cmd appops set --uid ${context.packageName} USE_FULL_SCREEN_INTENT ${if (on) "allow" else "deny"}")
+            android.util.Log.w("LetTalkDump", "full screen $on: $said" + device.executeShellCommand("cmd appops get ${context.packageName} USE_FULL_SCREEN_INTENT").replace('\n', ' '))
+        }
         val allowed = { com.upappllc.lettalk.call.IncomingCallNotifier.fullScreenAllowed(context) }
         val asked = CopyOnWriteArrayList<Intent>()
         val monitor = outside { i -> if (i.action == "android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT") { asked += i; Intent() } else null }
