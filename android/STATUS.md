@@ -461,7 +461,7 @@ Found and changed after that run, **NOT CONFIRMED until the newest run**:
 Run **52351347189** (commit ebaf6b1) confirmed run 13's open points: 63 of 63 tests and "Don't allow" 2 of 2 on all three phones, whole journey 5 of 5, store code PASS on both
 Android 16 phones, `STORE CODE SCAN TEXT: PASS`. The store file in it is **unsigned** and has **no server key**, so it can't be used yet.
 
-Added, result in the newest run:
+Added, **confirmed in run 52375941396** (commit 9807078): update PASS, 63 of 63 tests, 0 crashes and 0 freezes on all three phones, store code PASS on both Android 16 phones, whole journey PASS, no advertising ID permission:
 - **Update test** (`ci/update-check.sh`): a Dec 28 version is installed, set to Spanish, and the new one goes over it. Must open, keep language and settings, not crash. Log: `UPDATE CHECK`.
   It does not cover staying signed in.
 - **No signed store file without the server key**: such a file could reach Google and nobody could sign in.
