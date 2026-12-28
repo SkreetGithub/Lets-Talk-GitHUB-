@@ -68,6 +68,9 @@ Upsert into `group_call_devices`: `device_id` (random UUID kept in app storage),
 `platform`, `app_version`, and on iOS the **PushKit token of this install** in `voip_token`
 (Android: its own wake-up token in `push_token`; web: neither). Delete the row on sign-out.
 
+iPhone and Android should do this with `register_group_call_device` (`webapp/server-changes/NOT_APPLIED_09e_group_calls_shared_phone.sql`)
+instead of a direct upsert, so a phone always belongs to whoever is signed in now.
+
 ---
 
 ## 2. Lifecycle

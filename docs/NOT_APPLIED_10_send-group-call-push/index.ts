@@ -10,6 +10,7 @@
 // match it to a 1-on-1 `calls` row.
 //
 // Needs NOT_APPLIED_09_group_calls.sql and webapp/server-changes/NOT_APPLIED_09d_group_calls_ring_once.sql first.
+// The apps list a phone with NOT_APPLIED_09e_group_calls_shared_phone.sql.
 // Tested by webapp/scripts/group-push.mjs (real Deno, throwaway database, pretend Apple server).
 //
 // Secrets: the same APNs secrets as send-voip-push (APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID,
@@ -22,7 +23,8 @@ const INVITE_MAX_AGE_MS = 45_000;
 const APPLE_TIMEOUT_MS = 8_000;
 
 type Device = { device_id: string; user_id: string; platform: "ios" | "android" | "web"; voip_token: string | null; push_token: string | null };
-type Result = { user_id: string; device_id: string; platform: string; sent: boolean; reason?: string; status?: number };
+// No device_id here: this goes back to the caller, and a phone's id is what lets it be registered (NOT_APPLIED_09e).
+type Result = { user_id: string; platform: string; sent: boolean; reason?: string; status?: number };
 type Member = { user_id: string; state: string; invited_at: string; invited_by: string | null; pushed_at: string | null };
 type CalleeSettings = { privacy?: { allowCalls?: boolean }; notifications?: { calls?: boolean; push?: boolean } };
 type ProfileRow = { id: string; name: string; settings: CalleeSettings | null };
@@ -70,7 +72,7 @@ Deno.serve(async (req: Request) => {
     const renew = () => (renewed ??= providerToken(admin, p8, keyId, teamId, true));
 
     const ringPhone = async (d: Device, voipToken: string, payload: unknown): Promise<Result> => {
-      const base = { user_id: d.user_id, device_id: d.device_id, platform: "ios" };
+      const base = { user_id: d.user_id, platform: "ios" };
       try {
         let r = await apns(voipToken, await token(), payload, primaryHost());
         if (r.status === 403 && r.reason.includes("ExpiredProviderToken")) r = await apns(voipToken, await renew(), payload, primaryHost());
@@ -90,7 +92,7 @@ Deno.serve(async (req: Request) => {
     };
 
     const ringPerson = async (m: Member): Promise<Result[]> => {
-      const target = m.user_id, no = (reason: string): Result[] => [{ user_id: target, device_id: "-", platform: "-", sent: false, reason }];
+      const target = m.user_id, no = (reason: string): Result[] => [{ user_id: target, platform: "-", sent: false, reason }];
       // Same checks as send-voip-push: not blocked (either way) and the callee's own settings. If a check can't be read, don't ring.
       const blocks = must(await admin.from("blocks").select("blocker_id, blocked_id").in("blocker_id", [me, target]).in("blocked_id", [me, target])) as { blocker_id: string; blocked_id: string }[];
       if (blocks.some((b) => b.blocker_id !== b.blocked_id)) return no("blocked");
@@ -101,7 +103,7 @@ Deno.serve(async (req: Request) => {
       const devices = must(await admin.from("group_call_devices").select("device_id, user_id, platform, voip_token, push_token").eq("user_id", target)) as Device[];
       const results: Result[] = [], phones = new Map<string, Device>();
       for (const d of devices) {
-        const skip = (reason: string) => results.push({ user_id: target, device_id: d.device_id, platform: d.platform, sent: false, reason });
+        const skip = (reason: string) => results.push({ user_id: target, platform: d.platform, sent: false, reason });
         if (d.platform === "ios") {
           if (!d.voip_token) skip("no voip token");
           else if (!configured) skip("apns not configured");
@@ -155,7 +157,7 @@ Deno.serve(async (req: Request) => {
     // Everyone at the same time, and one person's trouble never stops the others.
     const results = (await Promise.all(targets.map((m) => ringPerson(m).catch((e): Result[] => {
       console.log(`group push call=${call!.id} to=${m.user_id} failed: ${(e as Error)?.message}`);
-      return [{ user_id: m.user_id, device_id: "-", platform: "-", sent: false, reason: "server error" }];
+      return [{ user_id: m.user_id, platform: "-", sent: false, reason: "server error" }];
     })))).flat();
 
     return json({ sent: results.some((r) => r.sent), results });

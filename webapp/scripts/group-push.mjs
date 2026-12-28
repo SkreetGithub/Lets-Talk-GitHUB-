@@ -54,7 +54,7 @@ await new Promise((r) => server.listen(0, "127.0.0.1", r)); cleanup.push(() => s
 
 // ---- throwaway database with the group call SQL, and five made-up people
 const sqlFile = (n) => join(repo, "webapp/server-changes", n);
-const files = (process.env.SQL_FILES ?? "NOT_APPLIED_09_group_calls.sql,NOT_APPLIED_09b_group_calls_call_again.sql,NOT_APPLIED_09c_group_calls_two_devices.sql,NOT_APPLIED_09d_group_calls_ring_once.sql").split(",");
+const files = (process.env.SQL_FILES ?? "NOT_APPLIED_09_group_calls.sql,NOT_APPLIED_09b_group_calls_call_again.sql,NOT_APPLIED_09c_group_calls_two_devices.sql,NOT_APPLIED_09d_group_calls_ring_once.sql,NOT_APPLIED_09e_group_calls_shared_phone.sql").split(",");
 const s = await startServer({ extraSql: files.map(sqlFile) }); cleanup.push(() => s.stop());
 async function person(name) {
   const c = createClient(s.url, s.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -191,7 +191,51 @@ try {
     same((await ring(ana, crypto.randomUUID())).sent, false, "unknown call"); await state(ana, id, "left"); same((await ring(ana, id)).status, 403, "after leaving");
     await s.sql("update group_calls set ended_at=now()"); same((await ring(ana, id)).sent, false, "ended call"); same(apple.got.length, 0, "messages to Apple");
   });
-  await step("The answer never shows a phone's token", async () => { const b = await phone(ben), r = await ring(ana, await call(ana, [ben])); ok(!JSON.stringify(r).includes(b.token) && !fn.log().includes(b.token), "token shown"); });
+  await step("The answer never shows a phone's token or id, whatever happened to that phone", async () => {
+    const b = await phone(ben), c = await phone(cam, "android"), d = await phone(dee); apple.answer.set(d.token, () => "cut"); const r = await ring(ana, await call(ana, [ben, cam, dee]));
+    same(r.results.map((x) => x.user_id).sort(), [ben.id, cam.id, dee.id].sort(), "people in the answer");
+    for (const x of [b, c, d]) ok(!JSON.stringify(r).includes(x.id) && !JSON.stringify(r).includes(x.token) && !fn.log().includes(x.token), "token or id shown");
+  });
+
+  // ---- one phone, several people (NOT_APPLIED_09e): the app registers the phone for whoever is signed in
+  const signIn = async (p, x, more = {}) => rpc(p, "register_group_call_device", { p_device_id: x.id, p_platform: "ios", p_app_version: "2.0", p_voip_token: x.token, ...more });
+  const listed = () => s.sql("select device_id, user_id, voip_token from group_call_devices order by device_id");
+  const refused = async (run, why, what) => { let m = ""; try { await run(); } catch (e) { m = e.message; } ok(m.includes(why), `${what}: ${m || "was allowed"}`); };
+  const newPhone = () => ({ id: crypto.randomUUID().toUpperCase(), token: tok() });
+  await step("Ben signs out without internet and Cam signs in on that phone: Ben's calls don't ring there, Cam's do", async () => {
+    const x = newPhone(); await signIn(ben, x); await signIn(cam, x);
+    ok(!(await ring(ana, await call(ana, [ben]))).sent, "Ben's call rang on Cam's phone"); same(rang(), [], "phones that rang");
+    ok((await ring(ana, await call(ana, [cam]))).sent, "Cam wasn't rung"); same(rang(), [x.token], "phones that rang"); same(apple.got[0].body.participants, [], "names");
+  });
+  await step("Ben's other phone keeps ringing, and his late sign-out doesn't take the phone from Cam", async () => {
+    const x = newPhone(), own = newPhone(); await signIn(ben, x); await signIn(ben, own); await signIn(cam, x);
+    await ben.c.from("group_call_devices").delete().eq("device_id", x.id); await ring(ana, await call(ana, [ben, cam])); same(rang(), [x.token, own.token].sort(), "phones that rang");
+  });
+  await step("Ben signs in again on that phone: it's his again", async () => {
+    const x = newPhone(); await signIn(ben, x); await signIn(cam, x); await signIn(ben, x); await ring(ana, await call(ana, [ben, cam])); same(apple.got.length, 1, "rings"); same((await listed()).map((d) => d.user_id), [ben.id], "owner");
+  });
+  await step("App removed and installed again (new id, same Apple token), other person: only the newest listing counts", async () => {
+    const x = newPhone(), again = { id: crypto.randomUUID(), token: x.token.toUpperCase() }; await signIn(ben, x); await signIn(cam, again); same((await listed()).map((d) => [d.device_id, d.user_id]), [[again.id, cam.id]], "listed");
+  });
+  await step("Opening the app before Apple gave a token: the same person keeps the old one, a new person doesn't get it", async () => {
+    const x = newPhone(); await signIn(ben, x); await signIn(ben, x, { p_voip_token: null }); same((await listed())[0].voip_token, x.token, "Ben's token");
+    await signIn(cam, x, { p_voip_token: null }); same((await listed()).map((d) => [d.user_id, d.voip_token]), [[cam.id, null]], "after Cam signed in"); await signIn(cam, x); ok((await ring(ana, await call(ana, [cam]))).sent, "Cam isn't rung after the token came");
+  });
+  await step("Two people signing in on one phone ten times at once: one owner, one listing", async () => {
+    const x = newPhone(); await Promise.all(Array.from({ length: 10 }, (_, i) => signIn(i % 2 ? ben : cam, i % 3 ? x : { ...x, id: crypto.randomUUID() }))); same((await listed()).length, 1, "listings");
+  });
+  await step("Nobody can sign up someone else's phone: not signed in, bad id, wrong kind of token, or writing the list directly", async () => {
+    const x = newPhone(), anon = { c: createClient(s.url, s.anonKey, { auth: { persistSession: false } }) }; await signIn(ben, x);
+    await refused(() => signIn(anon, x), "permission denied", "not signed in"); await refused(() => signIn(eve, { ...x, id: "1" }), "bad device id", "bad id"); await refused(() => signIn(eve, { ...x, id: null }), "bad device id", "no id");
+    await refused(() => signIn(eve, newPhone(), { p_platform: "fridge" }), "bad platform", "platform"); await refused(() => signIn(eve, newPhone(), { p_app_version: "" }), "bad app version", "version");
+    await refused(() => signIn(eve, newPhone(), { p_voip_token: "../x" }), "bad token", "token"); await refused(() => signIn(eve, newPhone(), { p_platform: "web" }), "bad token", "Apple token on a computer");
+    same((await eve.c.from("group_call_devices").select("device_id")).data, [], "what Eve can read"); ok((await eve.c.from("group_call_devices").upsert({ device_id: x.id, user_id: eve.id, platform: "ios", app_version: "2.0" })).error, "Eve took the phone by writing the list");
+    same((await listed()).map((d) => [d.device_id, d.user_id]), [[x.id, ben.id]], "listed");
+  });
+  await step("Android and computers can be listed the same way", async () => {
+    const x = newPhone(), y = newPhone(); await signIn(ben, x, { p_platform: "android", p_voip_token: null, p_push_token: "made:up-token" }); await signIn(cam, x, { p_platform: "android", p_voip_token: null, p_push_token: "made:up-token" }); await signIn(dee, y, { p_platform: "web", p_voip_token: null });
+    same((await rpc(ana, "group_calls_supported", { p_user_ids: [ben.id, cam.id, dee.id] })).sort(), [cam.id, dee.id].sort(), "who can take group calls");
+  });
   fn.stop(); fn = await start({ APNS_KEY_P8: "" });
   await step("No Apple key on the server: a calm answer, no crash", async () => { await phone(ben); const r = await ring(ana, await call(ana, [ben])); same([r.status, r.sent, r.results?.[0]?.reason], [200, false, "apns not configured"], "answer"); });
 } finally { for (const f of cleanup.reverse()) await f(); }

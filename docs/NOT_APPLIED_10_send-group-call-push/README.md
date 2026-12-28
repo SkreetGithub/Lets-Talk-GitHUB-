@@ -40,7 +40,9 @@ iPhone's "Ana + 1" is right. Names are cut at 60 characters (Apple refuses messa
 - There is intentionally **no `call_id`** key.
 
 ## Response
-`{ sent: boolean, results: [{ user_id, device_id, platform, sent, status?, reason? }] }`
+`{ sent: boolean, results: [{ user_id, platform, sent, status?, reason? }] }`
+
+No `device_id`: whoever knows a phone's id can register it, so it only appears in the server log.
 
 ## To deploy (after approval)
 ```bash
@@ -53,7 +55,7 @@ dashboard editor). Secrets: the existing `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEA
 `APNS_BUNDLE_ID`, `APNS_ENV` — nothing new.
 
 ## Checked
-`node webapp/scripts/group-push.mjs`: 28 of 28 in Deno 2.9 (`supabase-js` 2.45.4, `jose` 5.9.6) against a
+`node webapp/scripts/group-push.mjs`: 36 of 36 in Deno 2.9 (`supabase-js` 2.45.4, `jose` 5.9.6) against a
 throwaway Postgres and a pretend Apple server over HTTP/2 that checks the pass, topic, push type and size.
 `deno check` and `deno lint` clean. **UNTESTED:** the real Apple server, a real iPhone, a real Supabase project.
 
