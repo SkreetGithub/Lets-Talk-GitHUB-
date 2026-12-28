@@ -68,6 +68,7 @@ import com.upappllc.lettalk.ui.tour.TourOverlay
 import com.upappllc.lettalk.ui.tour.tourTarget
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.ready.ReadyService
 import com.upappllc.lettalk.ready.PushWakeUp
@@ -386,6 +387,9 @@ private fun MainTabs(nav: NavHostController, startCall: StartCall) {
         Db.refreshBlocks()
         Db.syncLanguage(AppState.language)
         Db.setOnline(true)
+        // A chat opened while the server was still answering: this screen is gone, and asking from it closed the app (run 52230444657).
+        // The requests above swallow that they were cancelled, so check here. Coming back to the tabs asks then.
+        ensureActive()
         if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     if (askBattery) {

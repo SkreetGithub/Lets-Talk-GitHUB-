@@ -9,6 +9,8 @@ timeout 1200 adb shell am instrument -w -e class com.upappllc.lettalk.RealServer
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
 adb logcat -d > "$OUT/logcat.txt" || true
 grep -qE "^OK \\([0-9]+ tests?\\)" "$OUT/journey.txt" && ! grep -q "FAILURES!!!" "$OUT/journey.txt" && R=0
+# A crash in native code or in Android itself leaves no Java error: print Android's own crash list and why the app's process ended.
+[ $R = 0 ] || { echo "--- crash list"; adb logcat -d -b crash | tail -60; echo "--- why it ended"; adb shell dumpsys activity exit-info com.upappllc.lettalk 2>/dev/null | head -30; }
 [ $R = 0 ] || grep -E "AndroidRuntime|LetTalkGroup|LetTalkCall" "$OUT/logcat.txt" | tail -80
 bash ci/print-shots.sh "$OUT" journey
 echo "RESULT whole-journey=$([ $R = 0 ] && echo PASS || echo FAIL)"

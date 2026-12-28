@@ -1138,6 +1138,20 @@ class FailureTest {
         assertEquals(1, server.log.count { it == "POST /functions/v1/delete-account 200" })
     }
 
+    /** Slow internet, and I open a chat before the app has finished starting: on Android 13 and newer that closed the app. */
+    @Test
+    fun openingAChatWhileTheAppIsStillStarting() {
+        signedIn()
+        server.slowMs = 1_000
+        open()
+        see("Ana Ruiz").click()
+        see("See you at noon")
+        Thread.sleep(9_000)                                          // everything the start still had to ask
+        type("Still here")
+        until("sent") { sentMessages().contains("Still here") }
+        backToChats()
+    }
+
     /** How bright the page is (0..1), at a spot with nothing on it: the left edge, half way down. */
     private fun brightness(): Float {
         val b = instrumentation.uiAutomation.takeScreenshot() ?: return -1f
