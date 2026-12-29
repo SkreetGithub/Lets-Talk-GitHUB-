@@ -190,7 +190,8 @@ fun CallScreen() {
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // While it rings nothing is connecting yet; the middle of the screen says what is going on.
+                    if (status != CallStatus.Incoming && status != CallStatus.Initiating) Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(if (status == CallStatus.Connected) LT.Green else Color.Gray))
                         Text(
                             " " + t(

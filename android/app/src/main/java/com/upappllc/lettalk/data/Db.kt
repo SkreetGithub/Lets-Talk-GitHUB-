@@ -676,7 +676,8 @@ object Db {
         if (Demo.on) return DemoBackend.translate(text, target)
         val body = JSONObject().put("text", text).put("target", target)
         if (source != null) body.put("source", source)
-        AppState.provider?.let { body.put("provider", it) }
+        // The server lets OpenAI answer with 1,000 tokens at most and cuts the rest off without a word. Longer texts go the default way (Google).
+        if (text.length <= 800) AppState.provider?.let { body.put("provider", it) }
         val r = Supa.function("translate", body)
         return Translation(r.optString("translatedText"), r.str("detectedLanguage"))
     }
