@@ -124,6 +124,10 @@ def written(what, text, seconds):
 http("GET", "/__test/signins-last?seconds=7200")
 ben, chi, ana = person("Ben", 1), person("Chi", 2), person("Ana", 3)
 http("POST", "/rest/v1/blocks", {"blocker_id": ana["id"], "blocked_id": chi["id"]}, ana)
+# The server's own rule already hides what a blocked person writes, so the steps about blocking could never fail (that is why run 21 couldn't
+# prove them). Taken out here, on the throwaway database only: now it is the app that must keep them quiet, as on a server without that rule.
+subprocess.run(["psql", "-q", "-h", "127.0.0.1", "-p", "5499", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
+    'ALTER POLICY "Users can view messages in their chats" ON messages USING (auth.uid()::text IN (sender_id, receiver_id))'], check=True)
 http("GET", "/__test/signins-last?seconds=90")       # from here on: Ana's own sign-in, renewed again and again
 root(); print("Android", sh("getprop ro.build.version.release").strip())
 adb("uninstall", PKG + ".test"); adb("uninstall", PKG)
@@ -149,7 +153,7 @@ write(chi, ana, "More from somebody blocked"); time.sleep(1); write(ben, ana, "L
 written("a message after coming back shows", "Later words", 80)
 time.sleep(5); result("somebody I blocked stays silent", "somebody blocked" not in notes().get("lettalk_messages", ""))
 
-adb("reboot"); time.sleep(5); write(ben, ana, "Words from while the phone was off")
+adb("reboot"); time.sleep(5); write(chi, ana, "Night words from somebody blocked"); write(ben, ana, "Words from while the phone was off")
 adb("wait-for-device", timeout=240); until(lambda: sh("getprop sys.boot_completed").strip() == "1", 240, 3); root()
 sh("input keyevent 82"); info("the phone restarted; nobody opens Let Talk")
 if back("phone restarted", 240): rings("phone restarted")

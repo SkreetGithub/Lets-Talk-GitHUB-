@@ -17,6 +17,13 @@ for (const f of ['delete-account', 'match-contacts', 'send-message-push', 'send-
 }
 // These two only pass on to paid outside services, so they are pretend here.
 fns.translate = async q => { const b = await q.json(); return Response.json({ translatedText: `[${b.target}] ${b.text}`, detectedLanguage: b.source ?? 'en' }); };
+fns.speak = async () => Response.json({ audio: tone().toString('base64'), voice: 'test' });
+/** A quarter of a second of quiet tone, so a "translated voice" really plays. */
+function tone() {
+  const n = 2000, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40);
+  for (let i = 0; i < n; i++) b[44 + i] = 128 + Math.round(20 * Math.sin(i / 3)); return b;
+}
 fns['turn-credentials'] = async () => Response.json({ iceServers: [{ urls: ['stun:127.0.0.1:9'] }], ttl: 3600 });
 
 const db = async (schema, path, method = 'GET', body, token = service) => {
@@ -73,11 +80,24 @@ async function storage(q, r, p, url, raw) {
   send(r, 404, { message: 'storage ' + p });
 }
 
+// ---- the phone's test tells the desktop windows (desktop.mjs) what to do, and hears how it went
+const jobs = []; let given = 0;
+function desk(q, r, p, url, raw) {
+  if (p === 'next') return send(r, 200, given < jobs.length ? jobs[given++] : null);
+  if (p === 'done') { const b = JSON.parse(raw); Object.assign(jobs[b.id], { ok: b.ok, note: b.note }); return send(r, 200, {}); }
+  if (q.method === 'POST') { const j = { ...JSON.parse(raw), id: jobs.length }; jobs.push(j); return send(r, 200, j); }
+  send(r, 200, jobs[Number(url.searchParams.get('id'))] ?? null);
+}
+
 http.createServer(async (q, r) => {
   try {
+    // The desktop app is a web page on another address, so a browser asks first whether it may come in (Supabase answers the same way).
+    r.setHeader('access-control-allow-origin', '*');
+    if (q.method === 'OPTIONS') { r.writeHead(204, { 'access-control-allow-headers': q.headers['access-control-request-headers'] ?? '*', 'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE,HEAD', 'access-control-max-age': '600' }); return r.end(); }
     const url = new URL(q.url, 'http://x'), p = url.pathname, chunks = []; for await (const c of q) chunks.push(c); const raw = Buffer.concat(chunks);
     if (p === '/__test/ready') return send(r, (await db('public', '/profiles?limit=1')).ok ? 200 : 503, {});
     if (p === '/__test/signins-last') { HOUR = Number(url.searchParams.get('seconds')); return send(r, 200, {}); }
+    if (p.startsWith('/__test/desk')) return desk(q, r, p.slice(13), url, raw);
     if (p === '/__test/files') return send(r, 200, [...files.keys()]);
     if (p === '/__test/users') return send(r, 200, (await db('auth', '/users?select=id,email')).body);
     if (p.startsWith('/__test/table/')) return send(r, 200, (await db('public', p.slice(13) + url.search)).body);   // the test looking straight into the database

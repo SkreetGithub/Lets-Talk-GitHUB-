@@ -434,6 +434,142 @@ class RealServerJourneyTest {
         c.leave()
     }
 
+    // ================================================================= With the real desktop app (LT-12)
+
+    /** Asks one of the desktop windows (e2e/desktop.mjs, on the test computer) for one thing. Says what it saw, or fails with why not. */
+    private fun desk(who: String?, what: String, vararg more: Pair<String, Any>, seconds: Int = 60): String {
+        val o = JSONObject().put("what", what).put("who", who)
+        more.forEach { (k, v) -> o.put(k, if (v is List<*>) JSONArray(v) else v) }
+        val id = JSONObject(String(raw("POST", "/__test/desk", null, o.toString()).second)).getInt("id")
+        val end = System.currentTimeMillis() + seconds * 1000L
+        while (System.currentTimeMillis() < end) {
+            val j = JSONObject(String(raw("GET", "/__test/desk?id=$id", null).second))
+            if (j.has("ok")) { if (!j.getBoolean("ok")) { shot("desktop_FAILED"); throw AssertionError("desktop $who $what $o: ${j.optString("note")}") }; return j.optString("note") }
+            Thread.sleep(150)
+        }
+        throw AssertionError("the desktop app didn't answer in $seconds s: $who $what")
+    }
+
+    /**
+     * One group call between this app and three windows of the real desktop app (branch web/desktop-ready), on the throwaway server.
+     * Ben speaks Spanish; Dee's computer clock is two minutes slow. Every step is tried even when an earlier one failed.
+     * Runs only with `-e desktop true`. Not covered: a real phone, real voices, two different networks.
+     */
+    @Test
+    fun groupCallWithDesktop() {
+        assumeTrue("only with the desktop app", InstrumentationRegistry.getArguments().getString("desktop") == "true")
+        val failed = mutableListOf<String>()
+        fun step(what: String, run: () -> Unit) {
+            val e = runCatching(run).exceptionOrNull()
+            android.util.Log.w("LetTalkDump", "WITH DESKTOP: ${if (e == null) "PASS" else "FAIL"}  $what ${e?.message.orEmpty()}")
+            if (e != null) failed += "$what: ${e.message}"
+        }
+        val g = GroupCallManager
+        val ids = JSONObject(desk(null, "hello", seconds = 240)); val ben = ids.getString("ben"); val cam = ids.getString("cam"); val dee = ids.getString("dee")
+        val ana = join("Ana")
+        ui { GroupFlag.onForTests = true }
+        app { GroupSignaling.registerDevice(context) }
+        desk("ben", "knows", "name" to "Ana", "user" to ana.id); desk("ben", "knows", "name" to "Cam Doe", "user" to cam); desk("cam", "knows", "name" to "Ana", "user" to ana.id)
+        fun tile(id: String) = ui { g.tiles[id] }
+        fun up(vararg who: String) = until("connected here", 30) { who.all { id -> tile(id)?.let { it.connected && !it.reconnecting } == true } }
+        /** The desktop's pretend microphone beeps once a second; the app marks whoever it really hears. */
+        fun hear(who: String) = until("hearing ${tile(who)?.name}", 20) { ui { g.activeSpeaker } == who }
+        fun read(who: String, text: String) = until("$text under ${tile(who)?.name}, there is ${tile(who)?.subtitle}", 10) { tile(who)?.subtitle == text }
+        openApp()
+        see("Chats")
+
+        step("the server says both desktop people can take group calls") { assertEquals(setOf(ben, cam), app { GroupSignaling.supported(listOf(ben, cam)) }) }
+        step("I call two desktop people: both ring with my name, answer, and hear me") {
+            ui { g.startNew(listOf(ben, cam), video = false) }
+            until("my call to start") { ui { g.status } == GroupStatus.InCall }
+            desk("ben", "rings", "from" to "Ana"); desk("cam", "rings", "from" to "Ana")
+            desk("ben", "answer"); desk("cam", "answer")
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe")); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+            up(ben, cam)
+            assertEquals("Ben Solano" to "Cam Doe", tile(ben)!!.name to tile(cam)!!.name)
+        }
+        step("I hear each of them, and nothing from someone who muted") {
+            desk("cam", "microphone"); hear(ben)
+            Thread.sleep(1_500)
+            repeat(30) { assertEquals("Cam is muted", ben, ui { g.activeSpeaker }); Thread.sleep(150) }
+            desk("cam", "microphone"); desk("ben", "microphone"); hear(cam)
+            desk("ben", "microphone")
+        }
+        step("Ben's camera: his picture arrives here, and is taken away when he switches it off") {
+            val frames = java.util.concurrent.atomic.AtomicInteger()
+            desk("ben", "camera")
+            until("his camera is on") { tile(ben)?.videoOn == true && ui { g.remoteVideo(ben) } != null }
+            val sink = org.webrtc.VideoSink { if (it.rotatedWidth > 0) frames.incrementAndGet() }
+            ui { g.addRemoteSink(ben, sink) }
+            until("moving pictures", 15) { frames.get() > 10 }
+            shot("desktop_1_ben_camera"); desk("cam", "picture", "name" to "1_cam_sees")
+            ui { g.removeRemoteSink(ben, sink) }
+            desk("ben", "camera")
+            until("his camera is off") { tile(ben)?.videoOn == false }
+        }
+        step("Translation both ways, each in their own language") {
+            desk("ben", "say", "text" to "Buenos días"); read(ben, "[en] Buenos días")
+            desk("cam", "say", "text" to "Morning from Cam"); read(cam, "Morning from Cam")
+            ui { com.upappllc.lettalk.group.GroupTranslation.heardForTests("Good to see you") }
+            desk("ben", "reads", "from" to "Ana", "text" to "[es] Good to see you")
+            assertFalse("Cam speaks English too", "[" in desk("cam", "reads", "from" to "Ana", "text" to "Good to see you"))
+            shot("desktop_2_words")
+        }
+        step("Ben's window is closed: he is gone here; I add him again and we talk") {
+            desk("ben", "restart")
+            until("Ben's tile is gone", 15) { tile(ben) == null }
+            desk("cam", "talks", "to" to listOf("Ana"))
+            ui { g.addPerson(ben) }
+            desk("ben", "rings", "from" to "Ana"); desk("ben", "answer"); up(ben)
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe"))
+        }
+        step("What he says after coming back still shows") { desk("ben", "say", "text" to "Otra vez"); read(ben, "[en] Otra vez") }
+        step("I leave and Cam adds me again: it rings here, and my words still reach them") {
+            ui { g.leave() }
+            until("I'm out") { ui { g.status } == GroupStatus.Idle }
+            desk("cam", "alone", "without" to "Ana")
+            desk("cam", "add", "name" to "Ana")
+            until("it rings here") { ui { g.status } == GroupStatus.Incoming }
+            ui { g.accept(video = false) }
+            up(ben, cam); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+            ui { com.upappllc.lettalk.group.GroupTranslation.heardForTests("I am back") }
+            desk("ben", "reads", "from" to "Ana", "text" to "[es] I am back")
+        }
+        step("Dee joins as the fourth, from a computer whose clock is two minutes slow") {
+            ui { g.addPerson(dee) }
+            desk("dee", "rings", "from" to "Ana"); desk("dee", "answer")
+            up(dee)
+            desk("dee", "talks", "to" to listOf("Ana", "Ben Solano", "Cam Doe"))
+            shot("desktop_3_four_people"); desk("dee", "picture", "name" to "3_dee_sees")
+        }
+        step("Everyone else leaves: the call ends here too, and on the server") {
+            val id = ui { g.callId }!!
+            desk("dee", "leave"); desk("ben", "leave"); desk("cam", "leave")
+            until("over here", 20) { ui { g.status } == GroupStatus.Idle }
+            until("over on the server") { !table("group_calls", "id=eq.$id").single().isNull("ended_at") }
+        }
+        ui { if (g.status != GroupStatus.Idle) g.leave() }
+        step("Ben calls us from the desktop, with video: it rings here, I answer by voice and see and hear him") {
+            desk("ben", "over"); desk("cam", "over")
+            desk("ben", "call", "names" to listOf("Ana", "Cam Doe"), "video" to true)
+            until("it rings here") { ui { g.status } == GroupStatus.Incoming }
+            assertEquals("Ben Solano", ui { g.hostName })
+            shot("desktop_4_rings")
+            ui { g.accept(video = false) }
+            desk("cam", "rings", "from" to "Ben Solano"); desk("cam", "answer")
+            up(ben, cam); desk("ben", "talks", "to" to listOf("Ana", "Cam Doe"))
+            until("his camera") { tile(ben)?.videoOn == true }
+            desk("cam", "leave")
+            until("Cam's tile is gone") { tile(cam) == null }
+            desk("ben", "talks", "to" to listOf("Ana"))
+            ui { g.leave() }
+            desk("ben", "over")
+        }
+        step("No desktop window had an error") { desk(null, "errors") }
+        runCatching { desk(null, "bye") }
+        assertEquals("steps that failed", "", failed.joinToString("\n"))
+    }
+
     @Test
     fun deletingMyAccount() {
         val ben = join("Ben", "male"); val ana = join("Ana")

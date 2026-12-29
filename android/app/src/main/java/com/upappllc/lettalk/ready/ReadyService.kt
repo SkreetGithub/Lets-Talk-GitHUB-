@@ -67,7 +67,7 @@ class ReadyService : Service() {
     private var pollJob: Job? = null
     private val ref = AtomicInteger(1)
     private var realtimeWorks = false
-    private var blocksKnown = false
+    private var blocksKnown = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 

@@ -218,6 +218,14 @@ jobs:
           tar -xf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP"
           bash e2e/start.sh "$RUNNER_TEMP/postgrest" "$RUNNER_TEMP/server"
           node e2e/smoke.mjs
+      # The desktop app as it is on its own branch, one fixed version: someone else's change there must not turn this run red. Move it on purpose.
+      - name: Get the desktop app for the group call with it
+        run: |
+          V=a064641e3dda981c03ce796d00ac88c4410ffda5
+          git fetch -q --depth 1 origin $V
+          mkdir -p "$RUNNER_TEMP/desktop" && git -C .. archive $V webapp | tar -x -C "$RUNNER_TEMP/desktop"
+          cd "$RUNNER_TEMP/desktop/webapp" && npm ci --silent --no-audit --no-fund && npm i --no-save --silent --no-audit --no-fund playwright-core@1.56.1
+          google-chrome --version; echo "DESKTOP_APP=$PWD" >> "$GITHUB_ENV"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
