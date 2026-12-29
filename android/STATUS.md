@@ -592,6 +592,10 @@ No app code and no test changed, only when they run (`.github/workflows/android.
 
 - A problem only on Android 11 or only on 16 KB pages is now found at the release check, not at every push. Use `[all phones]` also for anything about calls, permissions or the call system.
 - Files are kept 3 days (90 before), the parts the test phones pick up 1 day. A later small push can't cancel a release check.
+- **Both ways run for real, all jobs passed:** ordinary push, run 52538810001 (e705e30), one phone, about 50 minutes of GitHub time; release check, run 52538859252 (352ffe2), three phones, about 126.
+  Each phone: 79 of 79 tests, "Don't allow" 2 of 2, locked phone 2 of 2, update PASS, 0 crashes. Store code check PASS on both Android 16 phones (not run on Android 11). Whole journey PASS in both.
+- Checked only by `phones.sh --test`, not on GitHub: that "Re-run all jobs" picks three phones. **UNTESTED:** signing with a real key (there is none yet).
+- About 5 GB of older build files (made before this change, kept 90 days) are still stored. GitHub's free plan has 0.5 GB for private repos. Not deleted: the owner decides.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
