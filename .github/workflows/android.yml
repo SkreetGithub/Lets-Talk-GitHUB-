@@ -1,6 +1,8 @@
 name: Android build
 
 # Only the Android app. Runs for android/* branches and android/ changes; the iPhone app is never touched.
+# An ordinary push: every check, on one test phone. Before a release: "[all phones]" in the commit message, or "Re-run all jobs"
+# (ci/phones.sh). GitHub's free minutes and storage are limited once the repo is private, so files are kept 3 days.
 on:
   push:
     branches: ['android/**']
@@ -11,18 +13,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  # A release check has its own group: a later small push must not cancel it.
+  group: android-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[all phones]') && github.sha || 'push' }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      matrix: ${{ steps.phones.outputs.matrix }}
     defaults:
       run:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
+      - name: Which test phones this run needs
+        id: phones
+        env:
+          EVENT: ${{ github.event_name }}
+          ATTEMPT: ${{ github.run_attempt }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          bash ci/phones.sh --test
+          bash ci/phones.sh | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,6 +65,7 @@ jobs:
         with:
           name: LetTalk-android-test
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
       # The shrunk store code with sample data, signed with a throwaway key made here, so it can never be
       # mistaken for or uploaded as the real store file. Opened on the emulator below.
       - name: Build the store code for the opening check (sample data, throwaway key)
@@ -67,12 +82,14 @@ jobs:
         with:
           name: for-emulator-do-not-publish
           path: android/check/*.apk
-          retention-days: 3
-      # The file Google Play takes. Signed only when the owner has added his upload key as secrets (android/SIGNING.md).
+          retention-days: 1   # the biggest one, and only the jobs below need it
+      # The file Google Play takes. Signed only when the owner has added his upload key as secrets (android/SIGNING.md), and only in
+      # a run on all three phones: a file tested on one phone can't be sent to Google by mistake.
       - name: Build the store bundle
         env:
           LETTALK_SUPABASE_ANON_KEY: ${{ secrets.LETTALK_SUPABASE_ANON_KEY }}
-          KEY_B64: ${{ secrets.LETTALK_UPLOAD_KEYSTORE_BASE64 }}
+          KEY_B64: ${{ steps.phones.outputs.full == 'true' && secrets.LETTALK_UPLOAD_KEYSTORE_BASE64 || '' }}
+          FULL: ${{ steps.phones.outputs.full }}
           LETTALK_UPLOAD_STORE_PASSWORD: ${{ secrets.LETTALK_UPLOAD_STORE_PASSWORD }}
         run: |
           # A signed file could be sent to Google. Without the server key nobody could sign in with it, so none is made.
@@ -85,7 +102,7 @@ jobs:
           fi
           gradle bundleRelease --no-daemon --stacktrace
           rm -f "$RUNNER_TEMP/upload.jks"
-          if [ -n "$KEY_B64" ]; then jarsigner -verify app/build/outputs/bundle/release/*.aab | grep "jar verified"; else echo "STORE BUNDLE: UNSIGNED (no upload key set)"; fi
+          if [ -n "$KEY_B64" ]; then jarsigner -verify app/build/outputs/bundle/release/*.aab | grep "jar verified"; else echo "STORE BUNDLE: UNSIGNED ($([ "$FULL" = true ] && echo "no upload key set" || echo "one-phone run: only a run on all three phones may sign"))"; fi
           if [ -n "$LETTALK_SUPABASE_ANON_KEY" ]; then echo "SERVER KEY: present"; else echo "SERVER KEY: MISSING (the app can't sign in)"; fi
           ls -la app/build/outputs/bundle/release
       - name: List what the store file asks for (libraries can add permissions of their own)
@@ -108,6 +125,7 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/mapping/release/mapping.txt
           overwrite: true
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: steps.save_bundle.outcome == 'failure'
         with:
@@ -116,6 +134,7 @@ jobs:
             android/app/build/outputs/bundle/release/*.aab
             android/app/build/outputs/mapping/release/mapping.txt
           overwrite: true
+          retention-days: 3
 
   # Boots Android emulators and walks through the app in DEMO MODE (no server, no key), saving a
   # screenshot of every screen. Android 16 also opens the shrunk store code.
@@ -126,13 +145,7 @@ jobs:
     timeout-minutes: 70
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { api: 30, target: google_apis, profile: '', store: 'false', pages: '' }
-          - { api: 36, target: google_apis, profile: pixel_6, store: 'true', pages: '' }
-          # A phone with 16 KB memory pages: the real thing, not only the file check above. Android 16: the Android 15 image
-          # crashed inside Android's own runtime in runs 52254882191, 52260080245 and 52313831190.
-          - { api: 36, target: google_apis_ps16k, profile: pixel_6, store: 'true', pages: ', 16 KB pages' }
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
     defaults:
       run:
         working-directory: android
@@ -164,6 +177,7 @@ jobs:
         with:
           name: LetTalk-android-screenshots-api${{ matrix.api }}-${{ matrix.target }}
           path: android/build/emulator-screens
+          retention-days: 3
 
   # Made-up people sign up, chat, call, group call, block and delete their account with the app's own code, against a throwaway
   # server on this machine built from the project's own SQL files and Edge Functions. No real keys, no production data.
@@ -216,3 +230,4 @@ jobs:
         with:
           name: LetTalk-journey
           path: android/build/journey
+          retention-days: 3

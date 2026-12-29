@@ -5,7 +5,7 @@ The first upload should go to **Internal testing** (up to 100 people by email ad
 ## Owner, once
 1. The server key as a GitHub secret and the upload key (`../SIGNING.md`). Without both, the finished file can't be used: today it is unsigned and can't sign anybody in.
 2. Play Console: create the app (name, English, App, free or paid. **Free can't be changed to paid later**), Testing, Internal testing, add a list of email addresses.
-3. Upload the `.aab` from the artifact `LetTalk-store-bundle` of a green run, and `mapping.txt` with it.
+3. Upload the `.aab` from the artifact `LetTalk-store-bundle` of a green run on all three test phones (`../SIGNING.md`; files are kept 3 days), and `mapping.txt` with it.
 4. Paste the notes below, save, start the internal test, send the link to the testers.
 5. A personal developer account made after November 13, 2023 must also run a **closed** test with at least 12 people for 14 days before going public. A company account doesn't. [Check what the account is.]
 

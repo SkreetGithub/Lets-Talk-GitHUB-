@@ -14,7 +14,8 @@ so the build refuses to make a signed file.
    - `LETTALK_UPLOAD_STORE_PASSWORD`: the password.
 
 Then **Actions > Android build**, open the newest green run of `android/play-ready`, **Re-run jobs > Re-run all jobs** (there is no "Run workflow" button, because this
-file is not on the main branch; a run older than 30 days can't be repeated, then any new commit starts one). The build makes a signed store file and checks it. When it is green, open it and
-download `LetTalk-store-bundle` at the bottom: the `.aab` inside is the file for Play Console. Every upload needs a higher `versionCode` (`app/build.gradle.kts`, now 3). Without the upload key the build says `STORE BUNDLE: UNSIGNED`.
+file is not on the main branch; a run older than 30 days can't be repeated, then any new commit starts one). A repeated run tests on all three test phones, and only such a run
+signs; an ordinary push tests on one phone and leaves the file unsigned. The build makes a signed store file and checks it. When **everything** in it is green, open it and
+download `LetTalk-store-bundle` at the bottom: the `.aab` inside is the file for Play Console. **Download it within 3 days**, then GitHub deletes it (repeat the run to get a new one). Every upload needs a higher `versionCode` (`app/build.gradle.kts`, now 3). Without the upload key the build says `STORE BUNDLE: UNSIGNED`.
 
 Use a different key from Unique Pickups. When the app is created in Play Console, accept **Play App Signing**. Google then keeps the final app key.

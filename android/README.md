@@ -16,7 +16,8 @@ connecting).
 
 ## Build
 - GitHub builds a test app automatically on every push to an `android/*` branch
-  (Actions → "Android build" → artifact `LetTalk-android-test` → `app-debug.apk`).
+  (Actions → "Android build" → artifact `LetTalk-android-test` → `app-debug.apk`, kept 3 days).
+- An ordinary push tests on one phone (Android 16). `[all phones]` in the commit message, or "Re-run all jobs", tests on all three: do that before a release.
 - Or open this `android/` folder in Android Studio (JDK 17) and press Run.
 
 The app needs the public Supabase anon key: GitHub secret `LETTALK_SUPABASE_ANON_KEY`, or
