@@ -747,6 +747,21 @@ private fun MessageBubble(
                         fontSize = AppState.bubbleFont.sp
                     )
                 }
+                // The original stays readable meanwhile; it never just looks as if nothing was happening.
+                if (!fromMe && isText) when (MessageTranslator.progress(m)) {
+                    MessageTranslator.Progress.Working -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                        Text(" " + t("Translating..."), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                    }
+                    MessageTranslator.Progress.Failed -> Column(Modifier.padding(top = 4.dp).clickable { MessageTranslator.retry(m, AppState.myId) }) {
+                        Text(t("Translation is unavailable right now."), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                            Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+                            Text(" " + t("Retry"), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    null -> {}
+                }
                 if (translated != null) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

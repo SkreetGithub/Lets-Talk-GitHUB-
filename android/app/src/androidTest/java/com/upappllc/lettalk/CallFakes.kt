@@ -82,6 +82,8 @@ internal class CallWorld(private val names: Map<String, String>) {
     /** The call is created, but the phone never hears that it worked. */
     @Volatile var loseCreateAnswer = false
     val slowCreateMs = AtomicLong(0)
+    /** Every request of everybody takes this long. */
+    val slowMs = AtomicLong(0)
 
     @Synchronized fun status(id: String) = rows[id]?.status
     @Synchronized fun ids() = rows.keys.toList()
@@ -97,8 +99,8 @@ internal class CallWorld(private val names: Map<String, String>) {
     @Synchronized private fun signalsOf(id: String) = signals.filter { it.callId == id }
 
     fun client(user: String): CallServer = object : CallServer {
-        private fun net() { if (user in offline) throw IOException("no internet") }
-        private fun write() { net(); if (user == flaky && dropWrites.getAndUpdate { maxOf(0, it - 1) } > 0) throw IOException("request dropped") }
+        private suspend fun net() { delay(slowMs.get()); if (user in offline) throw IOException("no internet") }
+        private suspend fun write() { net(); if (user == flaky && dropWrites.getAndUpdate { maxOf(0, it - 1) } > 0) throw IOException("request dropped") }
         private fun signal(call: String, type: String, sdp: String?, c: String?, i: Int?, m: String?) =
             add(SignalRow(UUID.randomUUID().toString(), call, type, user, sdp, c, i, m))
 
@@ -175,6 +177,7 @@ internal class CallPerson(val id: String, private val server: CallServer) {
     fun stop() { alive = false; vanish() }
 
     fun say(o: JSONObject) = link!!.say(o)
+    fun all(type: String): List<JSONObject> = link?.packets?.filter { it.optString("type") == type }.orEmpty()
     fun last(type: String): JSONObject? = link?.packets?.lastOrNull { it.optString("type") == type }
     fun audioPackets(): Long = synchronized(lock) { link?.audioPackets() ?: -1 }
 

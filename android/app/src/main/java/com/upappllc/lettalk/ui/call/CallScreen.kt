@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -332,7 +333,7 @@ fun CallScreen() {
                     Spacer(Modifier.height(12.dp))
                 }
                 LiveTranslation.errorMessage?.takeIf { !needsConsent && it != "Before we translate" }?.let {
-                    Text(it, color = LT.Orange, fontSize = 12.sp)
+                    Text(t(it), color = LT.Orange, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
                 }
                 if (LiveTranslation.subtitle.isNotEmpty()) {
                     Text(
@@ -346,6 +347,10 @@ fun CallScreen() {
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                     Spacer(Modifier.height(8.dp))
+                }
+                if (LiveTranslation.working > 0) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+                    CircularProgressIndicator(Modifier.size(12.dp), color = Color.White, strokeWidth = 2.dp)
+                    Text(" " + t("Translating..."), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                 }
                 if (LiveTranslation.mySpeech.isNotEmpty()) {
                     Text(t("You: %@", LiveTranslation.mySpeech), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 2,

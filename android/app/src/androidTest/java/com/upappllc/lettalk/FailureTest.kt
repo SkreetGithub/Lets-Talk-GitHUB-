@@ -1644,6 +1644,88 @@ class FailureTest {
         backToChats()
     }
 
+    /** Let Talk is opened again while it is still asking the server who I am: that closed the app (whole journey, run 52413081356). */
+    @Test
+    fun openedAgainWhileStarting() {
+        signedIn()
+        server.slowMs = 1_500
+        repeat(5) { open(); Thread.sleep(500L + 250 * it) }
+        see("Ana Ruiz")
+        server.offline = true                                        // the same with a request that fails
+        repeat(3) { open(); Thread.sleep(700) }
+        server.offline = false
+        see("Ana Ruiz")
+    }
+
+    /** A message from someone who writes Spanish: being translated, not possible, Retry, done. The original can be read all the time. */
+    @Test
+    fun chatSaysWhatTheTranslationIsDoing() {
+        val long = "¿Dónde estás? " + "Te espero en la estación, al lado de la puerta grande. ".repeat(12).trim()
+        server.translations[long] = "Where are you? " + "I am waiting at the station, next to the big door. ".repeat(12).trim()
+        server.add("messages", JSONObject().put("id", "M2").put("chat_id", Db.chatId(me, ana)).put("sender_id", ana).put("receiver_id", me)
+            .put("content", long).put("type", "text").put("timestamp", "2026-12-27T10:05:00Z").put("metadata", "{\"lang\":\"es\"}"))
+        com.upappllc.lettalk.data.MessageTranslator.let { m -> instrumentation.runOnMainSync { m.clear() } }
+        signedIn()
+        server.lost = "POST /functions/v1/translate"
+        open()
+        see("Ana Ruiz").click()
+        see("¿Dónde estás?")
+        see("Translation is unavailable right now.")
+        shot("chat_translation_failed")
+        server.lost = null
+        server.slowMs = 3_000
+        see("Retry").click()
+        see("Translating...")
+        see("¿Dónde estás?")
+        shot("chat_translating")
+        see("Where are you?")
+        server.slowMs = 150
+        gone("Translating...")
+        gone("Translation is unavailable")
+        find(By.textContains("Show Original"), "Show Original")
+        shot("chat_translated")
+        val asked = server.log.count { it.contains("/functions/v1/translate") }
+        Thread.sleep(6_000)
+        assertEquals("translated once, not every 2 seconds", asked, server.log.count { it.contains("/functions/v1/translate") })
+    }
+
+    /** Translator with a long text and the keyboard open: working, the answer in view, a failure with its reason, and again. */
+    @Test
+    fun translatorStatesWithTheKeyboardOpen() {
+        val long = "Please tell me where the next train to the airport leaves. ".repeat(40).trim()
+        server.translations[long] = "Dígame de dónde sale el próximo tren al aeropuerto. ".repeat(40).trim() + " FIN"
+        signedIn()
+        open()
+        see("Ana Ruiz")
+        find(By.text("Translator"), "Translator").click()
+        instrumentation.runOnMainSync { TranslatorStore.usePair("en", "es") }
+        fun keyboard() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+        fields(1)[0].click()
+        val end = System.currentTimeMillis() + 8_000
+        while (!keyboard() && System.currentTimeMillis() < end) Thread.sleep(200)
+        android.util.Log.w("LetTalkDump", "translator: keyboard open=${keyboard()}")
+        fields(1)[0].text = long
+        server.slowMs = 3_000
+        reach(By.text("Translate"), "Translate").click()
+        find(By.text("Translating..."), "Translating...")
+        shot("translator_working")
+        see("Dígame de dónde sale")
+        Thread.sleep(1_000)
+        val answer = see("Dígame de dónde sale").visibleBounds
+        assertTrue("the answer can be seen: $answer", answer.height() > 150)
+        shot("translator_long_answer")
+
+        server.slowMs = 150
+        server.lost = "POST /functions/v1/translate"
+        reach(By.text("Translate"), "Translate").click()
+        see("Translation is unavailable right now.")
+        shot("translator_failed")
+        server.lost = null
+        reach(By.text("Translate"), "Translate").click()
+        gone("Translation is unavailable right now.")
+        see("Dígame de dónde sale")
+    }
+
     /** How bright the page is (0..1), at a spot with nothing on it: the left edge, half way down. */
     private fun brightness(): Float {
         val b = instrumentation.uiAutomation.takeScreenshot() ?: return -1f
@@ -1698,10 +1780,17 @@ class FailureTest {
 
     /** Like find, for a page that is a little longer than a small screen: also looks further down, then further up. */
     private fun reach(s: BySelector, what: String): UiObject2 {
-        device.wait(Until.findObject(s), 3_000)?.let { return it }
+        fun look(ms: Long): UiObject2? = device.wait(Until.findObject(s), ms) ?: run {
+            // Android's list of what is on the screen can be an old one after scrolling: the page had moved down to "Mint" and back up,
+            // and nobody had seen it (16 KB phone, run 52413081356).
+            if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+            device.findObject(s)
+        }
+        look(3_000)?.let { return it }
         for (d in listOf(androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Direction.UP)) repeat(3) {
-            device.findObject(By.scrollable(true))?.scroll(d, 0.7f)
-            device.wait(Until.findObject(s), 1_000)?.let { return it }
+            val more = device.findObject(By.scrollable(true))?.scroll(d, 0.7f)
+            look(1_000)?.let { return it }
+            android.util.Log.w("LetTalkDump", "looking for $what: scrolled $d, more to come: $more")
         }
         return find(s, what)
     }

@@ -94,6 +94,8 @@ jobs:
           grep -oE 'package="[^"]+"|versionCode="[^"]+"|versionName="[^"]+"|targetSdkVersion="[^"]+"|minSdkVersion="[^"]+"|debuggable="[^"]+"' "$M" | sed 's/^/STORE FILE: /'
           grep -oE '<uses-permission[^>]*android:name="[^"]+"' "$M" | grep -oE '"[^"]+"$' | sort -u | sed 's/^/STORE PERMISSION: /'
           if grep -qE 'gms.permission.AD_ID|debuggable="true"' "$M"; then echo "::error::The store file has an advertising ID permission or is debuggable"; exit 1; fi
+      - name: No sample people or pretend servers in the store file
+        run: python3 ci/no-samples-check.py app/build/outputs/bundle/release/*.aab check/store-check.apk
       - name: Check native libraries for 16 KB memory pages (Google Play rule)
         run: bash ci/check-16kb.sh app/build/outputs/bundle/release/*.aab
       # Once more if GitHub's connection drops while saving (run 52143763086 lost all its emulator tests that way).

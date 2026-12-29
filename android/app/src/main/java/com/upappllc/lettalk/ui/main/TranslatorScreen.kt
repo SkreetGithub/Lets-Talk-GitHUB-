@@ -378,7 +378,7 @@ fun TranslatorScreen() {
         Spacer(Modifier.height(12.dp))
         // A long text above and the keyboard below can hide this box: the page slides to a new answer or message by itself.
         val answer = remember { BringIntoViewRequester() }
-        LaunchedEffect(error, output) { if (error != null || output.isNotBlank()) answer.bringIntoView() }
+        LaunchedEffect(error, output, busy) { if (error != null || output.isNotBlank() || busy) answer.bringIntoView() }
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -387,12 +387,16 @@ fun TranslatorScreen() {
             Column(Modifier.padding(16.dp)) {
                 Text(to.native, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
-                Text(
+                // Not the last answer: it could be taken for the new one.
+                if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text(t("Translating..."), fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp))
+                } else Text(
                     error ?: output.ifBlank { t("Your translation appears here.") },
                     color = if (error != null) LT.Red else if (output.isBlank()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
                     fontSize = 17.sp
                 )
-                val ready = output.isNotBlank() && error == null
+                val ready = output.isNotBlank() && error == null && !busy
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     val saved = ready && TranslatorStore.isFavorite(outputOf, output)
                     IconButton(onClick = { TranslatorStore.toggleFavorite(outputOf, output, from.code, to.code) }, enabled = ready) {

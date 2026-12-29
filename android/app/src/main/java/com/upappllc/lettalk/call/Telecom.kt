@@ -100,11 +100,25 @@ object Telecom {
     /** Speaker on/off through Telecom while it owns the call's audio; false if there's no call. */
     @Suppress("DEPRECATION")
     fun setSpeaker(on: Boolean): Boolean {
+        wantSpeaker = on
         val c = connection ?: return false
         return runCatching {
-            c.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
+            c.setAudioRoute(routeFor(on, c.callAudioState?.supportedRouteMask ?: 0))
             true
         }.getOrDefault(false)
+    }
+
+    /** What the person chose on the call screen or in Settings; Android's call system only takes it once it knows the call. */
+    @Volatile
+    internal var wantSpeaker = false
+
+    /** Speaker off means back to the headset that is connected (cable first, then Bluetooth), and only without one to the ear. */
+    @Suppress("DEPRECATION")
+    internal fun routeFor(speaker: Boolean, available: Int): Int = when {
+        speaker -> CallAudioState.ROUTE_SPEAKER
+        available and CallAudioState.ROUTE_WIRED_HEADSET != 0 -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        available and CallAudioState.ROUTE_BLUETOOTH != 0 -> CallAudioState.ROUTE_BLUETOOTH
+        else -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
     }
 
     internal fun callIdOf(request: ConnectionRequest?): String? =
@@ -134,6 +148,8 @@ class LetTalkConnection(val callId: String) : Connection() {
 
     private val group get() = callId.startsWith("group:")
     private var systemMuted = false
+    private var settled = false
+    private var corrections = 0
 
     override fun onAnswer() { if (group) GroupCallManager.accept(false) else CallManager.answer() }
     override fun onAnswer(videoState: Int) {
@@ -147,6 +163,14 @@ class LetTalkConnection(val callId: String) : Connection() {
     override fun onCallAudioStateChanged(state: CallAudioState?) {
         state ?: return
         val speaker = state.route == CallAudioState.ROUTE_SPEAKER
+        Log.i("LetTalkTelecom", "sound goes to ${state.route} of ${state.supportedRouteMask}, speaker wanted: ${Telecom.wantSpeaker}")
+        // Chosen before Android knew the call ("Start Calls on Speaker", a video call): it starts at the ear and has to be told.
+        // With a headset the sound stays there. After that, what Android or the car says counts.
+        if (!settled && Telecom.wantSpeaker && state.route == CallAudioState.ROUTE_EARPIECE && corrections++ < 3) {
+            setAudioRoute(CallAudioState.ROUTE_SPEAKER)
+            return
+        }
+        if (getState() == STATE_ACTIVE) settled = true
         if (group) GroupCallManager.onSystemAudioRoute(speaker) else CallManager.onSystemAudioRoute(speaker)
         // Android also calls this when only the route changes (headset plugged in). Muting on the Let Talk
         // screen isn't known to the system, so only a real change of the system's own mute counts;

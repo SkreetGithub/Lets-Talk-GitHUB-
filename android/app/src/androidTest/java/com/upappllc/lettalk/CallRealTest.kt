@@ -47,7 +47,8 @@ class CallRealTest {
     private val context: Context = instrumentation.targetContext
     private val me = "00000000-0000-4000-8000-0000000000aa"
     private val ana = "00000000-0000-4000-8000-000000000001"
-    private val world = CallWorld(mapOf(me to "Demo User", ana to "Ana Ruiz"))
+    private val ben = "00000000-0000-4000-8000-000000000002"
+    private val world = CallWorld(mapOf(me to "Demo User", ana to "Ana Ruiz", ben to "Ben Okafor"))
     private lateinit var her: CallPerson
     private val app get() = CallManager
 
@@ -121,6 +122,7 @@ class CallRealTest {
     fun tearDown() {
         world.offline.clear()
         world.dropWrites.set(0)
+        world.slowMs.set(0)
         ui { app.hangUp() }
         her.stop()
         Thread.sleep(2000)
@@ -311,6 +313,171 @@ class CallRealTest {
             world.offline.clear()
         }
         assertTalking(35)
+    }
+
+    /** Every request takes 1.5 seconds, for both: calls still start, connect and end, only later. */
+    @Test
+    fun slowInternet() {
+        world.slowMs.set(1_500)
+        val id = call()
+        until("the server has it") { world.status(id) == "initiated" }
+        her.answer(id)
+        assertTalking(45)
+        ui { app.hangUp() }
+        until("closed at once, however slow the internet is", 3) { status() == CallStatus.Idle || status() == CallStatus.Ended }
+        until("the server knows") { world.status(id) == "ended" }
+        until("ready for the next call") { status() == CallStatus.Idle }
+        her.vanish()
+
+        val second = her.call(me)
+        until("ringing") { status() == CallStatus.Incoming }
+        tap("Answer")
+        assertTalking(45)
+        her.hangUp()
+        until("closed", 15) { status() == CallStatus.Idle }
+        assertEquals("ended", world.status(second))
+        assertNull("no error for a normal end", ui { app.errorMessage })
+    }
+
+    /** Ben calls while I talk to Ana: our call goes on, he is noted as missed; the next time he waits until I have hung up. */
+    @Test
+    fun secondCallerWhileTalking() {
+        val his = CallPerson(ben, world)
+        try {
+            val first = call()
+            until("the server has it") { world.status(first) == "initiated" }
+            her.answer(first)
+            assertTalking()
+            val missed = his.call(me)
+            Thread.sleep(9_000)
+            assertEquals("still talking to Ana", "Ana Ruiz" to CallStatus.Connected, ui { app.call?.otherName to app.status })
+            assertEquals("he is not turned away", "initiated", world.status(missed))
+            assertEquals("not missed while it still rings", emptyList<Any>(), missedCalls())
+            his.hangUp()
+            until("he is not forgotten") { missedCalls() == listOf("Ben Okafor" to "Missed Call · Audio") }
+            assertTalking()
+            forgetMissedCalls()
+
+            val again = his.call(me)
+            Thread.sleep(6_000)
+            ui { app.hangUp() }
+            until("now he rings") { status() == CallStatus.Incoming && ui { app.call }?.otherName == "Ben Okafor" }
+            tap("Answer")
+            until("talking to Ben") { status() == CallStatus.Connected && his.connected }
+            assertEquals("answered", world.status(again))
+            his.hangUp()
+            until("closed", 6) { status() == CallStatus.Idle }
+            Thread.sleep(5_000)
+            assertEquals("he got through, so nothing was missed", emptyList<Any>(), missedCalls())
+        } finally { his.stop() }
+    }
+
+    /** "Start Calls on Speaker" really does; speaker off and on in the middle of a call; and where the sound goes with a headset. */
+    @Test
+    fun speakerEarpieceAndHeadset() {
+        val was = ui { AppState.speakerMode }
+        try {
+            ui { AppState.changeSpeakerMode(true) }
+            val id = call()
+            until("the server has it") { world.status(id) == "initiated" }
+            her.answer(id)
+            assertTalking()
+            Thread.sleep(3_000)                                      // Android's call system has had its say by now
+            fun route() = ui { com.upappllc.lettalk.call.Telecom.connection?.callAudioState?.let { it.route to it.supportedRouteMask } }
+            android.util.Log.w("LetTalkDump", "speaker mode: route and choices ${route()}, button ${ui { app.speakerOn }}")
+            assertTrue("the speaker button is on", ui { app.speakerOn })
+            route()?.let { assertEquals("Android uses the speaker", android.telecom.CallAudioState.ROUTE_SPEAKER, it.first) }
+            tap("Speaker Mode")
+            Thread.sleep(2_000)
+            android.util.Log.w("LetTalkDump", "speaker off: route and choices ${route()}, button ${ui { app.speakerOn }}")
+            assertFalse("the speaker button is off", ui { app.speakerOn })
+            route()?.let { assertTrue("Android left the speaker", it.first != android.telecom.CallAudioState.ROUTE_SPEAKER) }
+            assertTalking()
+            tap("Speaker Mode")
+            Thread.sleep(2_000)
+            assertTrue("on again", ui { app.speakerOn })
+            route()?.let { assertEquals("on again", android.telecom.CallAudioState.ROUTE_SPEAKER, it.first) }
+            assertTalking()
+            her.hangUp()
+            until("closed", 6) { status() == CallStatus.Idle }
+        } finally { ui { AppState.changeSpeakerMode(was) } }
+
+        // An emulator has no headset: at least the choice itself. EARPIECE 1, BLUETOOTH 2, WIRED_HEADSET 4, WIRED_OR_EARPIECE 5, SPEAKER 8.
+        val to = com.upappllc.lettalk.call.Telecom
+        assertEquals("speaker off goes back to the Bluetooth headset, not to the ear", 2, to.routeFor(false, 1 or 2 or 8))
+        assertEquals("a cable wins", 5, to.routeFor(false, 2 or 4 or 8))
+        assertEquals("no headset", 5, to.routeFor(false, 1 or 8))
+        assertEquals("speaker on, whatever is connected", 8, to.routeFor(true, 1 or 2 or 8))
+    }
+
+    /** Let Talk swiped away from the recent apps (its process still there): it rings, and Answer opens it again. */
+    @Test
+    fun ringsAfterTheAppWasSwipedAway() {
+        ui { context.getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() } }
+        until("no screen of Let Talk is left") { !com.upappllc.lettalk.call.IncomingCallNotifier.appInForeground &&
+            ui { context.getSystemService(android.app.ActivityManager::class.java).appTasks.isEmpty() } }
+        Thread.sleep(1_500)
+        val id = her.call(me)
+        until("ringing with a notification") { status() == CallStatus.Incoming && notification(4202) }
+        tapOnTheNotification("answer") { shot("swiped_$it") }
+        assertTalking()
+        assertEquals("answered", world.status(id))
+        tap("End call")
+        until("closed") { status() == CallStatus.Idle }
+    }
+
+    /** I go on talking while my last words are still being translated: nothing gets lost, nothing changes places, and a failure is said and forgotten. */
+    @Test
+    fun myWordsAreTranslatedInOrder() {
+        val setting = "voice_recognition_service"
+        val was = device.executeShellCommand("settings get secure $setting").trim()
+        val answers = PretendServer()
+        // PretendEars listens quietly in German until it is stopped, so only the words of this test count.
+        device.executeShellCommand("settings put secure $setting com.upappllc.lettalk.test/com.upappllc.lettalk.PretendEars")
+        try {
+            ui {
+                com.upappllc.lettalk.data.Supa.useServerForTests(PretendServer.URL, okhttp3.OkHttpClient.Builder().addInterceptor(answers).build())
+                com.upappllc.lettalk.data.Supa.useSessionForTests(com.upappllc.lettalk.data.Session("t1", "r1", System.currentTimeMillis() / 1000 + 3600, me, "me@example.com"))
+                AppState.changeAiConsent(true)
+                AppState.changeLanguage("de")
+            }
+            answers.people += PretendServer.Person(me, "me@example.com", "x")
+            answers.translations["Guten Morgen"] = "Good morning"
+            answers.translations["wie geht es dir"] = "how are you"
+            answers.translations["Bis bald"] = "See you soon"
+            answers.slowMs = 2_000
+            val id = call()
+            until("the server has it") { world.status(id) == "initiated" }
+            her.answer(id)
+            assertTalking()
+            until("translation is on") { ui { LiveTranslation.isActive } }
+            fun arrived() = her.all("subtitle").map { it.optString("translated") }
+
+            ui { LiveTranslation.heardForTests("Guten Morgen") }
+            until("the first words are on their way", 5) { ui { LiveTranslation.working } > 0 }
+            Thread.sleep(300)
+            shot("12_translating_my_words")
+            ui { LiveTranslation.heardForTests("Guten Morgen wie geht es dir") }       // before the first answer is there
+            until("both, in this order") { arrived() == listOf("Good morning", "how are you") }
+            assertNull("no false alarm", ui { LiveTranslation.errorMessage })
+
+            answers.lost = "POST /functions/v1/translate"
+            ui { LiveTranslation.heardForTests("Bis bald") }
+            until("it says that it doesn't work") { ui { LiveTranslation.errorMessage } == "Translation is unavailable right now." }
+            shot("13_translation_unavailable")
+            answers.lost = null
+            ui { LiveTranslation.heardForTests("Bis bald, Guten Morgen") }
+            until("works again, and the message is gone") { arrived().size == 3 && ui { LiveTranslation.errorMessage } == null }
+            until("nothing left on its way") { ui { LiveTranslation.working } == 0 }
+        } finally {
+            ui {
+                app.hangUp()
+                com.upappllc.lettalk.data.Supa.useServerForTests(null)
+                AppState.changeLanguage("en")
+                AppState.changeAiConsent(false)
+            }
+            device.executeShellCommand(if (was.isEmpty() || was == "null") "settings delete secure $setting" else "settings put secure $setting $was")
+        }
     }
 
     /** Her phone dies: the call doesn't hang forever, and says why it ended. */

@@ -1,6 +1,7 @@
 package com.upappllc.lettalk.demo
 
 import android.content.Context
+import com.upappllc.lettalk.BuildConfig
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Attachment
 import com.upappllc.lettalk.data.CallDirection
@@ -24,12 +25,14 @@ import java.util.UUID
  */
 object Demo {
     @Volatile
-    var on: Boolean = false
-        private set
+    private var active = false
+
+    /** Always false in the store version, whatever asks for it: the sample people are then left out of the file (ci/no-samples-check.py). */
+    val on: Boolean get() = BuildConfig.DEMO_ALLOWED && active
 
     fun enable(context: Context) {
-        if (on) return
-        on = true
+        if (!BuildConfig.DEMO_ALLOWED || on) return
+        active = true
         DemoBackend.reset()
         AppState.changeAiConsent(true)
     }
@@ -41,7 +44,7 @@ object Demo {
         Supa.clearSession()
         AppState.signedOut()
         AppState.changeAiConsent(false)
-        on = false
+        active = false
     }
 }
 

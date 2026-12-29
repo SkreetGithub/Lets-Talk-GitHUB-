@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -69,6 +70,7 @@ import com.upappllc.lettalk.ui.tour.Tour
 import com.upappllc.lettalk.ui.tour.TourOverlay
 import com.upappllc.lettalk.ui.tour.tourTarget
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import com.upappllc.lettalk.demo.Demo
@@ -181,7 +183,9 @@ private object Routes {
     fun chat(otherId: String) = "chat/$otherId"
 }
 
+/** Nothing for a screen that Android has already taken down: moving on from there closed the app (run 52413081356). */
 private fun NavHostController.goTo(route: String) {
+    if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.DESTROYED) return
     navigate(route) { popUpTo(0) { inclusive = true } }
 }
 
@@ -285,6 +289,8 @@ fun LetTalkApp() {
                         nav.goTo(if (p.phone.isBlank()) Routes.NUMBER else Routes.MAIN)
                     } catch (e: NotSignedInException) {
                         nav.goTo(Routes.SIGN_IN)
+                    } catch (e: CancellationException) {
+                        throw e      // Let Talk was opened again meanwhile: this screen is gone, the new one asks for itself
                     } catch (e: Exception) {
                         // Offline or a server hiccup: stay signed in, like iOS.
                         nav.goTo(Routes.MAIN)

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.upappllc.lettalk.data.AppState
+import com.upappllc.lettalk.data.Supa
 import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.group.GroupFlag
@@ -189,10 +190,12 @@ object CallManager {
         if (incomingJob?.isActive == true) return
         incomingJob = scope.launch {
             while (isActive) {
-                if (server.myId != null && !Demo.on && !isBusy && !GroupCallManager.isBusy) {
-                    runCatching { server.incomingCalls() }.getOrNull()?.forEach { ring(it) }
+                val talking = isBusy || GroupCallManager.isBusy
+                if (server.myId != null && !Demo.on) {
+                    runCatching { server.incomingCalls() }.getOrNull()?.forEach { if (talking) noteWaiting(it) else ring(it) }
+                    settleWaiting()
                 }
-                delay(1500)
+                delay(if (talking) 4000 else 1500)
             }
         }
     }
@@ -200,6 +203,30 @@ object CallManager {
     fun stopWatchingIncoming() {
         incomingJob?.cancel()
         incomingJob = null
+    }
+
+    /** People calling while I'm in another call: they hear it ring, and it rings here too if my call ends in time. */
+    private val waiting = linkedMapOf<String, CallRow>()
+
+    private fun noteWaiting(row: CallRow) {
+        if (row.id in handledIncoming || !AppState.allowCalls || row.callerId in AppState.blocked) return
+        waiting[row.id] = row
+    }
+
+    /** They gave up while I was talking: that is a missed call, and it used to leave no trace outside the Calls tab. */
+    private suspend fun settleWaiting() {
+        for (row in waiting.values.toList()) {
+            if (row.id in handledIncoming) { waiting -= row.id; continue }       // it did ring after all
+            val now = runCatching { server.call(row.id) }.getOrNull() ?: continue
+            val old = now.createdAt.isBefore(Supa.serverNow().minusSeconds(60))
+            if (now.status == "initiated" && !old) continue
+            waiting -= row.id
+            // "answered" and "rejected": on another device of mine.
+            if (now.status == "answered" || now.status == "rejected" || runCatching { server.isBlocked(row.callerId) }.getOrDefault(false)) continue
+            handledIncoming += row.id
+            val name = runCatching { server.profile(row.callerId) }.getOrNull()?.name ?: "Let Talk User"
+            IncomingCallNotifier.missed(name, row.isVideo, row.id)
+        }
     }
 
     /** Rings for this call once, unless the caller is blocked or I'm in another call. */

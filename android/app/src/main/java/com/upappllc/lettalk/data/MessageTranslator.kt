@@ -20,6 +20,20 @@ object MessageTranslator {
 
     val entries = mutableStateMapOf<String, Entry>()
     private val inFlight = mutableSetOf<String>()
+
+    enum class Progress { Working, Failed }
+    /** Messages being translated right now, or whose translation didn't work. Nothing here: done, or not needed. */
+    private val progress = mutableStateMapOf<String, Progress>()
+    /** How often in a row it failed, and when to try again by itself (the chat asks every 2 seconds). */
+    private val failures = mutableMapOf<String, Pair<Int, Long>>()
+
+    fun progress(m: ChatMessage): Progress? = progress[m.id].takeIf { AppState.autoTranslate && translation(m) == null }
+
+    /** "Retry" under the message. */
+    fun retry(m: ChatMessage, myId: String?) {
+        failures -= m.id
+        translateIncoming(listOf(m), myId)
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var file: File? = null
 
@@ -45,7 +59,7 @@ object MessageTranslator {
         val target = AppState.language
         val pending = messages.filter {
             it.type == "text" && it.senderId != myId && it.content.isNotBlank() &&
-                entries[it.id]?.language != target && it.id !in inFlight
+                entries[it.id]?.language != target && it.id !in inFlight && (failures[it.id]?.second ?: 0L) <= System.currentTimeMillis()
         }
         if (pending.isEmpty()) return
         val toTranslate = pending.filter { m ->
@@ -55,10 +69,16 @@ object MessageTranslator {
             } else true
         }
         if (toTranslate.isEmpty()) { save(); return }
-        toTranslate.forEach { inFlight += it.id }
+        toTranslate.forEach { inFlight += it.id; progress[it.id] = Progress.Working }
         scope.launch {
             for (m in toTranslate.reversed()) {   // newest first
-                runCatching { Db.translate(m.content, m.lang, target) }.onSuccess { r ->
+                runCatching { Db.translate(m.content, m.lang, target).also { check(it.text.isNotBlank()) { "empty answer" } } }.onFailure {
+                    val times = (failures[m.id]?.first ?: 0) + 1
+                    failures[m.id] = times to System.currentTimeMillis() + longArrayOf(10_000, 30_000, 120_000, 300_000)[minOf(times, 4) - 1]
+                    progress[m.id] = Progress.Failed
+                }.onSuccess { r ->
+                    failures -= m.id
+                    progress -= m.id
                     val translated = r.text.trim()
                     val detected = r.detected ?: m.lang
                     val same = translated.isEmpty() || translated == m.content.trim() || (detected?.startsWith(target) == true)
@@ -73,6 +93,8 @@ object MessageTranslator {
     /** Signing out: other people's messages don't stay on this phone. */
     fun clear() {
         entries.clear()
+        progress.clear()
+        failures.clear()
         file?.delete()
     }
 

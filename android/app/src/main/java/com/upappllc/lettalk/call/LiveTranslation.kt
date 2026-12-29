@@ -14,6 +14,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 /**
@@ -26,6 +29,9 @@ import org.json.JSONObject
  *   {"type":"subtitle","lang":"<target>","source":"<mine>","original":"…","translated":"…","voice":"male-3"}
  */
 object LiveTranslation {
+    /** On a slow line: words older than this would only confuse. */
+    private const val TOO_LATE_MS = 15_000L
+
     var isActive by mutableStateOf(false)
         private set
     var myLanguage by mutableStateOf(Languages.all[0])
@@ -43,6 +49,9 @@ object LiveTranslation {
         private set
     var isMuted by mutableStateOf(false)
         private set
+    /** Pieces of my speech on their way to the other person. */
+    var working by mutableStateOf(0)
+        private set
 
     private lateinit var speech: SpeechInput
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -53,6 +62,9 @@ object LiveTranslation {
     private var ignoreSpeechUntil = 0L
     private var failures = 0
     private var peerVoiceId: String? = null
+    /** Goes up when translation starts, stops or is muted: what was said before that is not sent any more. */
+    private var round = 0
+    private val oneByOne = Mutex()
 
     private val myVoiceId: String? get() = AppState.profile?.effectiveVoiceId
 
@@ -68,6 +80,7 @@ object LiveTranslation {
         if (!AppState.aiConsent) { errorMessage = "Before we translate"; return }
         myLanguage = Languages.named(AppState.language) ?: Languages.all[0]
         isActive = true
+        round++
         isMuted = CallManager.muted
         errorMessage = null
         lastSent = ""
@@ -83,6 +96,7 @@ object LiveTranslation {
 
     fun stop() {
         isActive = false
+        round++
         isMuted = false
         debounce?.cancel()
         if (::speech.isInitialized) speech.stop()
@@ -105,6 +119,7 @@ object LiveTranslation {
         isMuted = muted
         if (!isActive) return
         if (muted) {
+            round++
             debounce?.cancel()
             speech.stop()
             mySpeech = ""
@@ -145,7 +160,10 @@ object LiveTranslation {
                     is SpeechInput.Event.Ended -> {
                         // The recognizer ends after silence or a final result; restart while the call lasts.
                         if (event.fatal && ++failures >= 3) {
+                            // Not "Translating" any more, so say so: "Turn translation on" tries again. Their subtitles still arrive.
                             errorMessage = "Live translation needs microphone and speech recognition access."
+                            isActive = false
+                            round++
                             return@launch
                         }
                         delay(if (event.fatal) 3000 else 300)
@@ -155,6 +173,10 @@ object LiveTranslation {
             }
         }
     }
+
+    /** Emulator tests only: as if the phone had heard this. */
+    @androidx.annotation.VisibleForTesting
+    internal fun heardForTests(text: String) = handlePartial(text)
 
     private fun handlePartial(text: String) {
         if (isMuted || System.currentTimeMillis() < ignoreSpeechUntil) return   // ignore our own TTS echo
@@ -166,7 +188,7 @@ object LiveTranslation {
         }
     }
 
-    private suspend fun flush() {
+    private fun flush() {
         if (isMuted) return
         val text = mySpeech.trim()
         if (text.isEmpty() || text == lastSent) return
@@ -175,15 +197,32 @@ object LiveTranslation {
         lastSent = text
         val target = peerLanguage?.code ?: (if (myLanguage.code == "en") "es" else "en")
         if (chunk.isEmpty()) return
-        runCatching { Db.translate(chunk, myLanguage.code, target) }
-            .onSuccess { r ->
-                if (isMuted || !isActive) return
-                val packet = JSONObject().put("type", "subtitle").put("lang", target).put("source", myLanguage.code)
-                    .put("original", chunk).put("translated", r.text)
-                myVoiceId?.let { packet.put("voice", it) }
-                CallManager.sendData(packet.toString())
-            }
-            .onFailure { errorMessage = "Translation is unavailable right now." }
+        val source = myLanguage.code
+        val mine = round
+        val said = System.currentTimeMillis()
+        // On its own, not in the waiting job above: the next word I say cancels that one, and with it went what was just being
+        // translated (lost words and a false "unavailable"). One after the other, so the words arrive in the order I said them.
+        scope.launch {
+            working++
+            try {
+                oneByOne.withLock {
+                    var text: String? = null
+                    for (attempt in 1..2) {
+                        if (mine != round || System.currentTimeMillis() - said > TOO_LATE_MS) break
+                        text = runCatching { withTimeout(8_000) { Db.translate(chunk, source, target).text } }.getOrNull()?.ifBlank { null }
+                        if (text != null) break
+                        if (attempt == 1) delay(1_000)
+                    }
+                    if (mine != round) return@withLock
+                    if (text == null) { errorMessage = "Translation is unavailable right now."; return@withLock }
+                    errorMessage = null
+                    val packet = JSONObject().put("type", "subtitle").put("lang", target).put("source", source)
+                        .put("original", chunk).put("translated", text)
+                    myVoiceId?.let { packet.put("voice", it) }
+                    CallManager.sendData(packet.toString())
+                }
+            } finally { working-- }
+        }
     }
 
     private fun sendLang() {
