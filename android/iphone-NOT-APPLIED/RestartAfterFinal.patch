@@ -1,0 +1,17 @@
+diff --git a/Let Talk 3.0/TranslationService.swift b/Let Talk 3.0/TranslationService.swift
+index f15e333..a76b604 100644
+--- a/Let Talk 3.0/TranslationService.swift	
++++ b/Let Talk 3.0/TranslationService.swift	
+@@ -316,7 +316,11 @@ class SpeechRecognizer {
+                 }
+                 guard let result = result else { return }
+                 completion(.success(result.bestTranscription.formattedString))
+-                if result.isFinal { self.stopRecording() }
++                if result.isFinal {
++                    self.stopRecording()
++                    // Keep a call's translation listening after each finished text (was lost in commit e367834).
++                    completion(.failure(SpeechRecognitionError.finished))
++                }
+             }
+         }
+         
