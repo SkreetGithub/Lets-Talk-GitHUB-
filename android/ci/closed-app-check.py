@@ -62,7 +62,7 @@ def write(frm, to, text):
 
 # ---------------------------------------------------------------- the phone
 def notes():
-    """Let Talk's notifications now showing: {channel: all their text}."""
+    """The text of Let Talk's notifications, by channel. May still name one that is gone: ringing() asks what shows now."""
     out = {}
     for r in re.split(r"(?=NotificationRecord\()", sh("dumpsys notification --noredact").split("mArchive")[0]):
         if r.startswith("NotificationRecord(") and f"pkg={PKG} " in r[:300]:
@@ -73,7 +73,8 @@ def on_top(): return PKG in sh("dumpsys activity activities | grep -m1 -i topRes
 def words(): return " | ".join(n.get(k) for n in nodes() for k in ("text", "content-desc") if n.get(k))
 def ringing():
     """The ringing notification, or (dark screen) the call screen that it opened."""
-    return "lettalk_incoming" in notes() or on_top() and "Decline" in words()
+    # Only what shows now: "dumpsys notification" also lists old ones (run 52605001362).
+    return f"|{PKG}|4202|" in sh("cmd notification list") or on_top() and "Decline" in words()
 def pid(): return sh(f"pidof {PKG}").strip()
 def ready():
     s = sh(f"dumpsys activity services {PKG}")

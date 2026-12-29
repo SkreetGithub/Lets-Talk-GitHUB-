@@ -23,6 +23,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       matrix: ${{ steps.phones.outputs.matrix }}
+      full: ${{ steps.phones.outputs.full }}
     defaults:
       run:
         working-directory: android
@@ -86,12 +87,6 @@ jobs:
         run: |
           gradle assembleDebug --no-daemon --stacktrace
           mv app/build/outputs/apk/debug/app-debug.apk check/closed-app.apk
-          # ONLY FOR THIS RUN: the app from before the fixes, to see that the check notices.
-          git fetch --depth 1 origin 1f5471e926dbdb3e840595a92f716f0e259b22d5
-          git checkout 1f5471e926dbdb3e840595a92f716f0e259b22d5 -- app/src/main/java
-          gradle assembleDebug --no-daemon --stacktrace
-          mv app/build/outputs/apk/debug/app-debug.apk check/closed-app-before.apk
-          git checkout HEAD -- app/src/main/java
       - uses: actions/upload-artifact@v4
         with:
           name: for-emulator-do-not-publish
@@ -196,10 +191,14 @@ jobs:
   # Made-up people sign up, chat, call, group call, block and delete their account with the app's own code, against a throwaway
   # server on this machine built from the project's own SQL files and Edge Functions. No real keys, no production data.
   journey:
-    name: Whole journey (throwaway server)
+    name: Whole journey (throwaway server, Android API ${{ matrix.api }})
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJSON(needs.build.outputs.full == 'true' && '[34, 36]' || '[34]') }}   # Android's rules for closed apps differ by version
     defaults:
       run:
         working-directory: android
@@ -227,7 +226,7 @@ jobs:
       - name: Run the journey on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -242,6 +241,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: LetTalk-journey
+          name: LetTalk-journey-api${{ matrix.api }}
           path: android/build/journey
           retention-days: 3
