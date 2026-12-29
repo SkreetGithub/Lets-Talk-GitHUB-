@@ -284,7 +284,7 @@ class GroupCallRealTest {
         c.join(id)
         assertTalking(c)
         // What I say goes to everyone once, also when the recognizer changes an earlier word or starts a new text.
-        fun heardBy(p: Person) = p.links[me]!!.packets.filter { it.optString("type") == "subtitle" }.map { it.optString("original") }
+        fun heardBy(p: GroupPerson) = p.links[me]!!.packets.filter { it.optString("type") == "subtitle" }.map { it.optString("original") }
         ui { GroupTranslation.heardForTests("good to see you") }
         until("my words reach everyone") { listOf(a, b, c).all { heardBy(it) == listOf("good to see you") } }
         ui { GroupTranslation.heardForTests("Good to see you, all of you") }
