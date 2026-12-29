@@ -1,0 +1,15 @@
+html, body, #root { height: 100%; }
+#root { display: flex; flex-direction: column; }
+#root > .app { flex: 1; min-height: 0; height: auto; }
+#root > .app > .shell, #root > .app > .auth, #root > .app > .number-screen { height: 100%; }
+.mic-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--yellow); color: var(--night); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.mic-bar span { flex: 1; }
+.mic-bar button { flex: none; background: var(--night); color: #fff; font-weight: 700; padding: 6px 14px; border-radius: 999px; }
+.ask { min-height: 100%; box-sizing: border-box; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 32px 20px; text-align: center; }
+.ask img { width: 96px; height: 96px; border-radius: 22px; }
+.ask h1 { margin: 0; font-size: 26px; }
+.ask p { margin: 0; max-width: 420px; }
+/* In a narrow panel my own picture would cover the end of the other person's name: name on one side, picture on the other. */
+@media (max-width: 760px) {
+  .call.has-video .call-top { box-sizing: border-box; justify-items: start; text-align: start; padding-top: 60px; padding-inline: 18px 138px; overflow-wrap: anywhere; }
+}

@@ -63,7 +63,12 @@ export class AuthService {
   mayShowOnline: () => boolean = () => true;
 
   constructor(private supabase: SupabaseClient, private backend: Backend, private config: CoreConfig) {
+    // supabase-js 2.x saves "/PASSWORD_RECOVERY" with the secret of a reset link, but on return it looks for "recovery"
+    // and reports a plain sign-in. So look for ourselves, before it uses the secret up.
+    let resetLink = new URLSearchParams(globalThis.location?.search ?? "").has("code")
+      ? Promise.resolve(config.storage.getItem("lettalk-auth-code-verifier")).then((v) => Boolean(v?.includes("/PASSWORD_RECOVERY")), () => false) : null;
     supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && resetLink) { void resetLink.then((yes) => { if (yes) this.passwordRecovery.set(true); }); resetLink = null; }
       // Run outside the callback (supabase-js warns against awaiting inside it).
       setTimeout(() => {
         if (event === "PASSWORD_RECOVERY") this.passwordRecovery.set(true);
