@@ -1,6 +1,5 @@
 # Let Talk Android — status
 
-**WORKING NOW: night worker holds android/play-ready until 11 PM ET, Dec 28. Please do not push to this branch before then.**
 
 _Work branch: **`android/play-ready`** (from `android/onboarding-tour`, which contains supabase-wiring and group-calls). Kotlin + Jetpack Compose, package `com.upappllc.lettalk`._
 
@@ -502,10 +501,70 @@ chats could be seen for a moment without unlocking. Now `MainActivity` does it i
 | Whole journey | PASS |
 | **The run as a whole** | **FAILED**: the new tests left the emulator on its lock screen, and tests after them looked at that. Now they run last, alone, and switch the lock screen off again. **Not confirmed until the newest run** |
 
-OPEN: on Android 16 the lock screen's big clock was still drawn over the ringing screen about a second after it lit up (`c_09_ringing_locked`, `r_10_ringing_locked`);
-it was gone once answered. Probably Android fading it out, not proven. The tests now wait 3 seconds before that picture: look at it again.
+The lock screen's clock over the ringing screen: answered in run 17, it is gone.
 
 UNTESTED: real phones, Let Talk closed by Android while locked, a headset button.
+
+## Evening of Dec 28, 2026 (run 17): the red run explained, translation that always says what it is doing, second caller, speaker
+
+**Run 52413081356 was red twice:**
+- *Whole journey:* a **real bug in the app**. When Let Talk was opened again while it was still asking the server who I am, it closed. The old screen took "I was
+  stopped" for "no internet" and went on to the chats, on a screen that no longer existed. Fixed, with `openedAgainWhileStarting`.
+- *`chatAndCallStyle` on the 16 KB phone:* the **test** at fault. It scrolled down to "Mint" and back up, reading an old list of what is on the screen. The color is there (picture looked at).
+
+**Locked phone:** the open question of run 16 is answered. On Android 16, with and without 16 KB pages, no lock screen clock covers the caller 3 seconds after it lights up
+(`c_09_ringing_locked`, `r_10_ringing_locked`), and afterwards the log says `unlocked again: secure=false locked=false` on all three phones.
+
+Found by reading the code and fixed (the old code was not run against the new tests):
+- **Words got lost in translated calls.** If I went on talking while my last words were being translated, they were thrown away and "unavailable" was shown. Now they go out one after
+  the other, in order, with one more try. The message disappears when it works again. (`myWordsAreTranslatedInOrder`)
+- After three refusals by the speech service the call still said "Translating". Now it says "Translate" and why, in 12 languages; "Turn translation on" tries again. **UNTESTED.**
+- **Chats said nothing while a message was being translated or couldn't be**, and asked again every 2 seconds. Now "Translating...", or the reason with Retry; by itself after 10 s, 30 s, 2 min, 5 min.
+  The original stays readable. (`chatSaysWhatTheTranslationIsDoing`)
+- The translator showed the last answer while working on a new one. Now "Translating..." in its place. (`translatorStatesWithTheKeyboardOpen`)
+- One message was sent to the translation service up to three times (chat list, chat, notification). Now once. (`eachMessageIsTranslatedOnce`)
+- "Advanced" translation: the server lets OpenAI answer with 1,000 tokens at most and cuts off the rest. Android sends texts over 800 letters the default way instead. **The iPhone and the server still have this.**
+- **A second person calling during a call left no trace.** Now a missed call with the name; if my call ends in time, it rings. (`secondCallerWhileTalking`)
+- "Start Calls on Speaker" was forgotten once Android's call system took over, and "speaker off" went to the ear even with a Bluetooth headset. (`speakerEarpieceAndHeadset`;
+  the emulators have no headset and only a speaker, so the way back to a headset is only checked as a rule: **needs a real phone**)
+- New tests for a slow line (`slowInternet`, every request takes 1.5 s) and for Let Talk swiped away while its process lives (`ringsAfterTheAppWasSwipedAway`). Process killed by Android: still **UNTESTED**.
+- **No sample people in the store file:** the sample mode can't be switched on there and its data is left out. Every build checks it (`ci/no-samples-check.py`), also that the real server's address is in it.
+- Call buttons for screen readers and Android's notification categories were English only.
+- New drafts in `play/`: privacy policy and terms for Android, instructions for reviewers, internal testing notes. **For a lawyer / the owner, nothing is online.**
+
+**Result: run 52435840990 (commit 8d76ec2), every job passed.**
+
+| | Android 11 | Android 16 | Android 16, 16 KB pages |
+|---|---|---|---|
+| App tests | 77 of 77 | 77 of 77 | 77 of 77 |
+| "Don't allow" / locked phone | 2 of 2 / 2 of 2 | 2 of 2 / 2 of 2 | 2 of 2 / 2 of 2 |
+| Update over the older version | PASS | PASS | PASS |
+| Shrunk store code | not run there | PASS | PASS |
+| Crashes, freezes of Let Talk | 0, 0 | 0, 0 | 0, 0 |
+
+Whole journey against the throwaway server: 5 of 5. Store file: **unsigned and without the server key**, so it can't be used yet.
+
+On the way: run 52422915854 (journey PASS; 74 to 75 of 76, the red ones were two of the new tests) showed that on Android 11 **Android's call system refused Let Talk's calls**
+(no Bluetooth or car buttons). Let Talk now introduces itself before every call; since run 52429066726 no call is refused on any of the three. All three emulators have a speaker and
+nothing else, so switching to the ear or a headset during a call is **UNTESTED**.
+
+### Every place that needs a real service before release
+
+| What | Needs | State today |
+|---|---|---|
+| Sign-in, profiles, chats, calls list, files | the Supabase project and its public key in the build | code uses the real address (checked in every store file). **The key is missing in GitHub**, so today's store file can't sign anybody in |
+| Emails: confirm account, forgot password | Supabase's mail settings | **not checked** |
+| Sign in with Google | the Google provider in Supabase, with `lettalk://auth-callback` allowed | coming back is tested with a pretend server; the real Google page is **not** |
+| Translating messages, calls, translator | function `translate` with the Google key (and OpenAI for "Advanced") | tested with a stand-in |
+| Spoken translations | function `speak` with Google Text-to-Speech | tested with a stand-in; without it the phone's own voice speaks |
+| Speech to text | the phone's own speech service (often Google's) | tested with a stand-in; real speech **never** |
+| Calls between different networks | function `turn-credentials` with Cloudflare | without it many calls on mobile data can't connect; **not tried** |
+| Ringing at once while closed | `v11` SQL (Realtime), or Google push (Firebase) | neither is on: up to 15 seconds late |
+| Find Friends, Delete Account | functions `match-contacts`, `delete-account` | run in the whole journey against the throwaway server |
+| Reports | somebody who reads the table `reports` | owner |
+| Privacy, terms, support, deleting without the app | pages on lettalkapp.com | iPhone only today; Android drafts in `play/` |
+| Group calls | SQL 09, 09b, 09c | off in the store version |
+| Payments, subscriptions | nothing | the Android app sells nothing and has no payment code |
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
