@@ -80,6 +80,9 @@ object GroupTranslation {
         mySpeech = ""
     }
 
+    /** A new connection: someone who left and came back counts their words from 1 again, so the old numbers no longer mean "seen". */
+    fun newConnection(from: String) { seen.removeAll { it.startsWith("$from:") } }
+
     fun applyMute(value: Boolean) {
         muted = value
         if (!active) return

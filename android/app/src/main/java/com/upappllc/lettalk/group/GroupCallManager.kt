@@ -691,6 +691,7 @@ object GroupCallManager {
             pc.createDataChannel("group", DataChannel.Init().apply { ordered = true })?.let { useChannel(peer, it) }
         }
         peers[userId] = peer
+        GroupTranslation.newConnection(userId)
         applyEncodings()
         // "Audio only" and a camera that is off also count for someone who joins later.
         if (!sendingVideo) runCatching { peer.senders.getOrNull(1)?.setTrack(null, false) }

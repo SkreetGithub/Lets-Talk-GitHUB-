@@ -466,9 +466,15 @@ class RealServerJourneyTest {
         }
         val g = GroupCallManager
         val ids = JSONObject(desk(null, "hello", seconds = 240)); val ben = ids.getString("ben"); val cam = ids.getString("cam"); val dee = ids.getString("dee")
-        val ana = join("Ana")
         ui { GroupFlag.onForTests = true }
+        // Somebody else used this phone before and the server never heard that she signed out: the phone is Ana's all the same.
+        val before = join("Before")
         app { GroupSignaling.registerDevice(context) }
+        val ana = join("Ana")
+        app { GroupSignaling.registerDevice(context) }
+        step("the next person on this phone can get group calls, the last one no longer here") {
+            assertEquals(listOf(ana.id), table("group_call_devices", "user_id=in.(${ana.id},${before.id})").map { it.getString("user_id") })
+        }
         desk("ben", "knows", "name" to "Ana", "user" to ana.id); desk("ben", "knows", "name" to "Cam Doe", "user" to cam); desk("cam", "knows", "name" to "Ana", "user" to ana.id)
         fun tile(id: String) = ui { g.tiles[id] }
         fun up(vararg who: String) = until("connected here", 30) { who.all { id -> tile(id)?.let { it.connected && !it.reconnecting } == true } }
@@ -509,7 +515,9 @@ class RealServerJourneyTest {
         }
         step("Translation both ways, each in their own language") {
             desk("ben", "say", "text" to "Buenos días"); read(ben, "[en] Buenos días")
-            desk("cam", "say", "text" to "Morning from Cam"); read(cam, "Morning from Cam")
+            // Cam's microphone is ignored while Ben's translation plays out loud there, so she may have to say it again.
+            for (n in 1..5) { desk("cam", "say", "text" to "Morning from Cam"); if (runCatching { until("her words", 3) { tile(cam)?.subtitle == "Morning from Cam" } }.isSuccess) break }
+            read(cam, "Morning from Cam")
             ui { com.upappllc.lettalk.group.GroupTranslation.heardForTests("Good to see you") }
             desk("ben", "reads", "from" to "Ana", "text" to "[es] Good to see you")
             assertFalse("Cam speaks English too", "[" in desk("cam", "reads", "from" to "Ana", "text" to "Good to see you"))

@@ -174,10 +174,11 @@ object GroupSignaling : GroupServer {
     /** Every launch after sign-in: this install can take group calls (only these get group rings). */
     suspend fun registerDevice(context: Context, pushToken: String? = null) {
         if (!GroupFlag.enabled || Demo.on) return
-        val row = JSONObject().put("device_id", deviceId(context)).put("user_id", me()).put("platform", "android")
-            .put("app_version", BuildConfig.VERSION_NAME).put("updated_at", nowIso())
-        if (pushToken != null) row.put("push_token", pushToken)
-        runCatching { Supa.insert("group_call_devices", row, onConflict = "device_id", merge = true) }
+        // The server moves this phone from whoever was signed in here before (09e): writing the row myself is refused when the last
+        // person never got to sign out (no internet, sign-in ended), and then nobody could add me to a group call.
+        val p = JSONObject().put("p_device_id", deviceId(context)).put("p_platform", "android").put("p_app_version", BuildConfig.VERSION_NAME)
+        if (pushToken != null) p.put("p_push_token", pushToken)
+        runCatching { Supa.rpc("register_group_call_device", p) }.onFailure { android.util.Log.w("LetTalkGroup", "this phone isn't listed for group calls", it) }
     }
 
     suspend fun unregisterDevice(context: Context) {
