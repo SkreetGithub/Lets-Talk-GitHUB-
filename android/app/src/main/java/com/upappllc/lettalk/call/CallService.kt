@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.upappllc.lettalk.MainActivity
 import com.upappllc.lettalk.R
+import com.upappllc.lettalk.ui.t
 
 /**
  * Keeps a call (microphone) running when Let Talk goes to the background, with an ongoing
@@ -27,7 +28,7 @@ class CallService : Service() {
         val name = intent?.getStringExtra("name") ?: "Let Talk"
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Calls", NotificationManager.IMPORTANCE_LOW))
+            manager.createNotificationChannel(NotificationChannel(CHANNEL, t("Calls"), NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),

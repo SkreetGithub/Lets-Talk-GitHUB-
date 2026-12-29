@@ -360,7 +360,7 @@ fun CallScreen() {
                 }
                 if (status != CallStatus.Incoming) {
                     Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                        RoundControl(if (CallManager.muted) Icons.Filled.MicOff else Icons.Filled.Mic, CallManager.muted, "Mute") { CallManager.toggleMute() }
+                        RoundControl(if (CallManager.muted) Icons.Filled.MicOff else Icons.Filled.Mic, CallManager.muted, t("Mute")) { CallManager.toggleMute() }
                         RoundControl(if (CallManager.videoOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff, CallManager.videoOn, t("Video")) {
                             if (CallManager.videoOn ||
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -368,7 +368,7 @@ fun CallScreen() {
                             else cameraPermission.launch(Manifest.permission.CAMERA)
                         }
                         RoundControl(Icons.AutoMirrored.Filled.VolumeUp, CallManager.speakerOn, t("Speaker Mode")) { CallManager.toggleSpeaker() }
-                        if (CallManager.videoOn) RoundControl(Icons.Filled.Cameraswitch, false, "Flip") { CallManager.switchCamera() }
+                        if (CallManager.videoOn) RoundControl(Icons.Filled.Cameraswitch, false, t("Flip")) { CallManager.switchCamera() }
                         if (GroupFlag.enabled && connected) RoundControl(Icons.Filled.PersonAdd, false, t("Add person")) { addingPerson = true }
                     }
                     Spacer(Modifier.height(26.dp))
@@ -379,7 +379,7 @@ fun CallScreen() {
                         Spacer(Modifier.width(70.dp))
                         BigButton(Icons.Filled.Call, LT.Green, t("Answer")) { answer() }
                     } else {
-                        BigButton(Icons.Filled.CallEnd, LT.Red, "End call") { CallManager.hangUp() }
+                        BigButton(Icons.Filled.CallEnd, LT.Red, t("End call")) { CallManager.hangUp() }
                     }
                 }
             }

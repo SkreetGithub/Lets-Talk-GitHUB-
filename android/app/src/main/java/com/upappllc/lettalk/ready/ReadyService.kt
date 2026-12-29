@@ -84,7 +84,7 @@ class ReadyService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Ready for calls", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) }
+                NotificationChannel(CHANNEL, t("Ready for calls"), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) }
             )
         }
         val open = PendingIntent.getActivity(
@@ -268,7 +268,7 @@ object MessageNotifier {
         )
         if (Build.VERSION.SDK_INT >= 26) {
             context.getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(NotificationChannel(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH))
+                .createNotificationChannel(NotificationChannel(MESSAGES, t("Messages"), NotificationManager.IMPORTANCE_HIGH))
         }
         val n = NotificationCompat.Builder(context, MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)

@@ -38,7 +38,7 @@ object IncomingCallNotifier {
     fun init(context: Context) {
         appContext = context.applicationContext
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL, "Incoming calls", NotificationManager.IMPORTANCE_HIGH)
+            val channel = NotificationChannel(CHANNEL, t("Incoming Call"), NotificationManager.IMPORTANCE_HIGH)
             appContext.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
