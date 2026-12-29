@@ -1689,6 +1689,26 @@ class FailureTest {
         assertEquals("translated once, not every 2 seconds", asked, server.log.count { it.contains("/functions/v1/translate") })
     }
 
+    /** The chat list and the chat show the same message: it is sent to the translation service once, not twice (every time costs money). */
+    @Test
+    fun eachMessageIsTranslatedOnce() {
+        server.translations["Llego en diez minutos"] = "I will be there in ten minutes"
+        com.upappllc.lettalk.data.MessageTranslator.let { m -> instrumentation.runOnMainSync { m.clear() } }
+        server.rows("chats")[0].put("last_message", JSONObject().put("content", "Llego en diez minutos").put("sender_id", ana).put("type", "text"))
+        server.add("messages", JSONObject().put("id", "M3").put("chat_id", Db.chatId(me, ana)).put("sender_id", ana).put("receiver_id", me)
+            .put("content", "Llego en diez minutos").put("type", "text").put("timestamp", "2026-12-27T10:07:00Z").put("metadata", "{\"lang\":\"es\"}"))
+        fun asked() = server.log.count { it.startsWith("POST /functions/v1/translate") }
+        signedIn()
+        open()
+        see("I will be there in ten minutes")
+        assertEquals("for the chat list", 1, asked())
+        see("Ana Ruiz").click()
+        see("Show Original")
+        see("I will be there in ten minutes")
+        Thread.sleep(5_000)
+        assertEquals("the chat uses it again", 1, asked())
+    }
+
     /** Translator with a long text and the keyboard open: working, the answer in view, a failure with its reason, and again. */
     @Test
     fun translatorStatesWithTheKeyboardOpen() {

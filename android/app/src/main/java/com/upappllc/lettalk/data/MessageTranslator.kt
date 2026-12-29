@@ -66,7 +66,12 @@ object MessageTranslator {
             if (m.lang != null && m.lang!!.take(2) == target) {
                 entries[m.id] = Entry(target, null, m.lang)   // written in my language: no provider call
                 false
-            } else true
+            } else {
+                // The chat list or the notification had this text translated already: every call to the provider costs money.
+                val known = entries[previewKey(m.content)]?.takeIf { it.language == target && (it.source == null || m.lang == null || it.source.take(2) == m.lang!!.take(2)) }
+                if (known != null) { entries[m.id] = known; failures -= m.id; progress -= m.id }
+                known == null
+            }
         }
         if (toTranslate.isEmpty()) { save(); return }
         toTranslate.forEach { inFlight += it.id; progress[it.id] = Progress.Working }
@@ -83,6 +88,7 @@ object MessageTranslator {
                     val detected = r.detected ?: m.lang
                     val same = translated.isEmpty() || translated == m.content.trim() || (detected?.startsWith(target) == true)
                     entries[m.id] = Entry(target, if (same) null else translated, detected)
+                    entries[previewKey(m.content)] = entries.getValue(m.id)
                 }
                 inFlight -= m.id
             }
@@ -98,6 +104,12 @@ object MessageTranslator {
         file?.delete()
     }
 
+    /** A notification had this translated while the app was closed. */
+    fun remember(text: String, source: String?, translated: String, target: String) {
+        entries[previewKey(text)] = Entry(target, translated.trim().takeIf { it.isNotEmpty() && it != text.trim() }, source)
+        save()
+    }
+
     private fun previewKey(text: String) = "preview:$text"
 
     fun previewTranslation(text: String, senderId: String?, myId: String?): String? {
@@ -109,10 +121,14 @@ object MessageTranslator {
         val key = previewKey(text)
         val target = AppState.language
         if (!AppState.autoTranslate || !AppState.aiConsent || senderId == null || senderId == myId ||
-            text.isBlank() || entries[key]?.language == target || key in inFlight) return
+            text.isBlank() || entries[key]?.language == target || key in inFlight || (failures[key]?.second ?: 0L) > System.currentTimeMillis()) return
         inFlight += key
         scope.launch {
-            runCatching { Db.translate(text, null, target) }.onSuccess { r ->
+            runCatching { Db.translate(text, null, target) }.onFailure {
+                val times = (failures[key]?.first ?: 0) + 1
+                failures[key] = times to System.currentTimeMillis() + minOf(times, 10) * 10_000L
+            }.onSuccess { r ->
+                failures -= key
                 val t = r.text.trim()
                 val same = t.isEmpty() || t == text.trim() || (r.detected?.startsWith(target) == true)
                 entries[key] = Entry(target, if (same) null else t, r.detected)

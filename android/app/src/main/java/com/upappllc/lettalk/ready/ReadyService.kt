@@ -288,7 +288,10 @@ object MessageNotifier {
         val meta = record.optJSONObject("metadata") ?: runCatching { JSONObject(record.optString("metadata")) }.getOrNull()
         val from = meta?.optString("lang")?.ifBlank { null }
         if (original.isBlank() || from == null || from.take(2) == AppState.language) return original
-        return runCatching { kotlinx.coroutines.withTimeout(8_000) { Db.translate(original, from, AppState.language).text } }.getOrNull()?.ifBlank { null } ?: original
+        val target = AppState.language
+        val text = runCatching { kotlinx.coroutines.withTimeout(8_000) { Db.translate(original, from, target).text } }.getOrNull()?.ifBlank { null } ?: return original
+        com.upappllc.lettalk.data.MessageTranslator.remember(original, from, text, target)
+        return text
     }
 }
 
