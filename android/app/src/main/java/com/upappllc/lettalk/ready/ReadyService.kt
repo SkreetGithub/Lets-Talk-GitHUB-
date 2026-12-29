@@ -42,6 +42,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -66,7 +67,7 @@ class ReadyService : Service() {
     private var pollJob: Job? = null
     private val ref = AtomicInteger(1)
     private var realtimeWorks = false
-    private var lastMessageCheck: Instant = Instant.now()
+    private var blocksKnown = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -172,6 +173,7 @@ class ReadyService : Service() {
     private fun reconnectLater() {
         heartbeat?.cancel()
         socket = null
+        realtimeWorks = false      // back to asking every 15 s until it delivers again
         scope.launch {
             delay(5_000)
             if (shouldRun(this@ReadyService) && socket == null) connect()
@@ -183,31 +185,44 @@ class ReadyService : Service() {
     private fun startPolling() {
         pollJob = scope.launch {
             var tick = 0
+            var wait = 1_000L      // right away the first time: after a restart somebody may be calling already
             while (isActive) {
-                delay(if (realtimeWorks) 60_000 else 15_000)
+                delay(wait)
+                wait = if (realtimeWorks) 60_000 else 15_000
                 if (Supa.userId == null) continue
                 if (!CallManager.isBusy) {
                     runCatching { Signaling.incomingCalls() }.getOrNull()?.forEach { CallManager.onIncomingPush(it.id) }
                 }
-                if (++tick % 4 == 0 && !IncomingCallNotifier.appInForeground) checkNewMessages()
+                // Android ended Let Talk or the phone restarted: nobody has asked yet whom I blocked.
+                if (!blocksKnown) blocksKnown = Db.refreshBlocks()
+                if (lastCheck() == null) checkedAt(Supa.serverNow())     // the first time on this phone: only messages from now on
+                if (tick++ % 4 == 0 && blocksKnown && !IncomingCallNotifier.appInForeground) checkNewMessages()
             }
         }
     }
 
+    private val saved by lazy { getSharedPreferences("lettalk_ready", MODE_PRIVATE) }
+    private fun lastCheck(): Instant? = runCatching { saved.getString("checked_${Supa.userId}", null)?.let { Instant.parse(it) } }.getOrNull()
+    private fun checkedAt(time: Instant) = saved.edit().putString("checked_${Supa.userId}", time.toString()).apply()
+
     private suspend fun checkNewMessages() {
         val me = Supa.userId ?: return
-        val since = lastMessageCheck
+        // Saved on the phone: messages from while Let Talk was ended or the phone was off still notify. A week at most.
         val asked = Supa.serverNow()
+        val since = maxOf(lastCheck() ?: asked, asked.minus(Duration.ofDays(7)))
         runCatching {
             Supa.select("messages", "select" to "*", "receiver_id" to "eq.$me", "read_at" to "is.null",
-                "timestamp" to "gt.$since", "order" to "timestamp.asc", "limit" to "20").objects()
+                "timestamp" to "gt.$since", "order" to "timestamp.desc", "limit" to "20").objects().asReversed()
         }.getOrNull()?.let { new ->
-            lastMessageCheck = asked   // only when it worked: messages from while the internet was gone still notify
+            checkedAt(asked)   // only when it worked: messages from while the internet was gone still notify
             new.forEach { notifyMessage(it) }
         }
     }
 
-    private suspend fun notifyMessage(record: JSONObject) = MessageNotifier.notify(this, record)
+    private suspend fun notifyMessage(record: JSONObject) {
+        if (!blocksKnown) blocksKnown = Db.refreshBlocks()
+        if (blocksKnown) MessageNotifier.notify(this, record)      // otherwise the next check brings it
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiping Let Talk away keeps this service; make sure it's still running.

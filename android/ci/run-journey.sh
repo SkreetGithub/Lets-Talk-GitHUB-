@@ -12,6 +12,11 @@ grep -qE "^OK \\([0-9]+ tests?\\)" "$OUT/journey.txt" && ! grep -q "FAILURES!!!"
 # A crash in native code or in Android itself leaves no Java error: print Android's own crash list and why the app's process ended.
 [ $R = 0 ] || { echo "--- crash list"; adb logcat -d -b crash | tail -60; echo "--- why it ended"; adb shell dumpsys activity exit-info com.upappllc.lettalk 2>/dev/null | head -30; }
 [ $R = 0 ] || grep -E "AndroidRuntime|LetTalkGroup|LetTalkCall" "$OUT/logcat.txt" | tail -80
+# Closed, ended by Android, restarted, asleep: does it still ring? (closed-app-check.py)
+C=0
+[ ! -f "$APKS/closed-app-before.apk" ] || timeout 1500 python3 ci/closed-app-check.py "$APKS/closed-app-before.apk" "$OUT" before | sed 's/^/BEFORE THE FIX: /' || true
+timeout 1500 python3 ci/closed-app-check.py "$APKS/closed-app.apk" "$OUT" || C=1
 bash ci/print-shots.sh "$OUT" journey
 echo "RESULT whole-journey=$([ $R = 0 ] && echo PASS || echo FAIL)"
-exit $R
+echo "RESULT closed-app-check=$([ $C = 0 ] && echo PASS || echo FAIL)"
+exit $((R || C))

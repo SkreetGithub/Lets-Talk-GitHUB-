@@ -634,13 +634,14 @@ object Db {
 
     // ================================================================ Block / report
 
-    suspend fun refreshBlocks() {
-        if (Demo.on) return
-        val me = Supa.userId ?: return
-        runCatching {
+    /** True when the server answered, so [AppState.blocked] is the real list. */
+    suspend fun refreshBlocks(): Boolean {
+        if (Demo.on) return true
+        val me = Supa.userId ?: return false
+        return runCatching {
             AppState.blocked = Supa.select("blocks", "select" to "blocked_id", "blocker_id" to "eq.$me")
                 .objects().map { it.getString("blocked_id").lowercase() }.toSet()
-        }
+        }.isSuccess
     }
 
     suspend fun block(userId: String) {

@@ -2,7 +2,7 @@
 // with the project's own SQL files (all access rules on), and the Edge Functions are the project's own files, run as they are.
 // Nothing here reaches the internet: outside addresses are refused, and there are no real keys.
 import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import { SignJWT, jwtVerify } from 'jose';
-const PORT = 5431, REST = 'http://127.0.0.1:5430', SECRET = new TextEncoder().encode(process.env.E2E_JWT), HOUR = 3600;
+const PORT = 5431, REST = 'http://127.0.0.1:5430', SECRET = new TextEncoder().encode(process.env.E2E_JWT); let HOUR = 3600;   // how long a sign-in lasts
 const sign = (o, secs = HOUR) => new SignJWT(o).setProtectedHeader({ alg: 'HS256' }).setExpirationTime(Math.floor(Date.now() / 1000) + secs).sign(SECRET);
 const service = await sign({ role: 'service_role' }, 86400), anon = await sign({ role: 'anon' }, 86400);
 const realFetch = globalThis.fetch;
@@ -77,6 +77,7 @@ http.createServer(async (q, r) => {
   try {
     const url = new URL(q.url, 'http://x'), p = url.pathname, chunks = []; for await (const c of q) chunks.push(c); const raw = Buffer.concat(chunks);
     if (p === '/__test/ready') return send(r, (await db('public', '/profiles?limit=1')).ok ? 200 : 503, {});
+    if (p === '/__test/signins-last') { HOUR = Number(url.searchParams.get('seconds')); return send(r, 200, {}); }
     if (p === '/__test/files') return send(r, 200, [...files.keys()]);
     if (p === '/__test/users') return send(r, 200, (await db('auth', '/users?select=id,email')).body);
     if (p.startsWith('/__test/table/')) return send(r, 200, (await db('public', p.slice(13) + url.search)).body);   // the test looking straight into the database

@@ -78,6 +78,20 @@ jobs:
           "$BT/apksigner" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --out check/store-check.apk check/aligned.apk
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk check/
           rm check/aligned.apk
+      # The same test app, but its server is the throwaway one on the test computer (10.0.2.2). For ci/closed-app-check.py.
+      - name: Build a copy for the closed-app check
+        env:
+          LETTALK_SUPABASE_URL: http://10.0.2.2:5431
+          LETTALK_SUPABASE_ANON_KEY: only-for-tests
+        run: |
+          gradle assembleDebug --no-daemon --stacktrace
+          mv app/build/outputs/apk/debug/app-debug.apk check/closed-app.apk
+          # ONLY FOR THIS RUN: the app from before the fixes, to see that the check notices.
+          git fetch --depth 1 origin 1f5471e926dbdb3e840595a92f716f0e259b22d5
+          git checkout 1f5471e926dbdb3e840595a92f716f0e259b22d5 -- app/src/main/java
+          gradle assembleDebug --no-daemon --stacktrace
+          mv app/build/outputs/apk/debug/app-debug.apk check/closed-app-before.apk
+          git checkout HEAD -- app/src/main/java
       - uses: actions/upload-artifact@v4
         with:
           name: for-emulator-do-not-publish
@@ -185,7 +199,7 @@ jobs:
     name: Whole journey (throwaway server)
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 65
     defaults:
       run:
         working-directory: android
