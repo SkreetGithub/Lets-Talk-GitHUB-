@@ -1,5 +1,7 @@
 # Let Talk Android — status
 
+**WORKING NOW: night worker holds android/play-ready until 11 PM ET, Dec 28. Please do not push to this branch before then.**
+
 _Work branch: **`android/play-ready`** (from `android/onboarding-tour`, which contains supabase-wiring and group-calls). Kotlin + Jetpack Compose, package `com.upappllc.lettalk`._
 
 ## Google Play readiness (Dec 27, 2026) — run 52067120111, all jobs passed
