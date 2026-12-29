@@ -1817,12 +1817,14 @@ class FailureTest {
 
     /** Like reach, for something that just moved: a box that grows pushes the button down, and a tap on its old place hits the box. */
     private fun still(s: BySelector, what: String): UiObject2 {
-        var last = reach(s, what).visibleBounds; var calm = 0
+        // Drawn again between finding it and asking where it is: then it is still moving (Android 11, run 52429066726).
+        fun place(): android.graphics.Rect? = try { reach(s, what).visibleBounds } catch (e: androidx.test.uiautomator.StaleObjectException) { null }
+        var last = place(); var calm = 0
         val end = System.currentTimeMillis() + 15_000
         while (calm < 4 && System.currentTimeMillis() < end) {
             Thread.sleep(250)
-            val now = reach(s, what).visibleBounds
-            calm = if (now == last) calm + 1 else 0; last = now
+            val now = place()
+            calm = if (now != null && now == last) calm + 1 else 0; last = now
         }
         if (calm < 4) { shot("FAILED"); fail("never stood still: $what at $last") }
         return find(s, what)
