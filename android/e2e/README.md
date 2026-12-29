@@ -13,3 +13,5 @@ What it does NOT prove: that the live Supabase project matches these SQL files, 
 
 Found by it: these SQL files let people change their own `profiles` row but not insert one, and both apps save the whole profile
 with "insert or replace" at sign-up, which such a database refuses. Android now fills in the row the server already made. The live project probably has an extra rule that isn't in the files.
+
+`../ci/closed-app-check.py <apk built for this server> <out>` runs after it: does a closed Let Talk still ring (app ended, phone restarted, deep sleep)? See STATUS.md, run 21.

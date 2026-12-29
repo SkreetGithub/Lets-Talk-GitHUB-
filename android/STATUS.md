@@ -527,7 +527,7 @@ Found by reading the code and fixed (the old code was not run against the new te
 - **A second person calling during a call left no trace.** Now a missed call with the name; if my call ends in time, it rings. (`secondCallerWhileTalking`)
 - "Start Calls on Speaker" was forgotten once Android's call system took over, and "speaker off" went to the ear even with a Bluetooth headset. (`speakerEarpieceAndHeadset`;
   the emulators have no headset and only a speaker, so the way back to a headset is only checked as a rule: **needs a real phone**)
-- New tests for a slow line (`slowInternet`, every request takes 1.5 s) and for Let Talk swiped away while its process lives (`ringsAfterTheAppWasSwipedAway`). Process killed by Android: still **UNTESTED**.
+- New tests for a slow line (`slowInternet`, every request takes 1.5 s) and for Let Talk swiped away while its process lives (`ringsAfterTheAppWasSwipedAway`). Process killed by Android: tested in run 21, see below.
 - **No sample people in the store file:** the sample mode can't be switched on there and its data is left out. Every build checks it (`ci/no-samples-check.py`), also that the real server's address is in it.
 - Call buttons for screen readers and Android's notification categories were English only.
 - New drafts in `play/`: privacy policy and terms for Android, instructions for reviewers, internal testing notes. **For a lawyer / the owner, nothing is online.**
@@ -619,6 +619,34 @@ Tests: `NewWordsTest` (4), new steps in `CallRealTest.myWordsAreTranslatedInOrde
 Each phone: 84 of 84 tests, "Don't allow" 2 of 2, locked phone 2 of 2, update PASS, 0 crashes. Store code check PASS on both Android 16 phones. Whole journey PASS.
 Pictures of the new question looked at (Android 11 and 16): readable, buttons free. On the smallest phone (320 wide) a caption covers the person's round picture
 while the question is on screen; left as it is.
+
+## Does it ring when Let Talk is closed? (Dec 29, 2026, run 21, task LT-05) — GitHub run 52610978818 (df5c0dc), all jobs passed
+
+New check `ci/closed-app-check.py`, part of the job "Whole journey": a copy of the app built for the throwaway server, used from outside like a phone.
+It signs in on the screen and goes to the home screen. Then nobody opens Let Talk again, and somebody calls and writes after each of these. 25 of 25 on
+Android 14 and on Android 16 (Android 16 only in `[all phones]` runs):
+
+| Situation | Call rings after |
+|---|---|
+| In the background | about 1 s |
+| Android ended the app (process killed); Decline works from the notification | about 3 s |
+| Phone restarted, app never opened | 2 to 3 s once Let Talk is back; that took 8 s (Android 14) and 25 s (Android 16) |
+| Deep sleep (Doze), battery question refused | 3 s and 17 s |
+| Deep sleep, battery question allowed | 1 to 2 s |
+
+Sign-ins last 90 seconds in this check, so the app also renewed its sign-in while closed.
+
+**Fixed in `ReadyService`:**
+- Messages that came while Android had ended the app, or while the phone was off, never showed a notification. The time of the last check is now saved
+  on the phone (a week back at most). Seen failing with the old code (both cases) and passing with the new code, run 52605001362.
+- After a restart the first look for calls came after 15 s; now after 1 s.
+- After a restart the app did not know whom I had blocked, so by the code a blocked person's message could show. It now asks the server first.
+  **NOT PROVEN:** the old code passed that step of the check too, and I don't know why. So the step may not be able to fail.
+- When the live connection drops, it goes back to asking every 15 s instead of every 60 s. **UNTESTED** (the live connection needs v11 on the server).
+
+**Not proven:** real phones and their makers' own battery savers (Samsung, Xiaomi...), hours of real sleep, the live server, calls missed while the phone
+was off (they are in the Calls list, no notification). After "Force stop" in Android's settings nothing rings until the app is opened: that is Android's rule.
+Google may still refuse the always-ready service; see "Before Google Play" and `SETUP_FCM.md`.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
