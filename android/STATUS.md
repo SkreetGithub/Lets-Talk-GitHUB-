@@ -474,7 +474,8 @@ Added, **confirmed in run 52375941396** (commit 9807078): update PASS, 63 of 63 
 Store pictures: the six in `play/graphics/phone-*.png` come from run 52351347189, looked at one by one (clock 10:00, no group call button, no "no internet" mark).
 Sign Up with the terms looked at on Android 11 and 16: nothing cut off.
 
-Written after that, **NOT CONFIRMED until the newest run**:
+Written after that. Run 52383080434: all PASS on Android 11, 16, and 16 with 16 KB pages, except `fullScreenCallsNotAllowed`, where the test set the wrong
+switch; corrected, PASS on both Android 16 phones in run 52406309877:
 
 | What | Test |
 |---|---|
@@ -484,6 +485,25 @@ Written after that, **NOT CONFIRMED until the newest run**:
 | Fixed: after a very quick answer or decline, Android's call system could put the ringing notification of a group call back up (found by reading the code, not seen) | none |
 | Message notification in my language, the original when that fails, nothing sent out before I agreed | `messageNotificationInMyLanguage` |
 | The "Always ready for calls" question and page, and every text in group calls, were English in all 12 languages. Translated, not read by native speakers | only the English ones are used in tests |
+
+## Calls on a locked phone (Dec 28, 2026, run 16)
+
+**Found by reading the code:** Let Talk told Android "show over the lock screen" from the drawn screen, and that stands still while the app is in the
+background. So on a locked phone an incoming call could stay hidden behind the lock screen, and after a call that ended with the screen off, the
+chats could be seen for a moment without unlocking. Now `MainActivity` does it itself, also in the background. (The old code was not run through the new tests.)
+
+| What | Result (run 52406309877, commit ee390df) |
+|---|---|
+| Locked with a PIN, screen off: a 1-on-1 call lights up the screen, Answer works without the PIN, the call goes on with the screen off, afterwards only the lock screen shows, a missed call is noted (`ringsOnALockedPhone`) | PASS on Android 11, 16, and 16 with 16 KB pages |
+| The same with a group call (`groupCallOnALockedPhone`) | PASS on all three |
+| Audio & Video says when full-screen calls are off (`fullScreenCallsNotAllowed`) | PASS on both Android 16 phones |
+| Whole journey | PASS |
+| **The run as a whole** | **FAILED**: the new tests left the emulator on its lock screen, and tests after them looked at that. Now they run last, alone, and switch the lock screen off again. **Not confirmed until the newest run** |
+
+OPEN: on Android 16 the lock screen's big clock was still drawn over the ringing screen about a second after it lit up (`c_09_ringing_locked`, `r_10_ringing_locked`);
+it was gone once answered. Probably Android fading it out, not proven. The tests now wait 3 seconds before that picture: look at it again.
+
+UNTESTED: real phones, Let Talk closed by Android while locked, a headset button.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 

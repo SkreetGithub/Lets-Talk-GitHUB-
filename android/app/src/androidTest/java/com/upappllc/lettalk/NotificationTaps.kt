@@ -64,10 +64,21 @@ internal fun onALockedPhone(until: (String, () -> Boolean) -> Unit, test: (andro
         test(keys)
     } finally {
         say("locksettings clear --old 1234")
-        device.wakeUp()
-        say("wm dismiss-keyguard")
-        val end = System.currentTimeMillis() + 15_000
-        while (keys.isKeyguardLocked && System.currentTimeMillis() < end) Thread.sleep(200)
+        // Without a PIN Android still shows a lock screen to swipe away, and "dismiss-keyguard" alone didn't remove it: every later
+        // test then looked at the lock screen (run 52406309877). So switch it off, and off and on again makes that count.
+        say("locksettings set-disabled true")
+        for (n in 1..4) {
+            device.wakeUp()
+            say("wm dismiss-keyguard")
+            val end = System.currentTimeMillis() + 5_000
+            while (keys.isKeyguardLocked && System.currentTimeMillis() < end) Thread.sleep(200)
+            if (!keys.isKeyguardLocked) break
+            device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5, device.displayWidth / 2, device.displayHeight / 5, 20)
+            Thread.sleep(1_500)
+            if (!keys.isKeyguardLocked) break
+            device.sleep()
+            Thread.sleep(2_000)
+        }
         android.util.Log.w("LetTalkDump", "unlocked again: secure=${keys.isDeviceSecure} locked=${keys.isKeyguardLocked}")
         device.pressHome()
     }

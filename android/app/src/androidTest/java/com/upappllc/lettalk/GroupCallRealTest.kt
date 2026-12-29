@@ -397,6 +397,7 @@ class GroupCallRealTest {
         ui { app.startWatchingIncoming() }
         until("the group call on the locked screen") { status() == GroupStatus.Incoming && device.isScreenOn && front.appInForeground }
         assertTrue("still locked", keys.isDeviceLocked)
+        Thread.sleep(3_000)                                      // the lock screen's clock should have faded by now
         shot("10_ringing_locked")
         val answer = device.wait(Until.findObject(By.desc("Voice Call")), 8_000) ?: device.findObject(By.text("Voice Call"))
         assertNotNull("Voice Call", answer)

@@ -444,6 +444,7 @@ class CallRealTest {
         val first = her.call(me)
         until("the call on the locked screen") { status() == CallStatus.Incoming && device.isScreenOn && front.appInForeground }
         assertTrue("still locked", keys.isDeviceLocked)
+        Thread.sleep(3_000)                                      // the lock screen's clock should have faded by now
         shot("09_ringing_locked")
         tap("Answer")
         assertTalking()

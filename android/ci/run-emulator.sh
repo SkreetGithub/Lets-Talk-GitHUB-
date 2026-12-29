@@ -36,8 +36,9 @@ if [ "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384 ]; then
   echo "16 KB image: usejitprofiles=$(adb shell getprop dalvik.vm.usejitprofiles | tr -d '\r')"
 fi
 adb logcat -G 8M || true; adb logcat -b all -c || true
+LOCKED="com.upappllc.lettalk.CallRealTest#ringsOnALockedPhone,com.upappllc.lettalk.GroupCallRealTest#groupCallOnALockedPhone"
 all_tests() {
-  timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.StorePicturesTest,com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
+  timeout 2100 adb shell am instrument -w -e notClass com.upappllc.lettalk.StorePicturesTest,com.upappllc.lettalk.PermissionRefusedTest,com.upappllc.lettalk.RealServerJourneyTest,$LOCKED com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/instrumentation.txt"
 }
 all_tests
 # Android's own test tool ("UiAutomation" thread) sometimes crashes inside Android's code on the 16 KB image and takes the app along
@@ -59,6 +60,9 @@ for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LO
   adb shell pm clear-permission-flags com.upappllc.lettalk android.permission.$p user-set user-fixed >/dev/null 2>&1   # Android 11 has no such command
 done
 timeout 400 adb shell am instrument -w -e class com.upappllc.lettalk.PermissionRefusedTest com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/refused.txt"
+# Last and alone: calls on a phone locked with a PIN. A lock screen left behind would spoil every test after it (run 52406309877).
+for p in RECORD_AUDIO CAMERA READ_CONTACTS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION; do adb shell pm grant com.upappllc.lettalk android.permission.$p; done
+timeout 400 adb shell am instrument -w -e class "$LOCKED" com.upappllc.lettalk.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$OUT/locked.txt"
 # Screenshots are in the app's private files (debug build, so run-as can read them).
 adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && tar -xf "$OUT/shots.tar" -C "$OUT" --strip-components=2; rm -f "$OUT/shots.tar"
 adb logcat -d > "$OUT/logcat.txt" || true
@@ -67,7 +71,7 @@ adb logcat -d -b events 2>/dev/null | grep "am_anr" | grep "com.upappllc.lettalk
 echo "LET TALK DURING THE APP TESTS: crashes=$(cat "$OUT/crash.txt" "$OUT/crash-end.txt" | grep -E "Process: com.upappllc.lettalk,|>>> com.upappllc.lettalk <<<" | sort -u | wc -l) freezes=$(wc -l < "$OUT/anr.txt")"
 grep -h "LetTalkDump" "$OUT/logcat.txt" | cut -c1-400 | head -80   # what a test saw or fell back to
 ok() { grep -qE "^OK \([0-9]+ tests?\)" "$1" && ! grep -q "FAILURES!!!" "$1"; }
-if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pictures.txt"; then
+if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pictures.txt" || ! ok "$OUT/locked.txt"; then
   A=1; grep -E "AndroidRuntime|DEBUG   :" "$OUT/logcat.txt" | head -80; grep -E "LetTalkGroup|LetTalkCall|LetTalkTelecom" "$OUT/logcat.txt" | tail -60
 fi
 if [ "$3" = true ]; then python3 ci/store-code-check.py "$(find "$APKS" -name store-check.apk | head -1)" "$OUT" || B=1; fi
