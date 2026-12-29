@@ -67,6 +67,7 @@ import com.upappllc.lettalk.call.CallManager
 import com.upappllc.lettalk.data.AppState
 import com.upappllc.lettalk.data.Contact
 import com.upappllc.lettalk.data.Db
+import com.upappllc.lettalk.demo.Demo
 import com.upappllc.lettalk.group.GroupCallManager
 import com.upappllc.lettalk.group.GroupStatus
 import com.upappllc.lettalk.group.GroupTile
@@ -208,6 +209,7 @@ fun GroupCallScreen() {
     val status = GroupCallManager.status
     val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
+    var needsConsent by remember { mutableStateOf(!AppState.aiConsent && !Demo.on) }
     LightStatusBarIcons()
     BackHandler(enabled = true) {}
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -274,6 +276,12 @@ fun GroupCallScreen() {
                     }
                 }
             }
+
+            if (needsConsent) TranslationConsentPanel(
+                maxHeight = LocalConfiguration.current.screenHeightDp - 420,      // the people stay visible
+                onNo = { needsConsent = false },
+                onYes = { needsConsent = false; GroupTranslation.consentGiven() }
+            )
 
             // Controls
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {

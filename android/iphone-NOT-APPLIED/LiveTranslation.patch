@@ -1,0 +1,206 @@
+diff --git a/Let Talk 3.0/LiveTranslation.swift b/Let Talk 3.0/LiveTranslation.swift
+index ce9bddc..66ccf61 100644
+--- a/Let Talk 3.0/LiveTranslation.swift	
++++ b/Let Talk 3.0/LiveTranslation.swift	
+@@ -51,7 +51,13 @@ final class LiveTranslationSession: ObservableObject {
+     private var consecutiveFailures = 0
+     private let synthesizer = AVSpeechSynthesizer()
+     private var debounceTask: Task<Void, Never>?
++    /// What this listening session heard so far, and how much of it went out. Both start empty with every new session.
++    private var heard = ""
+     private var lastSent = ""
++    /// The words on their way. One after the other, so they arrive in the order I said them.
++    private var sending: Task<Void, Never>?
++    /// Goes up when translation starts, stops or is muted: what was said before that is not sent any more.
++    private var round = 0
+     private var ignoreSpeechUntil = Date.distantPast
+     private var subtitleClearTask: Task<Void, Never>?
+ 
+@@ -78,7 +84,8 @@ final class LiveTranslationSession: ObservableObject {
+         isActive = true
+         isMuted = false
+         errorMessage = nil
+-        lastSent = ""
++        round += 1
++        forget()
+         consecutiveFailures = 0
+         sendPacket(Packet(type: "lang", lang: myLanguage.code, source: nil, original: nil, translated: nil, voice: myVoiceId))
+         listen()
+@@ -104,7 +111,8 @@ final class LiveTranslationSession: ObservableObject {
+         peerVoiceId = nil
+         mySpeech = ""
+         subtitle = ""
+-        lastSent = ""
++        round += 1
++        forget()
+     }
+ 
+     /// Mute / unmute from the call screen (or the iPhone's call UI).
+@@ -118,9 +126,10 @@ final class LiveTranslationSession: ObservableObject {
+             debounceTask = nil
+             recognizer.stopRecording()
+             mySpeech = ""
+-            lastSent = ""
++            round += 1
++            forget()
+         } else {
+-            lastSent = ""
++            forget()
+             consecutiveFailures = 0
+             listen()
+         }
+@@ -133,6 +142,7 @@ final class LiveTranslationSession: ObservableObject {
+     }
+ 
+     func changeMyLanguage(_ language: LiveLanguage) {
++        if isActive { endOfSession() }      // what I said until now was in the old language
+         myLanguage = language
+         if SettingsManager.shared.settings.language != language.code {
+             SettingsManager.shared.setLanguage(language.code)
+@@ -160,6 +170,7 @@ final class LiveTranslationSession: ObservableObject {
+                     self.handlePartial(text)
+                 case .failure(let error):
+                     debugLog("[LT] recognizer ended: \(error)")
++                    self.endOfSession()
+                     // The recognizer ends after silence/final result; restart while the call is active.
+                     // Permission or microphone failures won't fix themselves, so back off instead of
+                     // retrying every 0.4 s forever.
+@@ -186,36 +197,53 @@ final class LiveTranslationSession: ObservableObject {
+         guard !isMuted else { return }
+         guard Date() >= ignoreSpeechUntil else { return }   // don't translate our own TTS echo
+         mySpeech = text
++        heard = text
+         debounceTask?.cancel()
+         debounceTask = Task { [weak self] in
+             try? await Task.sleep(nanoseconds: 700_000_000)     // ~0.7s of stable text
+             guard !Task.isCancelled else { return }
+-            await self?.flush()
++            self?.flush()
+         }
+     }
+ 
+-    private func flush() async {
++    private func forget() {
++        debounceTask?.cancel()
++        heard = ""
++        lastSent = ""
++    }
++
++    /// The recognizer starts a new text after this: send what is left, then compare with nothing.
++    private func endOfSession() {
++        flush()
++        forget()
++    }
++
++    private func flush() {
+         guard !isMuted else { return }
+-        let text = mySpeech.trimmingCharacters(in: .whitespacesAndNewlines)
++        let text = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+         guard !text.isEmpty, text != lastSent else { return }
+         // Only send what's new since the last flush so we translate in short chunks (low latency).
+-        let chunk: String
+-        if text.hasPrefix(lastSent) {
+-            chunk = String(text.dropFirst(lastSent.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+-        } else {
+-            chunk = text
+-        }
++        let chunk = NewWords.of(sent: lastSent, text: text)
+         lastSent = text
+         guard !chunk.isEmpty, let target = peerLanguage?.code ?? defaultPeerCode() else { return }
+-        debugLog("[LT] translating '\(chunk)' \(myLanguage.code)->\(target)")
+-        do {
+-            let response = try await Backend.translate(text: chunk, source: myLanguage.code, target: target)
+-            guard !isMuted, isActive else { return }   // muted while it was being translated
+-            sendPacket(Packet(type: "subtitle", lang: target, source: myLanguage.code, original: chunk,
+-                              translated: response.translatedText, voice: myVoiceId))
+-        } catch {
+-            debugLog("[LT] translate failed: \(error)")
+-            errorMessage = "Translation is unavailable right now."
++        let source = myLanguage.code
++        debugLog("[LT] translating '\(chunk)' \(source)->\(target)")
++        // On its own, not in the waiting task above: the next word I say cancels that one, and with it
++        // went the words that were just being translated.
++        let previous = sending
++        let mine = round
++        sending = Task { [weak self] in
++            await previous?.value
++            guard let self, mine == self.round else { return }
++            do {
++                let response = try await Backend.translate(text: chunk, source: source, target: target)
++                guard mine == self.round, !self.isMuted, self.isActive else { return }   // muted while it was being translated
++                self.sendPacket(Packet(type: "subtitle", lang: target, source: source, original: chunk,
++                                       translated: response.translatedText, voice: self.myVoiceId))
++            } catch {
++                debugLog("[LT] translate failed: \(error)")
++                if mine == self.round { self.errorMessage = "Translation is unavailable right now." }
++            }
+         }
+     }
+ 
+@@ -316,6 +344,66 @@ final class LiveTranslationSession: ObservableObject {
+     }
+ }
+ 
++/// Which of my words were not sent yet. The recognizer hands over everything it heard since it started, up to a
++/// minute, and often changes an earlier word, a capital or a comma. Comparing whole texts then sent that whole
++/// minute again. Same rules as Android's NewWords.kt.
++enum NewWords {
++    /// A corrected word this close to the end is worth saying again.
++    private static let recent = 8
++
++    static func of(sent: String, text: String) -> String {
++        let a = words(sent), b = words(text)
++        let start = firstNew(a.map(\.key), b.map(\.key))
++        return start < b.count ? String(text[b[start].at...]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
++    }
++
++    private static func firstNew(_ a: [String], _ b: [String]) -> Int {
++        var same = 0
++        while same < a.count, same < b.count, a[same] == b[same] { same += 1 }
++        if same == b.count || a.count - same <= recent { return same }
++        // The change is far back. Find the last three words that were sent.
++        for shift in [0, 1, -1, 2, -2, 3, -3] {
++            let end = a.count + shift
++            if end >= 3, end <= b.count, a[(a.count - 3)...].elementsEqual(b[(end - 3)..<end]) { return end }
++        }
++        // Not there. Mostly the same words: still the same talk. Otherwise the recognizer began a new text by itself.
++        let known = Set(a)
++        let sameTalk = b.filter(known.contains).count * 2 >= min(a.count, b.count)
++        return sameTalk ? max(same, a.count - recent) : 0
++    }
++
++    private static func words(_ text: String) -> [(key: String, at: String.Index)] {
++        var out: [(key: String, at: String.Index)] = []
++        var from: String.Index?
++        func add(_ start: String.Index, _ end: String.Index) {
++            let kept = text[start..<end].precomposedStringWithCanonicalMapping.lowercased().unicodeScalars
++                .filter { !CharacterSet.punctuationCharacters.contains($0) }
++            var key = ""
++            key.unicodeScalars.append(contentsOf: kept)
++            if !key.isEmpty { out.append((key, start)) }
++        }
++        for i in text.indices {
++            let c = text[i]
++            if c.isWhitespace {
++                if let start = from { add(start, i) }
++                from = nil
++            } else if noSpaces(c) {
++                if let start = from { add(start, i) }
++                from = nil
++                add(i, text.index(after: i))
++            } else if from == nil { from = i }
++        }
++        if let start = from { add(start, text.endIndex) }
++        return out
++    }
++
++    /// Japanese and Chinese have no spaces: there every character counts as a word.
++    private static func noSpaces(_ c: Character) -> Bool {
++        guard let v = c.unicodeScalars.first?.value else { return false }
++        return (0x3041...0x30FF).contains(v) || (0x3400...0x9FFF).contains(v) || (0xF900...0xFAFF).contains(v) || (0x20000...0x3FFFF).contains(v)
++    }
++}
++
+ // MARK: - UI
+ 
+ struct SubtitleOverlay: View {

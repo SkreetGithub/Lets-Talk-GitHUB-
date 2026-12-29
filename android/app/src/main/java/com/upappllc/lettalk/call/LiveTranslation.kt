@@ -58,6 +58,8 @@ object LiveTranslation {
     private var debounce: Job? = null
     private var subtitleClear: Job? = null
     private var unduck: Job? = null
+    /** What this listening session heard so far, and how much of it went out. Both start empty with every new session. */
+    private var heard = ""
     private var lastSent = ""
     private var ignoreSpeechUntil = 0L
     private var failures = 0
@@ -83,7 +85,7 @@ object LiveTranslation {
         round++
         isMuted = CallManager.muted
         errorMessage = null
-        lastSent = ""
+        forget()
         failures = 0
         sendLang()
         listen()
@@ -108,7 +110,7 @@ object LiveTranslation {
         detectedLanguageName = null
         mySpeech = ""
         subtitle = ""
-        lastSent = ""
+        forget()
     }
 
     fun toggle() = if (isActive) stop() else start()
@@ -123,15 +125,16 @@ object LiveTranslation {
             debounce?.cancel()
             speech.stop()
             mySpeech = ""
-            lastSent = ""
+            forget()
         } else {
-            lastSent = ""
+            forget()
             failures = 0
             listen()
         }
     }
 
     fun changeMyLanguage(language: Language) {
+        if (isActive) endOfSession()      // what I said until now was in the old language
         myLanguage = language
         if (AppState.language != language.code) AppState.changeLanguage(language.code)
         if (!isActive) return
@@ -153,11 +156,10 @@ object LiveTranslation {
                     is SpeechInput.Event.Final -> {
                         failures = 0
                         handlePartial(event.text)
-                        debounce?.cancel()
-                        flush()
-                        lastSent = ""
+                        endOfSession()
                     }
                     is SpeechInput.Event.Ended -> {
+                        endOfSession()      // it can also end without a final text
                         // The recognizer ends after silence or a final result; restart while the call lasts.
                         if (event.fatal && ++failures >= 3) {
                             // Not "Translating" any more, so say so: "Turn translation on" tries again. Their subtitles still arrive.
@@ -178,9 +180,26 @@ object LiveTranslation {
     @androidx.annotation.VisibleForTesting
     internal fun heardForTests(text: String) = handlePartial(text)
 
+    /** Emulator tests only: the recognizer finished, as it does after a pause; the next words come in a new text. */
+    @androidx.annotation.VisibleForTesting
+    internal fun sessionEndedForTests() = endOfSession()
+
+    private fun forget() {
+        debounce?.cancel()
+        heard = ""
+        lastSent = ""
+    }
+
+    /** The recognizer starts a new text after this: send what is left, then compare with nothing. */
+    private fun endOfSession() {
+        flush()
+        forget()
+    }
+
     private fun handlePartial(text: String) {
         if (isMuted || System.currentTimeMillis() < ignoreSpeechUntil) return   // ignore our own TTS echo
         mySpeech = text
+        heard = text
         debounce?.cancel()
         debounce = scope.launch {
             delay(700)   // ~0.7 s of stable text
@@ -190,10 +209,10 @@ object LiveTranslation {
 
     private fun flush() {
         if (isMuted) return
-        val text = mySpeech.trim()
+        val text = heard.trim()
         if (text.isEmpty() || text == lastSent) return
         // Only what's new since the last flush, so translation goes out in short chunks.
-        val chunk = if (text.startsWith(lastSent)) text.removePrefix(lastSent).trim() else text
+        val chunk = NewWords.of(lastSent, text)
         lastSent = text
         val target = peerLanguage?.code ?: (if (myLanguage.code == "en") "es" else "en")
         if (chunk.isEmpty()) return

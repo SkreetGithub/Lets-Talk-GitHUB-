@@ -37,6 +37,8 @@ object GroupTranslation {
 
     private var muted = false
     private var seq = 0
+    /** What this listening session heard so far, and how much of it went out. Both start empty with every new session. */
+    private var heard = ""
     private var lastSent = ""
     private var debounce: Job? = null
     private var ignoreUntil = 0L
@@ -58,13 +60,16 @@ object GroupTranslation {
         active = true
         muted = false
         seq = 0
-        lastSent = ""
-        if (!Demo.on && AppState.aiConsent) listen()
+        forget()
+        listen()
     }
+
+    /** "I Agree" was tapped during the call. */
+    fun consentGiven() = listen()
 
     fun stop() {
         active = false
-        debounce?.cancel()
+        forget()
         if (::speech.isInitialized) speech.stop()
         queue.clear()
         playing = null
@@ -76,8 +81,8 @@ object GroupTranslation {
 
     fun applyMute(value: Boolean) {
         muted = value
-        if (!active || Demo.on) return
-        if (value) { debounce?.cancel(); speech.stop(); mySpeech = ""; lastSent = "" } else listen()
+        if (!active) return
+        if (value) { forget(); speech.stop(); mySpeech = "" } else listen()
     }
 
     fun sendLang(send: (JSONObject) -> Unit) {
@@ -90,30 +95,52 @@ object GroupTranslation {
     // ------------------------------------------------------------------ Me → everyone
 
     private fun listen() {
-        if (!active || muted) return
+        // Also after unmuting: without my yes nothing I say is turned into text or sent.
+        if (!active || muted || Demo.on || !AppState.aiConsent) return
         speech.start(myLocale) { e ->
             scope.launch {
                 if (!active || muted) return@launch
                 when (e) {
-                    is SpeechInput.Event.Partial -> heard(e.text)
-                    is SpeechInput.Event.Final -> { heard(e.text); debounce?.cancel(); flush(); lastSent = "" }
-                    is SpeechInput.Event.Ended -> { delay(if (e.fatal) 3000 else 300); if (active && !muted) listen() }
+                    is SpeechInput.Event.Partial -> hear(e.text)
+                    is SpeechInput.Event.Final -> { hear(e.text); endOfSession() }
+                    is SpeechInput.Event.Ended -> { endOfSession(); delay(if (e.fatal) 3000 else 300); if (active && !muted) listen() }
                 }
             }
         }
     }
 
-    private fun heard(text: String) {
+    /** Emulator tests only: as if the phone had heard this. */
+    @androidx.annotation.VisibleForTesting
+    internal fun heardForTests(text: String) = hear(text)
+
+    /** Emulator tests only: the recognizer finished; the next words come in a new text. */
+    @androidx.annotation.VisibleForTesting
+    internal fun sessionEndedForTests() = endOfSession()
+
+    private fun forget() {
+        debounce?.cancel()
+        heard = ""
+        lastSent = ""
+    }
+
+    /** The recognizer starts a new text after this: send what is left, then compare with nothing. */
+    private fun endOfSession() {
+        flush()
+        forget()
+    }
+
+    private fun hear(text: String) {
         if (System.currentTimeMillis() < ignoreUntil) return   // echo guard while a translation plays
         mySpeech = text
+        heard = text
         debounce?.cancel()
         debounce = scope.launch { delay(700); flush() }
     }
 
     private fun flush() {
-        val text = mySpeech.trim()
+        val text = heard.trim()
         if (text.isEmpty() || text == lastSent || muted) return
-        val chunk = if (text.startsWith(lastSent)) text.removePrefix(lastSent).trim() else text
+        val chunk = NewWords.of(lastSent, text)
         lastSent = text
         if (chunk.isEmpty()) return
         val o = JSONObject().put("type", "subtitle").put("source", myLang).put("original", chunk).put("seq", ++seq)
@@ -133,10 +160,12 @@ object GroupTranslation {
                 val source = o.optString("source").ifEmpty { null }
                 val voice = o.optString("voice").ifEmpty { null } ?: voices[from]
                 scope.launch {
-                    val text = if (source != null && source.take(2) == myLang) original
+                    // In my language already, or no yes from me to the translation services: their own words, and only their real voice.
+                    val translate = source?.take(2) != myLang && AppState.aiConsent
+                    val text = if (!translate) original
                     else runCatching { Db.translate(original, source, myLang).text }.getOrDefault(original).ifBlank { original }
                     show(from, text)
-                    if (speakAloud && AppState.speakTranslations) enqueue(Clip(from, text, voice, System.currentTimeMillis()))
+                    if (translate && speakAloud && AppState.speakTranslations) enqueue(Clip(from, text, voice, System.currentTimeMillis()))
                 }
             }
         }

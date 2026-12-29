@@ -471,6 +471,19 @@ class CallRealTest {
             ui { LiveTranslation.heardForTests("Bis bald, Guten Morgen") }
             until("works again, and the message is gone") { arrived().size == 3 && ui { LiveTranslation.errorMessage } == null }
             until("nothing left on its way") { ui { LiveTranslation.working } == 0 }
+
+            // The recognizer changes earlier words (a capital, a comma, a letter): only the new words go out, not everything again.
+            fun originals() = her.all("subtitle").map { it.optString("original") }
+            assertEquals(listOf("Guten Morgen", "wie geht es dir", "Guten Morgen"), originals())
+            answers.slowMs = 150
+            ui { LiveTranslation.heardForTests("bis Bald guten Morgen, wie geht es dir") }
+            until("only the new words") { originals().drop(3) == listOf("wie geht es dir") }
+            // It starts a new text: the same words said again are new words, and the end of a text sends what is left at once, one time.
+            ui { LiveTranslation.sessionEndedForTests(); LiveTranslation.heardForTests("Bis bald"); LiveTranslation.sessionEndedForTests() }
+            until("the next text") { originals().drop(4) == listOf("Bis bald") }
+            ui { LiveTranslation.sessionEndedForTests() }
+            Thread.sleep(1_500)
+            assertEquals("nothing twice", 5, originals().size)
         } finally {
             ui {
                 app.hangUp()

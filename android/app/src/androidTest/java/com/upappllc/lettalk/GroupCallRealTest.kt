@@ -24,6 +24,7 @@ import com.upappllc.lettalk.group.GroupSignal
 import com.upappllc.lettalk.group.GroupSignaling
 import com.upappllc.lettalk.group.GroupStatus
 import com.upappllc.lettalk.group.GroupTile
+import com.upappllc.lettalk.group.GroupTranslation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -282,6 +283,15 @@ class GroupCallRealTest {
         until("Chi is being called") { tile(chi) != null }
         c.join(id)
         assertTalking(c)
+        // What I say goes to everyone once, also when the recognizer changes an earlier word or starts a new text.
+        fun heardBy(p: Person) = p.links[me]!!.packets.filter { it.optString("type") == "subtitle" }.map { it.optString("original") }
+        ui { GroupTranslation.heardForTests("good to see you") }
+        until("my words reach everyone") { listOf(a, b, c).all { heardBy(it) == listOf("good to see you") } }
+        ui { GroupTranslation.heardForTests("Good to see you, all of you") }
+        until("only the new words") { listOf(a, b, c).all { heardBy(it).drop(1) == listOf("all of you") } }
+        ui { GroupTranslation.sessionEndedForTests(); GroupTranslation.sessionEndedForTests() }
+        Thread.sleep(1_000)
+        assertEquals("nothing twice", 2, heardBy(a).size)
         a.links[me]!!.say(JSONObject().put("type", "subtitle").put("source", "en").put("original", "Good to see everyone").put("seq", 1))
         b.links[me]!!.say(JSONObject().put("type", "mute").put("on", "1"))
         until("Ana's words under her tile") { tile(ana)?.subtitle == "Good to see everyone" }
@@ -300,6 +310,54 @@ class GroupCallRealTest {
         until("the call ends when everyone left", 10) { status() == GroupStatus.Idle }
         assertNull(ui { app.callId })
         until("the server knows I left") { world.state(id, me) == "left" }
+    }
+
+    /** Translation in a group call: nothing I say or hear goes to a speech or translation service before I agree, not even after unmuting. */
+    @Test
+    fun translatesOnlyAfterIAgree() {
+        val setting = "voice_recognition_service"
+        val was = shell("settings get secure $setting").trim()
+        val answers = PretendServer()
+        // In English PretendEars hears "Good", then "Good morning", every time it is started.
+        shell("settings put secure $setting com.upappllc.lettalk.test/com.upappllc.lettalk.PretendEars")
+        try {
+            answers.people += PretendServer.Person(me, "me@example.com", "x")
+            answers.translations["Hola a todos"] = "Hello everyone"
+            ui {
+                com.upappllc.lettalk.data.Supa.useServerForTests(PretendServer.URL, okhttp3.OkHttpClient.Builder().addInterceptor(answers).build())
+                com.upappllc.lettalk.data.Supa.useSessionForTests(com.upappllc.lettalk.data.Session("t1", "r1", System.currentTimeMillis() / 1000 + 3600, me, "me@example.com"))
+                AppState.changeAiConsent(false)
+            }
+            val a = Person(ana)
+            ui { app.startNew(listOf(ana), video = false) }
+            until("my call to start") { status() == GroupStatus.InCall }
+            a.join(ui { app.callId }!!)
+            assertTalking(a)
+            fun heardByAna() = a.links[me]!!.packets.filter { it.optString("type") == "subtitle" }.map { it.optString("original") }
+            fun asked() = answers.log.count { "functions/v1/translate" in it }
+
+            ui { app.toggleMute() }; Thread.sleep(500); ui { app.toggleMute() }
+            a.links[me]!!.say(JSONObject().put("type", "subtitle").put("source", "es").put("original", "Hola a todos").put("seq", 1))
+            until("her own words") { tile(ana)?.subtitle == "Hola a todos" }
+            Thread.sleep(4_000)
+            assertEquals("nothing I said was turned into text", emptyList<String>(), heardByAna())
+            assertEquals("nothing went to the translation service", 0, asked())
+            assertNotNull("it asks", device.wait(Until.findObject(By.text("Before we translate")), 5_000))
+            shot("20_group_asks_before_translating")
+
+            device.findObject(By.text("I Agree")).click()
+            until("what I say reaches her") { heardByAna().take(2).joinToString(" ") == "Good morning" }
+            a.links[me]!!.say(JSONObject().put("type", "subtitle").put("source", "es").put("original", "Hola a todos").put("seq", 2))
+            until("her words in my language") { tile(ana)?.subtitle == "Hello everyone" }
+            assertNull("the question is gone", device.findObject(By.text("Before we translate")))
+        } finally {
+            ui {
+                app.leave()
+                com.upappllc.lettalk.data.Supa.useServerForTests(null)
+                AppState.changeAiConsent(false)
+            }
+            shell(if (was.isEmpty() || was == "null") "settings delete secure $setting" else "settings put secure $setting $was")
+        }
     }
 
     /** It rings, I answer and connect to both; I leave; they call me back into the same call. The phone's clock is 10 minutes off. */

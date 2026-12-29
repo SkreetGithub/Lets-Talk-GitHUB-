@@ -1,0 +1,18 @@
+name: iPhone live translation (proposed fix)
+
+# Runs the iPhone's real translation class with and without android/iphone-NOT-APPLIED/LiveTranslation.patch. Changes no iPhone code.
+on:
+  push:
+    branches: ['android/**']
+    paths: ['android/iphone-NOT-APPLIED/**', '.github/workflows/iphone-translation-check.yml', 'Let Talk 3.0/LiveTranslation.swift']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04      # has Swift
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version && bash android/iphone-NOT-APPLIED/test/run.sh

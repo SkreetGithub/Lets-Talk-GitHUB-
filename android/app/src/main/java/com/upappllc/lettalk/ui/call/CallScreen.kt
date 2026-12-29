@@ -306,31 +306,12 @@ fun CallScreen() {
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp)
             ) {
                 if (asking) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .padding(horizontal = 20.dp)
-                            // Never over the name and the Translate button; long translations scroll.
-                            .heightIn(max = (LocalConfiguration.current.screenHeightDp - 320).coerceAtLeast(150).dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .padding(start = 14.dp, end = 14.dp, top = 12.dp)
-                    ) {
-                        Text(t("Before we translate"), color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            t("Your phone's speech service turns what you say into text. On many phones this is Google's, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."),
-                            color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                        )
-                        Row {
-                            TextButton(onClick = { needsConsent = false }) { Text(t("Not Now"), color = Color.White) }
-                            TextButton(onClick = {
-                                AppState.changeAiConsent(true)
-                                needsConsent = false
-                                LiveTranslation.start()
-                            }) { Text(t("I Agree"), color = Color.White, fontWeight = FontWeight.Bold) }
-                        }
-                    }
+                    // Never over the name and the Translate button.
+                    TranslationConsentPanel(
+                        maxHeight = LocalConfiguration.current.screenHeightDp - 320,
+                        onNo = { needsConsent = false },
+                        onYes = { needsConsent = false; LiveTranslation.start() }
+                    )
                     Spacer(Modifier.height(12.dp))
                 }
                 LiveTranslation.errorMessage?.takeIf { !needsConsent && it != "Before we translate" }?.let {
@@ -415,4 +396,29 @@ private fun BigButton(icon: ImageVector, color: Color, label: String, onClick: (
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(34.dp)) }
+}
+
+/** "Before we translate", inside a call or a group call. Long translations scroll. */
+@Composable
+internal fun TranslationConsentPanel(maxHeight: Int, onNo: () -> Unit, onYes: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .padding(horizontal = 20.dp)
+            .heightIn(max = maxHeight.coerceAtLeast(150).dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp)
+    ) {
+        Text(t("Before we translate"), color = Color.White, fontWeight = FontWeight.SemiBold)
+        Text(
+            t("Your phone's speech service turns what you say into text. On many phones this is Google's, and it can use the internet. To translate, Let Talk sends the text (not audio) to secure third-party cloud translation services. We do not sell this data, and we do not use it for advertising."),
+            color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+        )
+        Row {
+            TextButton(onClick = onNo) { Text(t("Not Now"), color = Color.White) }
+            TextButton(onClick = { AppState.changeAiConsent(true); onYes() }) { Text(t("I Agree"), color = Color.White, fontWeight = FontWeight.Bold) }
+        }
+    }
 }
