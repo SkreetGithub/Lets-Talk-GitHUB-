@@ -2,6 +2,7 @@ package com.upappllc.lettalk.group
 
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.getValue
@@ -174,27 +175,67 @@ object GroupCallManager {
         if (!GroupFlag.enabled || Demo.on || incomingJob?.isActive == true) return
         incomingJob = scope.launch {
             while (isActive) {
-                if (server.myId != null && !Demo.on && !isBusy && !CallManager.isBusy) {
-                    runCatching { server.incoming() }.getOrNull()?.forEach { invite ->
-                        val key = "${invite.callId}@${invite.invitedAt}"
-                        if (key in announced || isBusy || CallManager.isBusy) return@forEach
-                        announced += key
-                        if (!AppState.allowCalls || server.isBlocked(invite.inviterId)) {
-                            runCatching { server.setState(invite.callId, "declined") }
-                            return@forEach
-                        }
-                        val name = profile(invite.hostId)?.name ?: "Let Talk"
-                        // Another call may have started while we asked for the name: ring later.
-                        if (isBusy || CallManager.isBusy) { announced -= key; return@forEach }
-                        showIncoming(invite.callId, name, invite.kind)
-                    }
+                val talking = isBusy || CallManager.isBusy
+                if (server.myId != null && !Demo.on) {
+                    runCatching { server.incoming() }.getOrNull()?.forEach { if (talking) noteWaiting(it) else ring(it) }
+                    settleWaiting()
                 }
-                delay(1500)
+                delay(if (talking) 4000 else 1500)
             }
         }
     }
 
-    fun stopWatchingIncoming() { incomingJob?.cancel(); incomingJob = null }
+    /** Rings once per invitation, unless the person is blocked or I'm in another call. */
+    private suspend fun ring(invite: GroupInvite) {
+        val key = invite.key
+        if (key in announced || isBusy || CallManager.isBusy) return
+        announced += key
+        if (!AppState.allowCalls || server.isBlocked(invite.inviterId)) {
+            runCatching { server.setState(invite.callId, "declined") }
+            return
+        }
+        val name = profile(invite.hostId)?.name ?: "Let Talk"
+        // Another call may have started while we asked for the name: ring later.
+        if (isBusy || CallManager.isBusy) { announced -= key; return }
+        showIncoming(invite.callId, name, invite.kind)
+    }
+
+    private val GroupInvite.key get() = "$callId@$invitedAt"
+
+    /** Group calls I'm invited to while I'm in another call, and since when (this phone's clock): they ring if my call ends in time. */
+    private val waiting = linkedMapOf<String, Pair<GroupInvite, Long>>()
+
+    private fun noteWaiting(invite: GroupInvite) {
+        if (invite.key in announced || !AppState.allowCalls || invite.callId == callId) return
+        if (waiting[invite.callId]?.first?.key != invite.key) waiting[invite.callId] = invite to SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * The invitation ran out, or everybody left, while I was talking: that is a missed call. The server hears it too,
+     * because it only lets people be invited again who declined, left or missed.
+     */
+    private suspend fun settleWaiting() {
+        for ((invite, since) in waiting.values.toList()) {
+            val id = invite.callId
+            // It did ring after all, or it is the call I'm in ("Add person" moves a 1-on-1 call into a group call).
+            if (invite.key in announced || (isBusy && id == callId)) { waiting -= id; continue }
+            val (people, ended) = runCatching { server.roster(id) }.getOrNull() ?: continue
+            val mine = people.firstOrNull { it.userId == me }?.state
+            // Joined, declined or left: "Add person", or another device of mine.
+            if (mine !in setOf("invited", "ringing", "missed")) { waiting -= id; continue }
+            val ringing = mine != "missed" && !ended && people.any { it.state == "joined" }
+            if (ringing && SystemClock.elapsedRealtime() - since < RING_MS) continue
+            val blocked = runCatching { server.isBlocked(invite.inviterId) }.getOrNull() ?: continue
+            val name = profile(invite.hostId)?.name ?: "Let Talk"
+            if (isBusy && id == callId) { waiting -= id; continue }      // moved into it while we asked
+            waiting -= id
+            announced += invite.key
+            if (mine != "missed") runCatching { server.setState(id, "missed") }
+            if (!blocked) IncomingCallNotifier.missed(name, invite.kind == "video", "group:$id")
+        }
+    }
+
+    fun stopWatchingIncoming() { incomingJob?.cancel(); incomingJob = null; waiting.clear() }
 
     private suspend fun profile(id: String): Profile? {
         names[id]?.let { return it }

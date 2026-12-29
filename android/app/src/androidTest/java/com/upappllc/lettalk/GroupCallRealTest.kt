@@ -540,6 +540,93 @@ class GroupCallRealTest {
         assertTalking(a)
     }
 
+    /** I'm in a group call: Ben's group call and Chi's 1-on-1 call don't disturb it, and neither is forgotten. */
+    @Test
+    fun othersCallDuringAGroupCall() {
+        val a = Person(ana); val b = Person(ben); val d = Person(dee)
+        val c = CallPerson(chi, calls)
+        ui { CallManager.server = calls.client(me); app.startNew(listOf(ana), video = false) }
+        try {
+            until("my call to start") { status() == GroupStatus.InCall }
+            val mine = ui { app.callId }!!
+            a.join(mine)
+            assertTalking(a)
+            ui { app.startWatchingIncoming(); CallManager.startWatchingIncoming() }
+
+            // Ben gives up.
+            val first = b.host(listOf(me, dee))
+            Thread.sleep(9_000)
+            assertEquals("my call goes on", mine to GroupStatus.InCall, ui { app.callId } to status())
+            assertEquals("he is not turned away", "invited", world.state(first, me))
+            assertEquals("not missed while he still waits", emptyList<Any>(), missedCalls())
+            b.leave()
+            until("a missed call from Ben") { missedCalls() == listOf("Ben Cole" to "Missed Call · Audio") }
+            until("the server knows") { world.state(first, me) == "missed" }
+            forgetMissedCalls()
+
+            // Chi calls only me, and gives up.
+            c.call(me)
+            Thread.sleep(6_000)
+            assertEquals("not missed while it still rings", emptyList<Any>(), missedCalls())
+            c.hangUp()
+            until("a missed call from Chi") { missedCalls() == listOf("Chi Tran" to "Missed Call · Audio") }
+            assertTalking(a)
+            assertEquals(mine, ui { app.callId })
+            forgetMissedCalls()
+
+            // Ben and Dee stay in their call: my invitation runs out. Then they invite me again, I hang up, and it rings.
+            val second = b.host(listOf(me, dee))
+            d.join(second)
+            until("the invitation ran out", 70) { missedCalls() == listOf("Ben Cole" to "Missed Call · Audio") }
+            until("the server knows, or nobody could invite me again") { world.state(second, me) == "missed" }
+            shot("12_missed_during_a_call")
+            forgetMissedCalls()
+            assertTalking(a)
+            b.invite(me)
+            assertEquals("invited", world.state(second, me))
+            Thread.sleep(5_000)
+            assertEquals("still in my call", mine to GroupStatus.InCall, ui { app.callId } to status())
+            ui { app.leave() }
+            until("now Ben's call rings") { status() == GroupStatus.Incoming && ui { app.callId } == second }
+            ui { app.accept(false) }
+            assertTalking(b)
+            Thread.sleep(5_000)
+            assertEquals("I got through, so nothing was missed", emptyList<Any>(), missedCalls())
+        } finally {
+            c.stop()
+            ui { CallManager.stopWatchingIncoming(); CallManager.hangUp() }
+            Thread.sleep(1500)
+            ui { CallManager.server = Signaling }
+        }
+    }
+
+    /** I'm in a 1-on-1 call: a group call I'm invited to becomes a missed call, unless I blocked the person. */
+    @Test
+    fun aGroupCallsWhileITalkToOnePerson() {
+        val b = Person(ben); val d = Person(dee)
+        val (old, id) = oneToOneWithAna()
+        try {
+            ui { app.startWatchingIncoming() }
+            world.blocks += me to dee
+            val bad = d.host(listOf(chi))
+            world.invite(dee, bad, me, checkBlocks = false)
+            Thread.sleep(6_000)
+            d.leave()
+            until("over for the blocked person too") { world.state(bad, me) == "missed" }
+            Thread.sleep(1_000)
+            assertEquals("a blocked person leaves nothing", emptyList<Any>(), missedCalls())
+
+            val other = b.host(listOf(me, chi))
+            Thread.sleep(6_000)
+            assertEquals("invited", world.state(other, me))
+            assertEquals("no group call on the screen", GroupStatus.Idle, status())
+            b.leave()
+            until("a missed call from Ben") { missedCalls() == listOf("Ben Cole" to "Missed Call · Audio") }
+            assertTrue("still talking to Ana", ui { CallManager.status } == CallStatus.Connected && old.connected)
+            assertEquals("answered", calls.status(id))
+        } finally { old.stop(); ui { CallManager.hangUp() }; Thread.sleep(1500); ui { CallManager.server = Signaling } }
+    }
+
     /** I add Ben during a call with Ana: we both move, Ben is rung, the old call ends. */
     @Test
     fun iAddAPersonToACall() {
@@ -563,11 +650,16 @@ class GroupCallRealTest {
         val a = Person(ana)
         val (old, id) = oneToOneWithAna()
         try {
+            ui { app.startWatchingIncoming() }
             val group = a.host(listOf(me, ben))
+            Thread.sleep(5_000)                                // the invitation is seen before she says where to go
             old.say(JSONObject().put("type", "group").put("call_id", group))
             assertTalking(a)
             old.hangUp()                                       // her phone ends the old call once we're connected
             assertMoved(a, id)
+            Thread.sleep(3_000)
+            assertEquals("the call I moved into is not a missed call", emptyList<Any>(), missedCalls())
+            assertEquals("joined", world.state(group, me))
         } finally { old.stop(); ui { CallManager.hangUp() }; Thread.sleep(1500); ui { CallManager.server = Signaling } }
     }
 }
