@@ -42,6 +42,15 @@ object Telecom {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        register()
+    }
+
+    /**
+     * Also before every call, not only at the start: on Android 11 the call system once didn't know Let Talk any more and refused the call
+     * ("placeCall: … CALL_PHONE", run 52422915854); probably forgotten when the app was installed over an older one. The call itself went on,
+     * but without Bluetooth and car buttons.
+     */
+    private fun register() {
         runCatching {
             val h = PhoneAccountHandle(ComponentName(appContext, LetTalkConnectionService::class.java), "lettalk")
             val extras = Bundle()
@@ -60,6 +69,7 @@ object Telecom {
 
     fun reportIncoming(callId: String, name: String, video: Boolean) {
         if (Demo.on) return
+        register()
         val h = handle ?: return
         runCatching {
             val tm = telecom ?: return
@@ -75,6 +85,7 @@ object Telecom {
 
     fun placeOutgoing(callId: String, name: String, video: Boolean) {
         if (Demo.on) return
+        register()
         val h = handle ?: return
         runCatching {
             val extras = Bundle().apply {

@@ -385,13 +385,15 @@ class CallRealTest {
             Thread.sleep(3_000)                                      // Android's call system has had its say by now
             fun route() = ui { com.upappllc.lettalk.call.Telecom.connection?.callAudioState?.let { it.route to it.supportedRouteMask } }
             android.util.Log.w("LetTalkDump", "speaker mode: route and choices ${route()}, button ${ui { app.speakerOn }}")
+            if (android.os.Build.VERSION.SDK_INT >= 34) assertNotNull("Android's call system knows the call", route())
             assertTrue("the speaker button is on", ui { app.speakerOn })
             route()?.let { assertEquals("Android uses the speaker", android.telecom.CallAudioState.ROUTE_SPEAKER, it.first) }
             tap("Speaker Mode")
             Thread.sleep(2_000)
             android.util.Log.w("LetTalkDump", "speaker off: route and choices ${route()}, button ${ui { app.speakerOn }}")
             assertFalse("the speaker button is off", ui { app.speakerOn })
-            route()?.let { assertTrue("Android left the speaker", it.first != android.telecom.CallAudioState.ROUTE_SPEAKER) }
+            // The Android 16 emulators have a speaker and nothing else (choices 8): there is nowhere else to go.
+            route()?.let { if (it.second != android.telecom.CallAudioState.ROUTE_SPEAKER) assertTrue("Android left the speaker", it.first != android.telecom.CallAudioState.ROUTE_SPEAKER) }
             assertTalking()
             tap("Speaker Mode")
             Thread.sleep(2_000)

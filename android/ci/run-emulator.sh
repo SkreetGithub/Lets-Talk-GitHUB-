@@ -69,6 +69,7 @@ adb logcat -d > "$OUT/logcat.txt" || true
 adb logcat -d -b crash > "$OUT/crash-end.txt" 2>/dev/null || true
 adb logcat -d -b events 2>/dev/null | grep "am_anr" | grep "com.upappllc.lettalk," > "$OUT/anr.txt" || true
 echo "LET TALK DURING THE APP TESTS: crashes=$(cat "$OUT/crash.txt" "$OUT/crash-end.txt" | grep -E "Process: com.upappllc.lettalk,|>>> com.upappllc.lettalk <<<" | sort -u | wc -l) freezes=$(wc -l < "$OUT/anr.txt")"
+grep -hE "outgoing (not placed|connection refused)|phone account not registered|incoming (not reported|connection refused)|sound goes to" "$OUT/logcat.txt" | cut -c32-200 | sort | uniq -c | head -20   # Android's call system
 grep -h "LetTalkDump" "$OUT/logcat.txt" | cut -c1-400 | head -80   # what a test saw or fell back to
 ok() { grep -qE "^OK \([0-9]+ tests?\)" "$1" && ! grep -q "FAILURES!!!" "$1"; }
 if ! ok "$OUT/instrumentation.txt" || ! ok "$OUT/refused.txt" || ! ok "$OUT/pictures.txt" || ! ok "$OUT/locked.txt"; then

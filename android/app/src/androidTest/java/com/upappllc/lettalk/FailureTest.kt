@@ -1706,7 +1706,7 @@ class FailureTest {
         android.util.Log.w("LetTalkDump", "translator: keyboard open=${keyboard()}")
         fields(1)[0].text = long
         server.slowMs = 3_000
-        reach(By.text("Translate"), "Translate").click()
+        still(By.text("Translate"), "Translate").click()      // the box grows and the keyboard moves the page
         find(By.text("Translating..."), "Translating...")
         shot("translator_working")
         see("Dígame de dónde sale")
@@ -1717,11 +1717,11 @@ class FailureTest {
 
         server.slowMs = 150
         server.lost = "POST /functions/v1/translate"
-        reach(By.text("Translate"), "Translate").click()
+        still(By.text("Translate"), "Translate").click()      // the box grows and the keyboard moves the page
         see("Translation is unavailable right now.")
         shot("translator_failed")
         server.lost = null
-        reach(By.text("Translate"), "Translate").click()
+        still(By.text("Translate"), "Translate").click()      // the box grows and the keyboard moves the page
         gone("Translation is unavailable right now.")
         see("Dígame de dónde sale")
     }
@@ -1787,7 +1787,7 @@ class FailureTest {
             device.findObject(s)
         }
         look(3_000)?.let { return it }
-        for (d in listOf(androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Direction.UP)) repeat(3) {
+        for (d in listOf(androidx.test.uiautomator.Direction.DOWN, androidx.test.uiautomator.Direction.UP)) repeat(if (d == androidx.test.uiautomator.Direction.UP) 8 else 3) {      // back past where it started
             val more = device.findObject(By.scrollable(true))?.scroll(d, 0.7f)
             look(1_000)?.let { return it }
             android.util.Log.w("LetTalkDump", "looking for $what: scrolled $d, more to come: $more")
