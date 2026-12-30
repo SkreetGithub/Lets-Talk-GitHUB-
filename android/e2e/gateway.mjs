@@ -81,7 +81,7 @@ async function storage(q, r, p, url, raw) {
 }
 
 // ---- the phone's test tells the desktop windows (desktop.mjs) what to do, and hears how it went
-const jobs = []; let given = 0;
+const jobs = []; let given = 0; const old = { until: 0 };   // old: one person gets the call's list of people as it was, for a few seconds (a slow answer)
 function desk(q, r, p, url, raw) {
   if (p === 'next') return send(r, 200, given < jobs.length ? jobs[given++] : null);
   if (p === 'done') { const b = JSON.parse(raw); Object.assign(jobs[b.id], { ok: b.ok, note: b.note }); return send(r, 200, {}); }
@@ -98,6 +98,7 @@ http.createServer(async (q, r) => {
     if (p === '/__test/ready') return send(r, (await db('public', '/profiles?limit=1')).ok ? 200 : 503, {});
     if (p === '/__test/signins-last') { HOUR = Number(url.searchParams.get('seconds')); return send(r, 200, {}); }
     if (p.startsWith('/__test/desk')) return desk(q, r, p.slice(13), url, raw);
+    if (p === '/__test/old-list') { Object.assign(old, { user: url.searchParams.get('user'), until: Date.now() + 1000 * url.searchParams.get('seconds'), list: null }); return send(r, 200, {}); }
     if (p === '/__test/files') return send(r, 200, [...files.keys()]);
     if (p === '/__test/users') return send(r, 200, (await db('auth', '/users?select=id,email')).body);
     if (p.startsWith('/__test/table/')) return send(r, 200, (await db('public', p.slice(13) + url.search)).body);   // the test looking straight into the database
@@ -112,8 +113,11 @@ http.createServer(async (q, r) => {
     if (p.startsWith('/rest/v1/')) {
       const h = {}; for (const n of ['content-type', 'prefer', 'accept', 'range']) if (q.headers[n]) h[n] = q.headers[n];
       const c = await claims(q); if (c) h.authorization = q.headers.authorization; else if (bearer(q).split('.').length === 3) return send(r, 401, { code: 'PGRST301', message: 'JWT expired' });
+      const stale = q.method === 'GET' && p.endsWith('/group_call_participants') && url.searchParams.get('call_id') && c?.sub === old.user && Date.now() < old.until;
+      if (stale && old.list) return send(r, 200, old.list);
       const x = await realFetch(REST + p.slice(8) + url.search, { method: q.method, headers: h, body: raw.length ? raw : undefined });
       const t = Buffer.from(await x.arrayBuffer()); if (x.status >= 400) console.log('[rest]', x.status, q.method, q.url.slice(0, 160), t.toString().slice(0, 300));
+      if (stale) old.list = t;
       r.writeHead(x.status, { 'content-type': x.headers.get('content-type') ?? 'application/json' }); return r.end(t);
     }
     send(r, 404, { message: 'no such address ' + p });

@@ -120,6 +120,7 @@ object GroupCallManager {
         var hasRemote = false
         val pending = mutableListOf<IceCandidate>()
         var connected = false
+        var everUp = false
         /** The other side's SDP session: a different one means they started over with a new connection. */
         var remoteSession: String? = null
         /** My candidates wait here until my offer/answer is on the server (they'd be lost if they got there first). */
@@ -547,6 +548,7 @@ object GroupCallManager {
             when (s.type) {
                 "offer" -> {
                     val sdp = s.sdp ?: return
+                    saidBye.remove(s.fromId)       // a "bye" before this only ended their old connection
                     val theirSession = sdpSession(sdp)
                     var peer = peers[s.fromId]
                     if (peer != null && !peer.hasRemote && peer.pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
@@ -749,6 +751,7 @@ object GroupCallManager {
         when (state) {
             PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
                 p.connected = true
+                p.everUp = true
                 p.disconnectedSince = 0
                 p.failed = false
                 p.restarts = 0
@@ -781,7 +784,7 @@ object GroupCallManager {
     }
 
     /**
-     * Lost links (offerer side): 2 ICE restarts 5 s apart, then a brand-new connection, again and again until
+     * Lost links (offerer side): 2 ICE restarts 5 s apart (none if it never came up), then a brand-new connection, again and again until
      * the person counts as gone. The other side keeps its end and waits. Nothing is used up while my own
      * internet is down. Also "Add person"'s 15 s timeout.
      */
@@ -789,12 +792,17 @@ object GroupCallManager {
         val now = System.currentTimeMillis()
         val online = now - lastServerOk < 6_000
         if (online) for (p in peers.values.toList()) {
-            if (!p.connected && p.disconnectedSince == 0L && now - p.createdAt > 15_000) lost(p)     // never came up
+            if (!p.connected && p.disconnectedSince == 0L && now - p.createdAt > 10_000) lost(p)     // never came up
             if (p.disconnectedSince == 0L || !p.iOffered || peers[p.userId] !== p) continue
             if (now - p.lastTry < 5_000 || (!p.failed && now - p.disconnectedSince < 5_000)) continue
-            if (p.hasRemote && p.restarts < 2) {
+            if (p.everUp && p.hasRemote && p.restarts < 2) {
+                Log.i(TAG, "restarting the link to ${p.userId}")
                 if (offerTo(p.userId, iceRestart = true)) p.restarts++
             } else if (now - p.lastTry >= 10_000) {
+                // "bye" first: the other side may still hold its half of the old connection (the desktop does), and a new offer for that one leads nowhere.
+                Log.i(TAG, "a new connection to ${p.userId}, was up before: ${p.everUp}")
+                runCatching { server.send(id, p.userId, "bye") }
+                if (callId != id || !isBusy || peers[p.userId] !== p) continue
                 closePeer(p.userId)
                 offerTo(p.userId)
             }

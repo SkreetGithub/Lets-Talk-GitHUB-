@@ -543,10 +543,21 @@ class RealServerJourneyTest {
             ui { com.upappllc.lettalk.group.GroupTranslation.heardForTests("I am back") }
             desk("ben", "reads", "from" to "Ana", "text" to "[es] I am back")
         }
+        step("Cam's computer gets the list of people late, throws my new connection away, and we still find each other") {
+            ui { g.leave() }
+            until("I'm out") { ui { g.status } == GroupStatus.Idle }
+            desk("cam", "alone", "without" to "Ana")
+            desk("cam", "add", "name" to "Ana")
+            until("it rings here") { ui { g.status } == GroupStatus.Incoming }
+            raw("GET", "/__test/old-list?user=$cam&seconds=4", null); Thread.sleep(1_700)
+            ui { g.accept(video = false) }
+            Thread.sleep(6_000)      // past the 4 seconds: from here on it has to hold
+            up(ben, cam); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+        }
         step("Dee joins as the fourth, from a computer whose clock is two minutes slow") {
             ui { g.addPerson(dee) }
             desk("dee", "rings", "from" to "Ana"); desk("dee", "answer")
-            up(dee)
+            up(ben, cam, dee)
             desk("dee", "talks", "to" to listOf("Ana", "Ben Solano", "Cam Doe"))
             shot("desktop_3_four_people"); desk("dee", "picture", "name" to "3_dee_sees")
         }
