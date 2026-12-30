@@ -452,7 +452,7 @@ class RealServerJourneyTest {
 
     /**
      * One group call between this app and three windows of the real desktop app (branch web/desktop-ready), on the throwaway server.
-     * Ben speaks Spanish; Dee's computer clock is two minutes slow. Every step is tried even when an earlier one failed.
+     * Ben speaks Spanish; Cam's computer clock is two minutes fast, Dee's two minutes slow. Every step is tried even when an earlier one failed.
      * Runs only with `-e desktop true`. Not covered: a real phone, real voices, two different networks.
      */
     @Test
@@ -501,6 +501,19 @@ class RealServerJourneyTest {
             desk("cam", "microphone"); desk("ben", "microphone"); hear(cam)
             desk("ben", "microphone")
         }
+        step("The crossed-out microphone: I see who muted, they see that I did, and it goes away again") {
+            desk("ben", "muted", "name" to "Ana", "on" to false)
+            assertFalse("nobody is muted yet", tile(ben)!!.muted || tile(cam)!!.muted)
+            desk("cam", "microphone"); until("Cam shown as muted", 8) { tile(cam)?.muted == true }
+            assertFalse("only Cam", tile(ben)!!.muted)
+            shot("desktop_1_cam_muted")
+            desk("cam", "microphone"); until("Cam not muted any more", 8) { tile(cam)?.muted == false }
+            ui { g.toggleMute() }
+            desk("ben", "muted", "name" to "Ana", "on" to true); desk("cam", "muted", "name" to "Ana", "on" to true); desk("ben", "muted", "name" to "Cam Doe", "on" to false)
+            desk("ben", "picture", "name" to "1_ben_sees_ana_muted")
+            ui { g.toggleMute() }
+            desk("ben", "muted", "name" to "Ana", "on" to false); desk("cam", "muted", "name" to "Ana", "on" to false)
+        }
         step("Ben's camera: his picture arrives here, and is taken away when he switches it off") {
             val frames = java.util.concurrent.atomic.AtomicInteger()
             desk("ben", "camera")
@@ -536,14 +549,19 @@ class RealServerJourneyTest {
             ui { g.leave() }
             until("I'm out") { ui { g.status } == GroupStatus.Idle }
             desk("cam", "alone", "without" to "Ana")
+            desk("ben", "microphone")      // he mutes while I'm away: I have to see it when I come back
             desk("cam", "add", "name" to "Ana")
             until("it rings here") { ui { g.status } == GroupStatus.Incoming }
             ui { g.accept(video = false) }
-            up(ben, cam); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+            up(ben, cam)
+            until("Ben still shown as muted", 8) { tile(ben)?.muted == true }
+            assertFalse("Cam isn't", tile(cam)!!.muted)
+            desk("ben", "microphone"); until("Ben not muted any more", 8) { tile(ben)?.muted == false }
+            desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
             ui { com.upappllc.lettalk.group.GroupTranslation.heardForTests("I am back") }
             desk("ben", "reads", "from" to "Ana", "text" to "[es] I am back")
         }
-        step("Cam's computer gets the list of people late, throws my new connection away, and we still find each other") {
+        step("Cam's computer gets the list of people late: my new connection comes up and stays") {
             ui { g.leave() }
             until("I'm out") { ui { g.status } == GroupStatus.Idle }
             desk("cam", "alone", "without" to "Ana")
@@ -560,6 +578,19 @@ class RealServerJourneyTest {
             up(ben, cam, dee)
             desk("dee", "talks", "to" to listOf("Ana", "Ben Solano", "Cam Doe"))
             shot("desktop_3_four_people"); desk("dee", "picture", "name" to "3_dee_sees")
+        }
+        step("Someone who comes late sees who is already muted") {
+            desk("dee", "leave"); until("Dee is gone") { tile(dee) == null }
+            ui { g.toggleMute() }; desk("cam", "microphone")
+            until("Cam shown as muted", 8) { tile(cam)?.muted == true }
+            ui { g.addPerson(dee) }
+            desk("dee", "rings", "from" to "Ana"); desk("dee", "answer"); up(ben, cam, dee)
+            desk("dee", "muted", "name" to "Ana", "on" to true); desk("dee", "muted", "name" to "Cam Doe", "on" to true); desk("dee", "muted", "name" to "Ben Solano", "on" to false)
+            assertFalse("Dee isn't muted", tile(dee)!!.muted)
+            shot("desktop_3_two_muted"); desk("dee", "picture", "name" to "3_dee_sees_two_muted")
+            ui { g.toggleMute() }; desk("cam", "microphone")
+            desk("dee", "muted", "name" to "Ana", "on" to false); desk("dee", "muted", "name" to "Cam Doe", "on" to false)
+            desk("dee", "talks", "to" to listOf("Ana", "Ben Solano", "Cam Doe"))
         }
         step("Everyone else leaves: the call ends here too, and on the server") {
             val id = ui { g.callId }!!

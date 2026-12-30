@@ -61,6 +61,8 @@ const can = {
     await until('sound from everyone', async () => { now = await w.page.evaluate(() => window.heard()); return now.length === to.length && now.every((n, i) => n > (before[i] ?? 0) + 20); }, 15000); return now.join(' ');
   },
   alone: async (w, { without }) => tile(w, without).waitFor({ state: 'detached', timeout: 12000 }),
+  // The crossed-out microphone next to someone's name.
+  muted: async (w, { name, on }) => until(`${name} shown as ${on ? '' : 'not '}muted`, async () => await tile(w, name).count() === 1 && (await tile(w, name).locator('[data-testid=peer-muted]').count() === 1) === on, 8000),
   microphone: async w => buttons(w).nth(0).click(), camera: async w => buttons(w).nth(1).click(),
   say: async (w, { text }) => until('the desktop app listens', () => w.page.evaluate(t => window.say(t), text)),
   reads: async (w, { from, text }) => tile(w, from).locator('.tile-sub', { hasText: text }).waitFor({ timeout: 10000 }).then(() => tile(w, from).locator('.tile-sub').innerText()),
@@ -72,7 +74,7 @@ const can = {
   picture: async (w, { name }) => { await w.page.screenshot({ path: join(out, `d_${name}.png`) }); },
   errors: async () => { const e = Object.entries(people).flatMap(([k, w]) => w.errors.map(x => k + ': ' + x)); if (e.length) throw new Error(e.join(' | ')); },
 };
-Object.assign(people, { ben: await person('Ben Solano', 'es-ES', ['Florida', '305']), cam: await person('Cam Doe', 'en-US', ['Texas', '214']), dee: await person('Dee Laurent', 'fr-FR', ['Georgia', '470'], -120000) });
+Object.assign(people, { ben: await person('Ben Solano', 'es-ES', ['Florida', '305']), cam: await person('Cam Doe', 'en-US', ['Texas', '214'], 120000), dee: await person('Dee Laurent', 'fr-FR', ['Georgia', '470'], -120000) });
 console.log('DESKTOP: ready');
 for (const end = Date.now() + 1000 * Number(process.env.SECONDS_MAX ?? 900); Date.now() < end;) {
   const j = await get('/__test/desk/next'); if (!j) { await wait(100); continue; }

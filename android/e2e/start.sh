@@ -11,7 +11,7 @@ git -C "$REPO" fetch -q --depth 1 origin feat/group-calls-spec && git -C "$REPO"
 mkdir -p "$W/pg"; chmod -R a+rX "$W"
 if [ "$(id -u)" = 0 ]; then chown postgres "$W/pg"; run() { su postgres -c "cd /tmp; $1"; }; else run() { bash -c "$1"; }; fi
 run "$B/initdb -U postgres -A trust -D $W/pg/data >/dev/null && $B/pg_ctl -D $W/pg/data -o '-p 5499 -k $W/pg -c listen_addresses=127.0.0.1' -l $W/pg/log -w start >/dev/null" || exit 1
-for f in 00_supabase_stub supabase_schema $(cd "$W/sql" && ls supabase_migration_v?_*.sql supabase_migration_v10_*.sql supabase_migration_v11_*.sql | sed 's/\.sql$//' | sort -V) 09_group_calls 09b_group_calls_call_again 09c_group_calls_two_devices 09d_group_calls_ring_once 09e_group_calls_shared_phone 09f_group_calls_server_clock; do
+for f in 00_supabase_stub supabase_schema $(cd "$W/sql" && ls supabase_migration_v?_*.sql supabase_migration_v10_*.sql supabase_migration_v11_*.sql | sed 's/\.sql$//' | sort -V) 09_group_calls 09b_group_calls_call_again 09c_group_calls_two_devices 09d_group_calls_ring_once 09e_group_calls_shared_phone 09f_group_calls_server_clock 09g_group_calls_fresh_invites; do
   $PSQL -v ON_ERROR_STOP=1 -f "$W/sql/$f.sql" > "$W/sql.log" 2>&1 || { echo "SQL FAILED: $f"; cat "$W/sql.log"; exit 1; }; echo "sql: $f"
 done
 export E2E_JWT="only-for-tests-$(printf 'x%.0s' {1..40})" E2E_WORK="$W" E2E_FUNCTIONS="$REPO/supabase/functions"
