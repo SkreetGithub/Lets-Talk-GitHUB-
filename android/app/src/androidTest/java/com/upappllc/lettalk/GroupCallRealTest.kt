@@ -92,6 +92,8 @@ class GroupCallRealTest {
         val offline: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val failSends = AtomicInteger(0)
         val slowCreateMs = AtomicLong(0)
+        /** The list of people takes this long to arrive at my phone. */
+        val slowListMs = AtomicLong(0)
         /** The server's clock compared to the phone's. */
         @Volatile var clockOffsetSeconds = 0L
         private var tick = 0L
@@ -160,7 +162,9 @@ class GroupCallRealTest {
             override suspend fun setState(callId: String, state: String): String { net(); return this@World.set(user, callId, state) }
             override suspend fun supported(userIds: List<String>) = userIds.toSet()
             override suspend fun incoming(): List<GroupInvite> { net(); return this@World.incoming(user) }
-            override suspend fun roster(callId: String): Pair<List<GroupParticipant>, Boolean> { net(); return this@World.roster(callId) }
+            override suspend fun roster(callId: String): Pair<List<GroupParticipant>, Boolean> {
+                net(); return this@World.roster(callId).also { if (user == me) delay(slowListMs.get()) }
+            }
             override suspend fun signals(callId: String, since: Instant): List<GroupSignal> { net(); return this@World.signals(user, callId, since) }
             override suspend fun send(callId: String, to: String, type: String, sdp: String?, candidate: String?, mLine: Int?, mid: String?) {
                 net()
@@ -387,6 +391,38 @@ class GroupCallRealTest {
         until("ringing again for the same call") { status() == GroupStatus.Incoming }
         ui { app.accept(false) }
         assertTalking(a); assertTalking(b)
+    }
+
+    /**
+     * Ben came in after me, so his offer to me is still on the server when I leave and come back. It must not run a second time, also when
+     * the list of people (with my new time) arrives later than the messages. Seen for real with the desktop app in run 52767888837.
+     */
+    @Test
+    fun comingBackDoesNotRepeatOldMessages() {
+        val a = Person(ana); val b = Person(ben)
+        val id = a.host(listOf(me, ben))
+        ui { app.startWatchingIncoming() }
+        until("ringing") { status() == GroupStatus.Incoming }
+        ui { app.accept(false) }
+        assertTalking(a)
+        b.join(id)
+        assertTalking(b)
+        fun fromMe(to: String) = synchronized(world) { world.calls.getValue(id).signals.filter { it.first == me && it.second == to }.map { it.third.type } }
+        assertTrue("the first time he offered and I answered", "answer" in fromMe(ben) && "offer" !in fromMe(ben))
+
+        ui { app.leave() }
+        until("the server knows I left") { world.state(id, me) == "left" }
+        until("they closed my connection") { a.links[me] == null && b.links[me] == null }
+        val before = fromMe(ben).size
+        world.slowListMs.set(900)
+        a.invite(me)
+        until("ringing again") { status() == GroupStatus.Incoming }
+        Thread.sleep(1500)      // the list with my first time is here by now
+        ui { app.accept(false) }
+        assertTalking(a, 9); assertTalking(b, 9)      // sooner than a stuck connection would be started anew (about 15 s)
+        val now = fromMe(ben).drop(before).filter { it != "iceCandidate" }
+        assertEquals("I'm the newest: one offer from me, no answer to his old one", listOf("offer"), now)
+        world.slowListMs.set(0)
     }
 
     /** Declining, being called again, and the caller giving up while it rings. */

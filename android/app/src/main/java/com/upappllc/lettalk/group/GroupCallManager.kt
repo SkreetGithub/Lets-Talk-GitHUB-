@@ -125,6 +125,8 @@ object GroupCallManager {
         var remoteSession: String? = null
         /** My candidates wait here until my offer/answer is on the server (they'd be lost if they got there first). */
         var sdpSent = false
+        /** My offer is being written: an offer from them has to wait that moment, or the two get mixed up in one connection. */
+        var makingOffer = false
         val outbox = mutableListOf<IceCandidate>()
         val createdAt = System.currentTimeMillis()
         var disconnectedSince = 0L
@@ -169,6 +171,12 @@ object GroupCallManager {
     fun init(context: Context) { appContext = context.applicationContext }
 
     private val me: String get() = server.myId ?: ""
+
+    /**
+     * When I came in this time (server time). While it rings again after I left, the list still shows my first time: with that one,
+     * everything said before I left would run once more, and I'd answer an offer nobody waits for ("Connecting..." for half a minute).
+     */
+    private val myJoin: Instant? get() = roster[me]?.takeIf { it.state == "joined" }?.joinedAt
 
     // =============================================================== Incoming
 
@@ -433,7 +441,7 @@ object GroupCallManager {
         jobs += scope.launch {
             while (isActive && callId == id && isBusy) {
                 // Only signals from this stay in the call: after leaving and coming back, old ones must not run again.
-                val since = lastSignalAt?.minusSeconds(10)?.let { maxOf(it, roster[me]?.joinedAt ?: it) } ?: roster[me]?.joinedAt
+                val since = lastSignalAt?.minusSeconds(10)?.let { maxOf(it, myJoin ?: it) } ?: myJoin
                 if (since != null) {
                     val fresh = runCatching { server.signals(id, since) }.getOrDefault(emptyList()).filter { processed.add(it.id) }
                     fresh.mapNotNull { it.createdAt }.maxOrNull()?.let { lastSignalAt = it }
@@ -527,7 +535,7 @@ object GroupCallManager {
 
     /** Roster-driven connections (spec §3). Server times only: the phone's own clock can be wrong. */
     private suspend fun syncPeers() {
-        val mine = roster[me]?.joinedAt ?: return
+        val mine = myJoin ?: return
         for (p in roster.values.toList()) {
             if (p.userId == me || p.state != "joined" || peers.containsKey(p.userId)) continue
             if (saidBye.containsKey(p.userId) && saidBye[p.userId] == p.joinedAt) continue
@@ -550,6 +558,8 @@ object GroupCallManager {
                     val sdp = s.sdp ?: return
                     saidBye.remove(s.fromId)       // a "bye" before this only ended their old connection
                     val theirSession = sdpSession(sdp)
+                    while (peers[s.fromId]?.makingOffer == true) delay(20)
+                    if (callId != id || !isBusy) return
                     var peer = peers[s.fromId]
                     if (peer != null && !peer.hasRemote && peer.pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
                         // Glare: the smaller user id is "impolite" and keeps its own offer.
@@ -630,8 +640,10 @@ object GroupCallManager {
             if (!iceRestart && p.hasRemote) return false
             p.sdpSent = false
             p.lastTry = System.currentTimeMillis()
-            val offer = createSdp(p.pc, offer = true, iceRestart = iceRestart)
-            setDescription(p.pc, offer, local = true)
+            p.makingOffer = true
+            val offer = try {
+                createSdp(p.pc, offer = true, iceRestart = iceRestart).also { setDescription(p.pc, it, local = true) }
+            } finally { p.makingOffer = false }
             sendReliably(id, userId, "offer", sdp = offer.description).also { if (it) flushCandidates(id, p) }
         } catch (e: Exception) {
             Log.w(TAG, "offer to $userId failed", e)
@@ -750,6 +762,7 @@ object GroupCallManager {
         if (peers[userId] !== p) return      // a late word from a connection we already replaced
         when (state) {
             PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
+                if (!p.connected) Log.i(TAG, "connected to $userId, my offer: ${p.iOffered}, after ${System.currentTimeMillis() - p.createdAt} ms")
                 p.connected = true
                 p.everUp = true
                 p.disconnectedSince = 0
