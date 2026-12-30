@@ -130,7 +130,8 @@ voices and cameras, moving a real 1-on-1 call into a group, translation of real 
 1. Approve and run `docs/NOT_APPLIED_09_group_calls.sql` (branch `feat/group-calls-spec`), then
    `android/server-NOT-APPLIED/09b_group_calls_call_again.sql`. 09b fixes a gap in 09: someone whose phone was off
    couldn't be called again and kept a place. Tried on a throwaway Postgres 16: fails before, works after.
-   Then `android/server-NOT-APPLIED/09c_group_calls_two_devices.sql` (someone signed in on a phone and a computer).
+   Then, in this order, `09c` (someone signed in on a phone and a computer), `09d` (nobody is rung twice), `09e` (a phone passed on to the next person;
+   Android needs it) and `09f` (the server's clock counts), all in `android/server-NOT-APPLIED/`.
 2. Optional: deploy `docs/NOT_APPLIED_10_send-group-call-push` (rings iPhones whose app is closed; Android doesn't use it).
 3. Build with `LETTALK_GROUP_CALLS=true`, then try it on real phones before the store version.
 
@@ -647,6 +648,36 @@ Sign-ins last 90 seconds in this check, so the app also renewed its sign-in whil
 **Not proven:** real phones and their makers' own battery savers (Samsung, Xiaomi...), hours of real sleep, the live server, calls missed while the phone
 was off (they are in the Calls list, no notification). After "Force stop" in Android's settings nothing rings until the app is opened: that is Android's rule.
 Google may still refuse the always-ready service; see "Before Google Play" and `SETUP_FCM.md`.
+
+## A group call with the real desktop app (Dec 29, 2026, run 22, task LT-12) — GitHub run 52643906006 (27b9c54), all jobs passed on all three phones
+
+The app in the emulator and three windows of the real desktop app (branch `web/desktop-ready`, version a064641) in Chrome, in one group call on the
+throwaway server, on Android 14 and 16: `RealServerJourneyTest.groupCallWithDesktop` + `e2e/desktop.mjs`. **14 of 14 steps PASS on both**: Android calls,
+desktop calls, sound both ways, muting, camera picture from the desktop, words translated both ways, closing a window and coming back, leaving and being
+added again, four people, everyone leaving.
+
+| Bug found by it | Before | Now |
+|---|---|---|
+| Someone leaves the group call and comes back: their first translated lines never showed on Android (their words are numbered from 1 again, and Android thought it had seen them) | step failed in run 52635740959 | fixed, passes |
+| The last person on this phone never got to sign out: the next one couldn't be added to group calls ("Needs the latest Let Talk") | failed in the same run | fixed with the desktop's server file 09e, passes |
+| A computer with a slow clock: Android asks only for messages newer than its own joining, and the desktop writes its own computer's time | read in the code; not seen failing on Android | new server file `09f`, NOT APPLIED; four people with a clock two minutes slow pass |
+| After coming back, one connection to a desktop stayed on "Connecting..." for more than 30 s | once, run 52639643794, Android 16 | Android now makes a new connection after 10 s and says goodbye to the old one first. **The exact case was not reproduced**, so this fix is not proven by a test |
+
+The likely cause of the last one is in the desktop app: it throws a fresh connection away when its list of people arrives a moment late. That was provoked on
+purpose with desktop windows alone (12 s without sound) and with Android (a new step; Android gets through by restarting the connection).
+
+**For the desktop builder** (nothing changed there):
+1. `groupEngine.ts`, `onRoster`: don't drop a connection younger than about 4 s because the list doesn't show that person as joined yet (Android does this).
+2. `groupSignaling.ts`, `send`: leave out `created_at`, so the server's clock counts. `watchIncoming` compares with the computer's clock too: more than 45 s ahead and group calls never ring (from reading, untested).
+3. It doesn't send or show `{"type":"mute"}`: Android can't show that a desktop person is muted.
+
+**"Somebody I blocked stays silent" is proven now.** Run 21 couldn't make it fail because the server's own rule already hides a blocked person's messages.
+The check now takes that rule away (throwaway database only), so the app itself must keep quiet. With the app's part switched off on purpose both steps
+failed (run 52635740959); with it on they pass.
+
+Server order for group calls is now: 09, 09b, 09c, 09d, 09e, 09f. Android needs **09e**: without it no Android phone is listed for group calls.
+
+**Not proven:** real phones, voices and networks, a real camera on Android's side (the emulator has none), an iPhone in the same call, the live server.
 
 ## First-run product tour (coach marks) — branch `android/onboarding-tour`
 
