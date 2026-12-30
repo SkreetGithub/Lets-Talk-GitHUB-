@@ -16,4 +16,6 @@ with "insert or replace" at sign-up, which such a database refuses. Android now 
 
 `../ci/closed-app-check.py <apk built for this server> <out>` runs after it: does a closed Let Talk still ring (app ended, phone restarted, deep sleep)? See STATUS.md, run 21.
 
+`old-call-data-check.sh <empty folder>` checks the server file that removes old call connection data (v13) on its own throwaway database with the real timer (pg_cron): what goes, what stays, the way back. In the journey, `/__test/hours-pass` makes a running call two hours old and runs that cleaning.
+
 `desktop.mjs` opens the real desktop app (branch `web/desktop-ready`, one fixed version named in the workflow) in browser windows on the same computer; `RealServerJourneyTest.groupCallWithDesktop` tells it step by step what to do, so the whole story is in that one test. The browser's pretend microphone beeps, its pretend camera moves. Try only the desktop side without Android: `CHROME=<browser> node desktop.mjs <webapp folder> <out>` and POST to `/__test/desk`.

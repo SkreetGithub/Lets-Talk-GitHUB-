@@ -99,6 +99,13 @@ http.createServer(async (q, r) => {
     if (p === '/__test/signins-last') { HOUR = Number(url.searchParams.get('seconds')); return send(r, 200, {}); }
     if (p.startsWith('/__test/desk')) return desk(q, r, p.slice(13), url, raw);
     if (p === '/__test/old-list') { Object.assign(old, { user: url.searchParams.get('user'), until: Date.now() + 1000 * url.searchParams.get('seconds'), list: null }); return send(r, 200, {}); }
+    if (p === '/__test/hours-pass') {   // this call's connection data gets two hours older, then the server's own hourly cleaning runs (v13). Answers how many were there and how many are left.
+      const one = '?call_id=eq.' + url.searchParams.get('call'), old = new Date(Date.now() - 7200e3).toISOString(), n = {};
+      for (const [t, at] of [['call_signals', 'received_at'], ['group_call_signals', 'created_at']]) { const x = await db('public', `/${t}${one}`, 'PATCH', { [at]: old }); if (!x.ok) throw new Error(JSON.stringify(x.body)); n.before = (n.before ?? 0) + x.body.length; }
+      const x = await db('public', '/rpc/remove_old_call_data', 'POST', {}); if (!x.ok) throw new Error(JSON.stringify(x.body));
+      n.left = 0; for (const t of ['call_signals', 'group_call_signals']) n.left += (await db('public', `/${t}${one}&${t === 'call_signals' ? 'received_at' : 'created_at'}=lte.${old}`)).body.length;
+      console.log('[hours pass]', JSON.stringify(n)); return send(r, 200, n);
+    }
     if (p === '/__test/files') return send(r, 200, [...files.keys()]);
     if (p === '/__test/users') return send(r, 200, (await db('auth', '/users?select=id,email')).body);
     if (p.startsWith('/__test/table/')) return send(r, 200, (await db('public', p.slice(13) + url.search)).body);   // the test looking straight into the database

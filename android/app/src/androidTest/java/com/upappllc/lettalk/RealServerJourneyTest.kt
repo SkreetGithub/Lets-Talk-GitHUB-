@@ -101,6 +101,12 @@ class RealServerJourneyTest {
 
     /** Looking straight into the database, past the access rules. */
     private fun table(t: String, query: String): List<JSONObject> = JSONArray(String(raw("GET", "/__test/table/$t?$query", null).second)).objects()
+    /** The call has been going for two hours as far as the server knows, and its hourly cleaning (v13) has just run. */
+    private fun hoursPass(call: String) {
+        val n = JSONObject(String(raw("GET", "/__test/hours-pass?call=$call", null).second))
+        assertTrue("there was connection data to remove: $n", n.getInt("before") > 0)
+        assertEquals("it is gone: $n", 0, n.getInt("left"))
+    }
     private fun files(): List<String> = JSONArray(String(raw("GET", "/__test/files", null).second)).let { a -> (0 until a.length()).map { a.getString(it) } }
 
     private fun shot(name: String) {
@@ -333,6 +339,9 @@ class RealServerJourneyTest {
         assertEquals("Ben", ui { CallManager.call }!!.otherName)
         ui { CallManager.answer() }
         talking()
+        hoursPass(second)
+        Thread.sleep(4_000)      // both sides ask the server again a few times
+        talking()
         ui { CallManager.hangUp() }
         until("ended on the server") { state(second) == "ended" }
         he.vanish(); idle()
@@ -392,6 +401,9 @@ class RealServerJourneyTest {
         val call = ui { g.callId }!!
         b.join(call); talking(b)
         c.join(call); talking(c)
+        hoursPass(call)
+        Thread.sleep(4_000)
+        talking(b); talking(c)      // and Dee comes in after it
         ui { g.addPerson(dee.id) }
         until("Dee is invited") { state(call, dee) == "invited" }
         d.join(call); talking(d)
@@ -571,6 +583,12 @@ class RealServerJourneyTest {
             ui { g.accept(video = false) }
             Thread.sleep(6_000)      // past the 4 seconds: from here on it has to hold
             up(ben, cam); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+        }
+        step("Two hours into the call the server removes the old connection data: everybody still talks") {
+            hoursPass(ui { g.callId }!!)
+            Thread.sleep(5_000)
+            up(ben, cam)
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe")); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
         }
         step("Dee joins as the fourth, from a computer whose clock is two minutes slow") {
             ui { g.addPerson(dee) }

@@ -28,8 +28,9 @@ who receives it, and how you can delete it. Let Talk is operated by Lets Talk AP
 
 **What is created when you use Let Talk**
 - *Call records:* who called whom, voice or video, when, and whether it was answered. Not what was said.
-- *Connection data:* network addresses and technical details that two devices exchange to connect a call. [The code does not delete the `call_signals` rows after a call, only
-  with the account. The live policy says "only as long as needed". Either add a clean-up on the server or change this sentence.]
+- *Connection data:* network addresses and technical details that two devices exchange to connect a call. Removed about one to two hours after the call was connected. [True only once
+  `server-NOT-APPLIED/supabase_migration_v13_remove_old_call_data.sql` is applied. Today it stays until the account is deleted, although the live policy says "only as long as needed to
+  set up the call". Removed data can stay in Supabase's backups until those expire.]
 - *Online status and when you were last active*, if you leave that switched on.
 - *Push identifiers*, so we can tell your device about calls and messages. [iPhone today. Android only once Google push is switched on.]
 
@@ -80,6 +81,7 @@ links that expire. Messages are **not** end-to-end encrypted.
 ## 6. How long we keep it
 - Account, profile, contacts, messages, attachments and call records: until you delete your account. "Delete" in the chat or call list hides it for you only; the other person still has it.
 - Reports you made: until they are dealt with, or you delete your account. Reports other people made about you may stay after your account is gone. [The code keeps them. Confirm how long.]
+- Connection data of calls: about one to two hours. [Only with the server file above.]
 - Backups: up to 30 days. [Confirm with the Supabase plan in use.]
 
 ## 7. Deleting your account

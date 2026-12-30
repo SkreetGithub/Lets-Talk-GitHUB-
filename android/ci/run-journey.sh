@@ -23,7 +23,7 @@ if [ -n "${DESKTOP_APP:-}" ]; then
   grep -h "WITH DESKTOP" "$OUT/logcat-desktop.txt" | sed 's/.*WITH DESKTOP/WITH DESKTOP/' | cut -c1-600
   adb exec-out run-as com.upappllc.lettalk tar -cf - files/screenshots > "$OUT/shots.tar" && mkdir -p "$OUT/desktop" && tar -xf "$OUT/shots.tar" -C "$OUT/desktop" --strip-components=2 --wildcards '*desktop*'; rm -f "$OUT/shots.tar"
   # "OK (1 test)" also when the test was skipped, so every step must be there and none may have failed.
-  grep -qE "^OK \(1 test\)" "$OUT/with-desktop.txt" && [ "$(grep -c "WITH DESKTOP: PASS" "$OUT/logcat-desktop.txt")" = 16 ] && ! grep -q "WITH DESKTOP: FAIL" "$OUT/logcat-desktop.txt" && D=0
+  grep -qE "^OK \(1 test\)" "$OUT/with-desktop.txt" && [ "$(grep -c "WITH DESKTOP: PASS" "$OUT/logcat-desktop.txt")" = 17 ] && ! grep -q "WITH DESKTOP: FAIL" "$OUT/logcat-desktop.txt" && D=0
   grep -E "AndroidRuntime|LetTalkGroup" "$OUT/logcat-desktop.txt" | tail -60
 fi
 # Closed, ended by Android, restarted, asleep: does it still ring? (closed-app-check.py)

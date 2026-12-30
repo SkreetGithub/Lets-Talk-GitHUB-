@@ -12,6 +12,11 @@ x = await go(a, 'POST', '/rest/v1/messages', { id: 'S' + n, chat_id: chat, sende
 x = await go(c, 'GET', `/rest/v1/messages?chat_id=eq.${chat}`); check("a stranger can't read it", x.j.length === 0, x);
 x = await go(c, 'POST', `/storage/v1/object/chat-files/${chat}/x.jpg`, { no: 1 }); check("a stranger can't add files to the chat", x.s === 400, x);
 x = await go(null, 'GET', '/rest/v1/messages'); check('nobody signed in sees nothing', Array.isArray(x.j) && x.j.length === 0, x);
+x = await go(a, 'POST', '/rest/v1/calls', { id: 'C' + n, caller_id: A, callee_id: B, status: 'initiated' }); check('start a call', x.s === 201, x);
+x = await go(a, 'POST', '/rest/v1/call_signals', { id: 'N' + n, call_id: 'C' + n, type: 'offer', sender_id: A, sdp: 'x' }); check('send connection data', x.s === 201, x);
+x = await go(b, 'POST', '/rest/v1/rpc/remove_old_call_data', {}); check("a person can't start the cleaning", x.s === 401 || x.s === 403, x);
+x = await go(null, 'GET', '/__test/hours-pass?call=C' + n); check('two hours later the server has removed it', x.j?.before === 1 && x.j?.left === 0, x);
+x = await go(b, 'GET', '/rest/v1/calls?id=eq.C' + n); check('the call itself is still in the list', x.j.length === 1, x);
 x = await go(c, 'POST', '/functions/v1/delete-account'); check('delete-account (the real function)', x.j?.deleted === true, x);
 x = await go(c, 'GET', '/auth/v1/user'); check('and the account is gone', x.s === 403, x);
 for (const p of [a, b]) await go(p, 'POST', '/functions/v1/delete-account');

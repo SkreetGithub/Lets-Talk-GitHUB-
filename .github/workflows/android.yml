@@ -216,6 +216,8 @@ jobs:
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/postgrest.tar.xz" https://github.com/PostgREST/postgrest/releases/download/v12.2.12/postgrest-v12.2.12-linux-static-x86-64.tar.xz
           echo "5de4092f1719da3353c40bf96c8dec6913f2254a7cd0b61cc05f233153b557d5  $RUNNER_TEMP/postgrest.tar.xz" | sha256sum -c
           tar -xf "$RUNNER_TEMP/postgrest.tar.xz" -C "$RUNNER_TEMP"
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-16-cron > /dev/null   # the timer Supabase has too
+          bash e2e/old-call-data-check.sh "$RUNNER_TEMP/old-call-data"
           bash e2e/start.sh "$RUNNER_TEMP/postgrest" "$RUNNER_TEMP/server"
           node e2e/smoke.mjs
       # The desktop app as it is on its own branch, one fixed version: someone else's change there must not turn this run red. Move it on purpose.
