@@ -66,6 +66,7 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
   /** Messages from the last time I was in a call, by call id: must not be replayed when I'm added back. */
   private old = new Map<string, string[]>();
   private token: string | null = null;
+  private serverJudgesInvites = true;
   constructor(private supabase: SupabaseClient, private me: () => string | null, private kv: KeyValueStore, private server?: { url: string; anonKey: string }) {
     supabase.auth.onAuthStateChange((_e, session) => { this.token = session?.access_token ?? null; });
   }
@@ -133,14 +134,25 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
     return { callId, hostId: String(c.host_id).toLowerCase(), kind: (c.kind as "audio" | "video") ?? "video", endedAt: (c.ended_at as string) ?? null, members: (members ?? []).map(mapMember) };
   }
 
+  /** My invites that still ring. The server decides what is too old, because this computer's clock may be wrong. */
+  private async freshInvites(me: string): Promise<{ call_id: string; invited_at: string }[]> {
+    if (this.serverJudgesInvites) {
+      const { data, error } = await this.supabase.rpc("my_group_call_invites");
+      if (!error) return data ?? [];
+      if (error.code !== "PGRST202") return []; // no internet for a moment: the next round asks again
+      this.serverJudgesInvites = false;         // server file 09g isn't there: go by this computer's clock
+    }
+    const cutoff = new Date(Date.now() - INVITE_MAX_AGE_MS).toISOString();
+    const { data } = await this.supabase.from("group_call_participants").select("call_id, invited_at")
+      .eq("user_id", me).eq("state", "invited").gte("invited_at", cutoff).limit(5);
+    return data ?? [];
+  }
+
   watchIncoming(onInvite: (r: GroupRoster) => void): Unsubscribe {
     return poll(1500, async () => {
       const me = this.me();
       if (!me) return;
-      const cutoff = new Date(Date.now() - INVITE_MAX_AGE_MS).toISOString();
-      const { data } = await this.supabase.from("group_call_participants").select("call_id, invited_at")
-        .eq("user_id", me).eq("state", "invited").gte("invited_at", cutoff).limit(5);
-      for (const r of data ?? []) {
+      for (const r of await this.freshInvites(me)) {
         const id = String(r.call_id);
         const invite = id + r.invited_at; // being added back to the same call is a new invite
         if (this.announced.has(invite)) continue;
@@ -159,7 +171,7 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
     const me = this.me();
     await this.supabase.from("group_call_signals").insert({
       id: uuid().toUpperCase(), call_id: s.callId, from_id: me, to_id: s.toId, type: s.type, sdp: s.sdp,
-      candidate: s.candidate, sdp_mline_index: s.sdpMLineIndex, sdp_mid: s.sdpMid, created_at: new Date().toISOString(),
+      candidate: s.candidate, sdp_mline_index: s.sdpMLineIndex, sdp_mid: s.sdpMid, // no created_at: the server writes its own time, this computer's clock may be wrong
     });
   }
 

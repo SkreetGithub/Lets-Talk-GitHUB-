@@ -100,6 +100,7 @@ function PeerTile({ peer, active, speaking, line, lang }: { peer: GroupPeerView;
       {hasVideo ? <video ref={ref} autoPlay playsInline muted /> : <div className="tile-avatar"><Avatar name={name} photo={p?.photoUrl} size={88} /></div>}
       <div className="tile-label">
         {name}{lang && <span className="tile-lang">{lang.toUpperCase()}</span>}
+        {peer.muted && <span data-testid="peer-muted" style={{ display: "inline-flex" }}><Icon name="micOff" size={14} /></span>}
         {peer.status !== "connected" && <span className="tile-status">{peer.status === "failed" ? t("Couldn't connect") : t("Connecting...")}</span>}
       </div>
       {line && <div className="tile-sub"><b>{name.split(" ")[0]}:</b> {line}</div>}

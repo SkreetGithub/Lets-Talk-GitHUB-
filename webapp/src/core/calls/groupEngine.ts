@@ -11,6 +11,8 @@ const CONNECT_GIVE_UP_MS = 20_000;
 const UNANSWERED_MS = 50_000;
 /** Someone whose connection died and never came back (computer crashed, battery empty) is treated as gone. */
 const GONE_MS = 15_000;
+/** The list of people can be a moment older than a new connection, so it can't end one younger than this. */
+const LIST_LAG_MS = 4_000;
 
 export type GroupStatus = "idle" | "incoming" | "joining" | "active" | "ended";
 export type LinkStatus = "connecting" | "connected" | "reconnecting" | "failed";
@@ -20,6 +22,8 @@ export interface GroupPeerView {
   status: LinkStatus;
   stream: MediaStream | null;
   videoOn: boolean;
+  /** They told us their microphone is off. */
+  muted?: boolean;
   level: number;
 }
 
@@ -60,6 +64,7 @@ interface Link {
   audio: HTMLAudioElement | null;
   wasConnected: boolean;
   goneTimer: ReturnType<typeof setTimeout> | null;
+  createdAt: number;
 }
 
 type Events = { data: { from: string; text: string }; channelOpen: string; peerConnected: string; ended: void };
@@ -100,6 +105,10 @@ export class GroupCallEngine {
   private waiting = new Map<string, number>();
   /** People whose connection died for good; not called back unless they reconnect or are added again. */
   private goneFor = new Set<string>();
+  /** People who said "bye", with the time they had joined: an older list still shows them for a moment. */
+  private saidBye = new Map<string, string | null>();
+  /** Network details that arrived before the offer they belong to. */
+  private early = new Map<string, RTCIceCandidateInit[]>();
 
   constructor(private deps: GroupEngineDeps) {}
 
@@ -150,7 +159,9 @@ export class GroupCallEngine {
       this.state.set((s) => ({ ...s, members: roster.members }));
       // Over, or answered / turned down on this person's other phone or computer.
       const mine = roster.members.find((m) => m.userId === this.me)?.state;
-      if (roster.endedAt || (mine && mine !== "invited" && mine !== "ringing")) this.finish(null);
+      if (roster.endedAt || (mine && mine !== "invited" && mine !== "ringing")) { this.finish(null); return; }
+      // Everyone hung up before I answered: don't ring for an empty call.
+      if (!roster.members.some((m) => m.state === "joined")) { void this.deps.signaling.setState(r.callId, "missed").catch(() => {}); this.finish(null); }
     }));
     this.ringTimer = setTimeout(() => {
       if (this.state.get().status === "incoming") { void this.deps.signaling.setState(r.callId, "missed").catch(() => {}); this.finish(null); }
@@ -207,7 +218,7 @@ export class GroupCallEngine {
   /** Spec §3: the newest joiner offers to everyone already joined. The creator never offers at start. */
   private async enter(callId: string, asNewcomer: boolean, attempt: number) {
     this.joinedAt = Date.now();
-    this.waiting.clear(); this.goneFor.clear();
+    this.waiting.clear(); this.goneFor.clear(); this.saidBye.clear(); this.early.clear();
     this.state.set((s) => ({ ...s, callId }));
     this.ice = await this.deps.iceServers();
     if (attempt !== this.attempt) return;
@@ -236,15 +247,19 @@ export class GroupCallEngine {
     this.state.set((s) => ({ ...s, members: r.members }));
     if (r.endedAt) { this.finish(!this.metAnyone && r.members.some((m) => m.state === "declined") ? "Call declined" : null); return; }
     const joined = new Set(r.members.filter((m) => m.state === "joined").map((m) => m.userId));
-    for (const peerId of [...this.links.keys()]) if (!joined.has(peerId)) this.dropLink(peerId);
+    for (const [peerId, link] of [...this.links]) if (!joined.has(peerId) && Date.now() - link.createdAt > LIST_LAG_MS) this.dropLink(peerId);
     // Someone joined before me but their link never formed (lost signal): offer after a grace period.
+    // Both times are the server's; this computer's clock may be wrong.
+    const mine = r.members.find((m) => m.userId === this.me)?.joinedAt;
     for (const m of r.members) {
+      if (this.saidBye.has(m.userId) && this.saidBye.get(m.userId) === m.joinedAt) continue;
       if (m.state !== "joined" || m.userId === this.me || this.links.has(m.userId) || this.goneFor.has(m.userId)) continue;
-      const theyFirst = m.joinedAt ? new Date(m.joinedAt).getTime() < this.joinedAt : false;
+      const gap = mine && m.joinedAt ? new Date(mine).getTime() - new Date(m.joinedAt).getTime() : -1;
+      const theyFirst = gap > 0 || (gap === 0 && this.me < m.userId);
       if (theyFirst && Date.now() - this.joinedAt > 3000) void this.offerTo(m.userId);
     }
     const others = r.members.filter((m) => m.userId !== this.me && ["joined", "invited", "ringing"].includes(m.state) && !this.goneFor.has(m.userId));
-    if (!others.length && Date.now() - this.joinedAt > 5000) void this.leave(this.metAnyone ? null : r.members.some((m) => m.state === "missed") ? "No answer" : r.members.some((m) => m.state === "declined") ? "Call declined" : null);
+    if (!others.length && !this.links.size && Date.now() - this.joinedAt > 5000) void this.leave(this.metAnyone ? null : r.members.some((m) => m.state === "missed") ? "No answer" : r.members.some((m) => m.state === "declined") ? "Call declined" : null);
   }
 
   private get metAnyone() { return this.met; }
@@ -259,10 +274,10 @@ export class GroupCallEngine {
     if (audio) { audio.autoplay = true; audio.srcObject = stream; }
     const out = audio as (HTMLAudioElement & { setSinkId?(id: string): Promise<void> }) | null, speaker = this.deps.media?.().speakerId;
     if (speaker && out?.setSinkId) void out.setSinkId(speaker).catch(() => {}); // unplugged: keep the default
-    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, pending: [], restarts: 0, disconnectTimer: null, stream, audio, wasConnected: false, goneTimer: null };
-    this.goneFor.delete(peerId);
+    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, pending: this.early.get(peerId) ?? [], restarts: 0, disconnectTimer: null, stream, audio, wasConnected: false, goneTimer: null, createdAt: Date.now() };
+    this.goneFor.delete(peerId); this.saidBye.delete(peerId); this.early.delete(peerId);
     this.links.set(peerId, link);
-    this.setPeer(peerId, { status: "connecting", stream, videoOn: false, level: 0 });
+    this.setPeer(peerId, { status: "connecting", stream, videoOn: false, muted: false, level: 0 });
 
     if (iOffered) {
       // Audio m-line first, then an always-present video m-line (spec §3), like 1-on-1.
@@ -314,7 +329,10 @@ export class GroupCallEngine {
     if (sig.toId !== this.me) return;
     const callId = this.state.get().callId;
     if (!callId || sig.callId !== callId) return;
-    if (sig.type === "bye") { this.dropLink(sig.fromId); return; }
+    if (sig.type === "bye") {
+      this.saidBye.set(sig.fromId, this.state.get().members.find((m) => m.userId === sig.fromId)?.joinedAt ?? null);
+      this.early.delete(sig.fromId); this.dropLink(sig.fromId); return;
+    }
     let link = this.links.get(sig.fromId);
     try {
       if (sig.type === "offer" && sig.sdp) {
@@ -334,7 +352,8 @@ export class GroupCallEngine {
         await this.flush(link);
       } else if (sig.type === "iceCandidate" && sig.candidate) {
         const c: RTCIceCandidateInit = { candidate: sig.candidate, sdpMLineIndex: sig.sdpMLineIndex ?? 0, sdpMid: sig.sdpMid || null };
-        if (!link) link = this.makeLink(sig.fromId, false);
+        // No connection yet (or no longer): keep it for their offer instead of showing someone who may have left.
+        if (!link) { this.early.set(sig.fromId, [...(this.early.get(sig.fromId) ?? []), c]); return; }
         if (link.hasRemote) await link.pc.addIceCandidate(c).catch(() => {});
         else link.pending.push(c);
       }
@@ -418,7 +437,7 @@ export class GroupCallEngine {
 
   private setPeer(peerId: string, patch: Partial<GroupPeerView>) {
     this.state.set((s) => {
-      const prev: GroupPeerView = s.peers[peerId] ?? { userId: peerId, status: "connecting", stream: null, videoOn: false, level: 0 };
+      const prev: GroupPeerView = s.peers[peerId] ?? { userId: peerId, status: "connecting", stream: null, videoOn: false, muted: false, level: 0 };
       return { ...s, peers: { ...s.peers, [peerId]: { ...prev, ...patch } } };
     });
   }
@@ -429,6 +448,7 @@ export class GroupCallEngine {
     link.channel = ch;
     ch.onopen = () => {
       this.sendTo(link.peerId, JSON.stringify({ type: "video", on: this.videoSending() ? "1" : "0" }));
+      this.sendTo(link.peerId, this.mutePacket());
       this.events.emit("channelOpen", link.peerId);
     };
     ch.onmessage = (e) => {
@@ -436,11 +456,15 @@ export class GroupCallEngine {
       try {
         const p = JSON.parse(text);
         if (p?.type === "video") { this.setPeer(link.peerId, { videoOn: p.on === "1" }); return; }
+        if (p?.type === "mute") { this.setPeer(link.peerId, { muted: p.on === "1" }); return; }
       } catch { return; }
       this.events.emit("data", { from: link.peerId, text });
     };
     if (ch.readyState === "open") ch.onopen?.(new Event("open"));
   }
+
+  /** Lets the others show who is muted. Same message as Android; apps that don't know it ignore it. */
+  private mutePacket() { return JSON.stringify({ type: "mute", on: this.state.get().muted ? "1" : "0" }); }
 
   sendTo(peerId: string, text: string) {
     const ch = this.links.get(peerId)?.channel;
@@ -483,6 +507,7 @@ export class GroupCallEngine {
   setMuted(muted: boolean) {
     if (this.audioTrack) this.audioTrack.enabled = !muted;
     this.state.set((s) => ({ ...s, muted }));
+    this.broadcast(this.mutePacket());
   }
 
   async setCamera(on: boolean) {
