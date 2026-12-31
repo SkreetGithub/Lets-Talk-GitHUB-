@@ -745,6 +745,14 @@ Emulator screenshots: `t..._tour_1_chats` … `t..._tour_7_group`.
 4. Location / contact-card messages: built, see above; to try with a real iPhone.
 5. Play: Data safety and permission drafts in `play/`; listing text, icon and banner drafts there too; screenshots: see run 12. Signing is ready for the owner's key (`SIGNING.md`).
 
+## Decisions that were already made (Dec 31, 2026, run 25)
+
+No new Android job and no newer desktop version, so no app code changed and nothing was built; the last test result is still run 52773324225.
+Three points were listed as open although the owner had settled them. Drafts and lists now say so:
+- **Google push:** yes, only as the wake-up signal, next to "Always ready for calls" (Dec 20). Still to do: the steps in `server-NOT-APPLIED/SETUP_FCM.md`. Still open: Google may refuse "Always ready" in the store version; may it be left out there once push works?
+- **Contact email:** lettalksupport@gmail.com. The website files in this repo still show support@lettalkapp.com.
+- **Google Play developer account:** exists. Still to check: personal or company, and active.
+
 ## Server-side items waiting for Skreet (NOT applied) — `android/server-NOT-APPLIED/`
 
 - `supabase_migration_v11_realtime_calls_messages.sql` — put `calls` + `messages` in the Realtime publication (instant ringing for the always-ready service). No RLS or data change.

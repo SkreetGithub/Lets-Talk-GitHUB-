@@ -102,4 +102,4 @@ We and these companies may handle information in the United States and other cou
 
 ## 11. Changes and contact
 If something important changes, we change the date above and tell you in the app first. [The Android app has no such message yet.]
-Lets Talk APP LLC, Atlanta, GA · [lettalksupport@gmail.com or support@lettalkapp.com: use one address everywhere]
+Lets Talk APP LLC, Atlanta, GA · lettalksupport@gmail.com

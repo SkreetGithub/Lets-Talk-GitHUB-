@@ -7,7 +7,7 @@ The first upload should go to **Internal testing** (up to 100 people by email ad
 2. Play Console: create the app (name, English, App, free or paid. **Free can't be changed to paid later**), Testing, Internal testing, add a list of email addresses.
 3. Upload the `.aab` from the artifact `LetTalk-store-bundle` of a green run on all three test phones (`../SIGNING.md`; files are kept 3 days), and `mapping.txt` with it.
 4. Paste the notes below, save, start the internal test, send the link to the testers.
-5. A personal developer account made after November 13, 2023 must also run a **closed** test with at least 12 people for 14 days before going public. A company account doesn't. [Check what the account is.]
+5. A personal developer account made after November 13, 2023 must also run a **closed** test with at least 12 people for 14 days before going public. A company account doesn't. [The owner has a developer account already; check in Play Console whether it is personal or a company one, and from when.]
 
 ## Release notes (500 letters at most)
 > First test version for Android. Calls, video calls and messages with translation, translator with voice and camera, 12 languages. Please try calls between two phones, also with the screen locked, on Wi-Fi and on mobile data, and with a

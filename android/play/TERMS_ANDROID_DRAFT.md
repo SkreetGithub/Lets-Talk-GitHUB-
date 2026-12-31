@@ -11,7 +11,7 @@ you agree to them and to our Privacy Policy.
 **2. Your account.** Add: "Your Let Talk number works only inside Let Talk. It is not a telephone number, can't be called from ordinary phones, can't be moved to a phone company, and can be changed once a year.
 We may take back a number when an account is deleted or breaks these terms." [Changing once a year is what the app does. Taking a number back is a proposal: owner decides.]
 
-**3. Price and purchases.** Choose one, to match what the store page says:
+**3. Price and purchases.** Choose one, to match what the store page says. [The owner decided in November 2026 that Let Talk becomes a free download, so A fits; he still has to confirm it for Android. If the iPhone app is already free in the App Store, leave out A's two sentences about its price and payment.]
 - *A, free on Android:* "On Android, Let Talk is free. The iPhone app is sold through Apple's App Store at the price shown there. Apple handles its payment and refunds."
 - *B, paid on Android:* "Let Talk is sold through Google Play and Apple's App Store at the price shown there. The store you bought it from handles payment and refunds under its own terms."
 
@@ -30,4 +30,4 @@ its content or its support."
 **New: Your phone and your costs.** "Calls and messages use your internet connection; your provider may charge for data. Ringing while Let Talk is closed depends on your phone's settings. Some phones stop apps in the background,
 and then calls can be missed."
 
-**17. Contact.** One email address, the same as in the privacy policy and in Google Play.
+**17. Contact.** lettalksupport@gmail.com, the same as in the privacy policy and in Google Play.

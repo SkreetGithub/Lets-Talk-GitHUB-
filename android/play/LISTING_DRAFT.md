@@ -56,6 +56,6 @@ GOOD TO KNOW
 
 ## Owner to decide or confirm
 - The name, and category **Communication**
-- Contact email: lettalksupport@gmail.com (what the live privacy policy says, read Dec 28, 2026)
+- Contact email: settled, lettalksupport@gmail.com (the owner's choice, and what the live privacy policy says, read Dec 28, 2026)
 - Free, or paid; which countries
 - "Delete your account and its data": matches the app's Delete Account and the privacy policy; check the live server really has that function
