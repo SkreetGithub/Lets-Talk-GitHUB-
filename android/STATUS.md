@@ -719,7 +719,8 @@ Not explained: in the red run, starting the connection anew after 10 s didn't he
 ## The group call with the desktop's version 46b39a3, and lost messages (Jan 1, 2027, run 26) — GitHub run 53130579382 (a0fa1cd)
 
 The desktop builder changed how group calls connect (LT-18: lost messages, two offers at once, starting a connection anew). Android's app code is unchanged;
-the test, its server and the desktop version in `android.yml` moved. **20 of 20 steps PASS on Android 14.** With this desktop version Android 16 is UNTESTED
+the test, its server and the desktop version in `android.yml` moved. **20 of 20 steps PASS on Android 14.** The whole run is green: also 85 of 85 tests, update and store code on Android 16, calls while closed 25 of 25 on Android 14.
+With this desktop version Android 16 is UNTESTED
 (the 17 older steps passed there in run 52773324225 with aee60de).
 
 Three new steps. The throwaway server says "saved" and throws the message away (`/__test/lose`); each step also checks that the messages really got lost:
