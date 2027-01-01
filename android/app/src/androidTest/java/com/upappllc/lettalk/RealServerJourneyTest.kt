@@ -584,6 +584,36 @@ class RealServerJourneyTest {
             Thread.sleep(6_000)      // past the 4 seconds: from here on it has to hold
             up(ben, cam); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
         }
+        // The server says "saved" and the message never arrives. Whoever offered starts the connection anew after 10 seconds; the other side has to follow.
+        fun lose(type: String, from: String, to: String) { raw("GET", "/__test/lose?type=$type&from=$from&to=$to", null) }
+        fun allWereLost(n: Int) = JSONObject(String(raw("GET", "/__test/lose", null).second)).let { assertEquals("messages that really got lost", "$n lost, 0 waiting", "${it.getInt("lost")} lost, ${it.getInt("waiting")} waiting") }
+        step("My offer to Ben and Cam's answer to me get lost: I start both connections anew") {
+            ui { g.leave() }
+            until("I'm out") { ui { g.status } == GroupStatus.Idle }
+            desk("cam", "alone", "without" to "Ana"); desk("ben", "alone", "without" to "Ana")
+            lose("offer", ana.id, ben); lose("answer", cam, ana.id)
+            desk("cam", "add", "name" to "Ana")
+            until("it rings here") { ui { g.status } == GroupStatus.Incoming }
+            ui { g.accept(video = false) }
+            up(ben, cam); allWereLost(2)
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe")); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+        }
+        step("Ben's offer to me gets lost: his computer starts anew and I follow") {
+            desk("ben", "leave"); until("Ben is gone") { tile(ben) == null }
+            lose("offer", ben, ana.id)
+            ui { g.addPerson(ben) }
+            desk("ben", "rings", "from" to "Ana"); desk("ben", "answer")
+            up(ben); allWereLost(3)
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe"))
+        }
+        step("My answer to Ben gets lost: his computer starts anew and I let go of the half connection") {
+            desk("ben", "leave"); until("Ben is gone") { tile(ben) == null }
+            lose("answer", ana.id, ben)
+            ui { g.addPerson(ben) }
+            desk("ben", "rings", "from" to "Ana"); desk("ben", "answer")
+            up(ben); allWereLost(4)
+            desk("ben", "talks", "to" to listOf("Ana", "Cam Doe")); desk("cam", "talks", "to" to listOf("Ana", "Ben Solano"))
+        }
         step("Two hours into the call the server removes the old connection data: everybody still talks") {
             hoursPass(ui { g.callId }!!)
             Thread.sleep(5_000)

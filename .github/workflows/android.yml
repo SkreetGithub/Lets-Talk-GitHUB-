@@ -223,7 +223,7 @@ jobs:
       # The desktop app as it is on its own branch, one fixed version: someone else's change there must not turn this run red. Move it on purpose.
       - name: Get the desktop app for the group call with it
         run: |
-          V=aee60deb3c677660123f0e1825bf002ec9c0778a
+          V=46b39a3484a25aab7f8c3b8867d24f6809b4970f
           git fetch -q --depth 1 origin $V
           mkdir -p "$RUNNER_TEMP/desktop" && git -C .. archive $V webapp | tar -x -C "$RUNNER_TEMP/desktop"
           cd "$RUNNER_TEMP/desktop/webapp" && npm ci --silent --no-audit --no-fund && npm i --no-save --silent --no-audit --no-fund playwright-core@1.56.1

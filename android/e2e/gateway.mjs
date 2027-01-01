@@ -81,6 +81,7 @@ async function storage(q, r, p, url, raw) {
 }
 
 // ---- the phone's test tells the desktop windows (desktop.mjs) what to do, and hears how it went
+const lose = [];   // group call messages that will get lost (/__test/lose)
 const jobs = []; let given = 0; const old = { until: 0 };   // old: one person gets the call's list of people as it was, for a few seconds (a slow answer)
 function desk(q, r, p, url, raw) {
   if (p === 'next') return send(r, 200, given < jobs.length ? jobs[given++] : null);
@@ -99,6 +100,8 @@ http.createServer(async (q, r) => {
     if (p === '/__test/signins-last') { HOUR = Number(url.searchParams.get('seconds')); return send(r, 200, {}); }
     if (p.startsWith('/__test/desk')) return desk(q, r, p.slice(13), url, raw);
     if (p === '/__test/old-list') { Object.assign(old, { user: url.searchParams.get('user'), until: Date.now() + 1000 * url.searchParams.get('seconds'), list: null }); return send(r, 200, {}); }
+    // The next group call message of this type from one person to another gets lost: the sender hears "saved", nobody ever sees it. Without type: how many got lost since.
+    if (p === '/__test/lose') { const [type, from, to] = ['type', 'from', 'to'].map(n => url.searchParams.get(n)?.toLowerCase()); if (type) lose.push({ type, from, to, lost: false }); return send(r, 200, { lost: lose.filter(x => x.lost).length, waiting: lose.filter(x => !x.lost).length }); }
     if (p === '/__test/hours-pass') {   // this call's connection data gets two hours older, then the server's own hourly cleaning runs (v13). Answers how many were there and how many are left.
       const one = '?call_id=eq.' + url.searchParams.get('call'), old = new Date(Date.now() - 7200e3).toISOString(), n = {};
       for (const [t, at] of [['call_signals', 'received_at'], ['group_call_signals', 'created_at']]) { const x = await db('public', `/${t}${one}`, 'PATCH', { [at]: old }); if (!x.ok) throw new Error(JSON.stringify(x.body)); n.before = (n.before ?? 0) + x.body.length; }
@@ -120,6 +123,10 @@ http.createServer(async (q, r) => {
     if (p.startsWith('/rest/v1/')) {
       const h = {}; for (const n of ['content-type', 'prefer', 'accept', 'range']) if (q.headers[n]) h[n] = q.headers[n];
       const c = await claims(q); if (c) h.authorization = q.headers.authorization; else if (bearer(q).split('.').length === 3) return send(r, 401, { code: 'PGRST301', message: 'JWT expired' });
+      if (q.method === 'POST' && p.endsWith('/group_call_signals') && lose.length) {
+        const m = JSON.parse(raw), x = [m].flat().length === 1 && lose.find(x => { const o = [m].flat()[0]; return !x.lost && x.type === o.type.toLowerCase() && x.from === String(o.from_id).toLowerCase() && x.to === String(o.to_id).toLowerCase(); });
+        if (x && c?.sub === x.from) { x.lost = true; console.log('[lost]', x.type, x.from, '->', x.to); r.writeHead(201); return r.end(); }
+      }
       const stale = q.method === 'GET' && p.endsWith('/group_call_participants') && url.searchParams.get('call_id') && c?.sub === old.user && Date.now() < old.until;
       if (stale && old.list) return send(r, 200, old.list);
       const x = await realFetch(REST + p.slice(8) + url.search, { method: q.method, headers: h, body: raw.length ? raw : undefined });
