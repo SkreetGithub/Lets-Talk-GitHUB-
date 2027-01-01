@@ -6,6 +6,8 @@ import type { KeyValueStore } from "../platform";
 import type { Unsubscribe } from "../types";
 import { poll, uuid } from "../util";
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export type GroupMemberState = "invited" | "ringing" | "joined" | "declined" | "left" | "missed";
 export type GroupSignalType = "offer" | "answer" | "iceCandidate" | "bye";
 
@@ -54,6 +56,9 @@ export interface GroupSignalingApi {
 
 type Row = Record<string, unknown>;
 const INVITE_MAX_AGE_MS = 45_000;
+/** Each look at the messages goes back a little further than the last one seen: two can be saved in a different order. Server times. */
+const SIGNAL_OVERLAP_MS = 10_000;
+const SIGNALS_AT_ONCE = 500;
 const DEVICE_KEY = "lettalk.deviceId.v1";
 
 const mapMember = (r: Row): GroupMember => ({
@@ -64,7 +69,7 @@ const mapMember = (r: Row): GroupMember => ({
 export class SupabaseGroupSignaling implements GroupSignalingApi {
   private announced = new Set<string>();
   /** Messages from the last time I was in a call, by call id: must not be replayed when I'm added back. */
-  private old = new Map<string, string[]>();
+  private old = new Map<string, { ids: string[]; last: string | null }>();
   private token: string | null = null;
   private serverJudgesInvites = true;
   constructor(private supabase: SupabaseClient, private me: () => string | null, private kv: KeyValueStore, private server?: { url: string; anonKey: string }) {
@@ -110,12 +115,21 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
 
   async setState(callId: string, state: Exclude<GroupMemberState, "invited">, language?: string) {
     if (state === "joined") {
-      const { data } = await this.supabase.from("group_call_signals").select("id").eq("call_id", callId).eq("to_id", this.me());
-      this.old.set(callId, (data ?? []).map((r) => String(r.id)));
+      this.old.set(callId, await this.oldSignals(callId));
     }
     const { data, error } = await this.supabase.rpc("set_group_call_state", { p_call_id: callId, p_state: state, p_language: language ?? null });
     if (error) throw error;
     return data === "ended" ? "ended" : "active";
+  }
+
+  /** What was said before I came in. Without this list old offers would run again, so a dropped request is asked again. */
+  private async oldSignals(callId: string) {
+    for (let i = 0; ; i++) {
+      const { data, error } = await this.supabase.from("group_call_signals").select("id, created_at").eq("call_id", callId).eq("to_id", this.me()).order("created_at", { ascending: false }).limit(SIGNALS_AT_ONCE);
+      if (!error) return { ids: (data ?? []).map((r) => String(r.id)), last: data?.[0] ? String(data[0].created_at) : null };
+      if (i === 2) throw error;
+      await pause(400 * (i + 1));
+    }
   }
 
   async supported(userIds: string[]) {
@@ -167,27 +181,47 @@ export class SupabaseGroupSignaling implements GroupSignalingApi {
     return poll(1500, async () => { const r = await this.roster(callId); if (r) onRoster(r); });
   }
 
+  /** A dropped request must not cost the connection: up to 3 tries. */
   async send(s: Omit<GroupSignal, "id" | "fromId">) {
     const me = this.me();
-    await this.supabase.from("group_call_signals").insert({
+    const row = {
       id: uuid().toUpperCase(), call_id: s.callId, from_id: me, to_id: s.toId, type: s.type, sdp: s.sdp,
       candidate: s.candidate, sdp_mline_index: s.sdpMLineIndex, sdp_mid: s.sdpMid, // no created_at: the server writes its own time, this computer's clock may be wrong
-    });
+    };
+    for (let i = 0; ; i++) {
+      const { error, status } = await this.supabase.from("group_call_signals").insert(row);
+      if (!error || error.code === "23505") return; // already there: only the reply was lost
+      if (i === 2 || (status >= 400 && status < 500)) throw error; // refused: asking again doesn't help
+      await pause(500 * (i + 1));
+    }
   }
 
   watchSignals(callId: string, onSignal: (s: GroupSignal) => void): Unsubscribe {
-    const seen = new Set<string>(this.old.get(callId));
+    const old = this.old.get(callId), seen = new Set<string>(old?.ids);
+    /** Server time up to which I have everything. Moves with the newest message and with time passing between two looks that
+     *  worked (measured, not read off this computer's clock), so nothing said while I was offline is skipped. */
+    let upTo = old?.last ? new Date(old.last).getTime() : 0, looked = 0;
     return poll(500, async () => {
       const me = this.me();
-      const { data } = await this.supabase.from("group_call_signals").select("*").eq("call_id", callId).eq("to_id", me).order("created_at").limit(500);
+      let q = this.supabase.from("group_call_signals").select("*").eq("call_id", callId).eq("to_id", me);
+      if (upTo) q = q.gte("created_at", new Date(upTo - SIGNAL_OVERLAP_MS).toISOString());
+      const start = performance.now();
+      const { data: newestFirst, error } = await q.order("created_at", { ascending: false }).limit(SIGNALS_AT_ONCE);
+      if (error) return;
+      const data = (newestFirst ?? []).reverse();
+      if (upTo && looked) upTo += start - looked;
+      if (data.length) upTo = Math.max(upTo, new Date(data[data.length - 1].created_at).getTime());
+      looked = start;
       const fresh: GroupSignal[] = [];
-      for (const r of data ?? []) {
+      for (const r of data) {
         if (seen.has(String(r.id))) continue;
         seen.add(String(r.id));
         fresh.push({ id: String(r.id), callId, fromId: String(r.from_id).toLowerCase(), toId: String(r.to_id).toLowerCase(), type: r.type as GroupSignalType,
           sdp: r.sdp ?? null, candidate: r.candidate ?? null, sdpMLineIndex: r.sdp_mline_index ?? null, sdpMid: r.sdp_mid ?? null });
       }
-      [...fresh.filter((s) => s.type !== "iceCandidate"), ...fresh.filter((s) => s.type === "iceCandidate")].forEach(onSignal);
+      // Several offers from one person at once: they started anew while I wasn't reached, so only the newest still counts.
+      const offers = new Map(fresh.filter((s) => s.type === "offer").map((s) => [s.fromId, s.id]));
+      [...fresh.filter((s) => s.type !== "iceCandidate" && (s.type !== "offer" || offers.get(s.fromId) === s.id)), ...fresh.filter((s) => s.type === "iceCandidate")].forEach(onSignal);
     });
   }
 

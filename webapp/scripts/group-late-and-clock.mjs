@@ -85,7 +85,8 @@ try {
   });
   await hangUp();
   await step("Each person only gets their own invites, and nobody signed out gets any", async () => {
-    id = await call(ana, ["Cam Doe"]); await ringing(cam).waitFor(); await s.sql("update group_call_participants set state='invited', invited_at=now() where call_id=$1 and user_id=$2", [id, cam.id]);
+    id = await call(ana, ["Cam Doe"]); await ringing(cam).waitFor(); await until(async () => (await row("select state from group_call_participants where call_id=$1 and user_id=$2", [id, cam.id])).state === "ringing", "never marked as ringing"); // or that message lands after the next line
+    await s.sql("update group_call_participants set state='invited', invited_at=now() where call_id=$1 and user_id=$2", [id, cam.id]);
     const ask = (w, signedIn = true) => w.page.evaluate(async ([url, signedIn]) => { const t = JSON.parse(localStorage.getItem("lettalk-auth")).access_token; const r = await fetch(`${url}/rest/v1/rpc/my_group_call_invites`, { method: "POST", headers: { "content-type": "application/json", ...(signedIn ? { authorization: "Bearer " + t } : {}) }, body: "{}" }); return { status: r.status, body: await r.json() }; }, [s.url, signedIn]);
     const c = await ask(cam); ok(c.status === 200 && c.body.length === 1 && c.body[0].call_id === id, "Cam: " + JSON.stringify(c));
     const a = await ask(ana); ok(a.status === 200 && a.body.length === 0, "Ana, in the same call, sees Cam's: " + JSON.stringify(a));

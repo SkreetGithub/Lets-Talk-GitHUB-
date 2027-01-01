@@ -13,6 +13,11 @@ const UNANSWERED_MS = 50_000;
 const GONE_MS = 15_000;
 /** The list of people can be a moment older than a new connection, so it can't end one younger than this. */
 const LIST_LAG_MS = 4_000;
+/** A connection I offered that hasn't come up by then is started anew (a message may have been lost), at most twice. */
+const START_ANEW_MS = 10_000;
+
+/** The number in "o=- 4611731400430051336 2 IN IP4 ...": stays the same for the life of one connection. */
+const sdpSession = (sdp: string) => /^o=\S+ (\S+)/m.exec(sdp)?.[1] ?? null;
 
 export type GroupStatus = "idle" | "incoming" | "joining" | "active" | "ended";
 export type LinkStatus = "connecting" | "connected" | "reconnecting" | "failed";
@@ -57,6 +62,11 @@ interface Link {
   iOffered: boolean;
   makingOffer: boolean;
   hasRemote: boolean;
+  /** Which connection of theirs this one belongs to. */
+  remoteSession: string | null;
+  /** My network details wait here until the offer or answer they belong to is on the server. */
+  outbox: RTCIceCandidate[];
+  sdpSent: boolean;
   pending: RTCIceCandidateInit[];
   restarts: number;
   disconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -109,6 +119,10 @@ export class GroupCallEngine {
   private saidBye = new Map<string, string | null>();
   /** Network details that arrived before the offer they belong to. */
   private early = new Map<string, RTCIceCandidateInit[]>();
+  /** Messages from one person are handled one after the other. */
+  private lines = new Map<string, Promise<void>>();
+  /** People I'm still trying to reach: since when, and how often I started anew. */
+  private trying = new Map<string, { since: number; anew: number }>();
 
   constructor(private deps: GroupEngineDeps) {}
 
@@ -209,7 +223,7 @@ export class GroupCallEngine {
     const id = this.state.get().callId;
     this.attempt++;
     if (id) {
-      for (const peerId of this.links.keys()) void this.deps.signaling.send({ callId: id, toId: peerId, type: "bye", sdp: null, candidate: null, sdpMLineIndex: null, sdpMid: null });
+      for (const peerId of this.links.keys()) void this.deps.signaling.send({ callId: id, toId: peerId, type: "bye", sdp: null, candidate: null, sdpMLineIndex: null, sdpMid: null }).catch(() => {});
       await this.deps.signaling.setState(id, "left").catch(() => {});
     }
     this.finish(reason);
@@ -218,11 +232,11 @@ export class GroupCallEngine {
   /** Spec §3: the newest joiner offers to everyone already joined. The creator never offers at start. */
   private async enter(callId: string, asNewcomer: boolean, attempt: number) {
     this.joinedAt = Date.now();
-    this.waiting.clear(); this.goneFor.clear(); this.saidBye.clear(); this.early.clear();
+    this.waiting.clear(); this.goneFor.clear(); this.saidBye.clear(); this.early.clear(); this.lines.clear(); this.trying.clear();
     this.state.set((s) => ({ ...s, callId }));
     this.ice = await this.deps.iceServers();
     if (attempt !== this.attempt) return;
-    this.subs.push(this.deps.signaling.watchSignals(callId, (sig) => void this.onSignal(sig)));
+    this.subs.push(this.deps.signaling.watchSignals(callId, (sig) => this.queueSignal(sig)));
     const roster = await this.deps.signaling.roster(callId);
     if (attempt !== this.attempt) return; // hung up meanwhile
     this.state.set((s) => ({ ...s, status: "active", callId, hostId: roster?.hostId ?? s.hostId, kind: roster?.kind ?? s.kind, members: roster?.members ?? s.members }));
@@ -274,9 +288,11 @@ export class GroupCallEngine {
     if (audio) { audio.autoplay = true; audio.srcObject = stream; }
     const out = audio as (HTMLAudioElement & { setSinkId?(id: string): Promise<void> }) | null, speaker = this.deps.media?.().speakerId;
     if (speaker && out?.setSinkId) void out.setSinkId(speaker).catch(() => {}); // unplugged: keep the default
-    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, pending: this.early.get(peerId) ?? [], restarts: 0, disconnectTimer: null, stream, audio, wasConnected: false, goneTimer: null, createdAt: Date.now() };
+    const link: Link = { peerId, pc, channel: null, iOffered, makingOffer: false, hasRemote: false, remoteSession: null, outbox: [], sdpSent: false, pending: this.early.get(peerId) ?? [], restarts: 0, disconnectTimer: null, stream, audio, wasConnected: false, goneTimer: null, createdAt: Date.now() };
     this.goneFor.delete(peerId); this.saidBye.delete(peerId); this.early.delete(peerId);
     this.links.set(peerId, link);
+    const trying = this.trying.get(peerId) ?? { since: Date.now(), anew: 0 };
+    this.trying.set(peerId, trying);
     this.setPeer(peerId, { status: "connecting", stream, videoOn: false, muted: false, level: 0 });
 
     if (iOffered) {
@@ -293,36 +309,62 @@ export class GroupCallEngine {
       this.setPeer(peerId, { stream: new MediaStream(stream.getTracks()) });
     };
     pc.onicecandidate = (e) => {
-      const id = this.state.get().callId;
-      if (id && e.candidate?.candidate) void this.deps.signaling.send({ callId: id, toId: peerId, type: "iceCandidate", sdp: null, candidate: e.candidate.candidate, sdpMLineIndex: e.candidate.sdpMLineIndex ?? 0, sdpMid: e.candidate.sdpMid ?? "" });
+      if (!e.candidate?.candidate) return;
+      if (link.sdpSent) this.sendCandidate(link, e.candidate); else link.outbox.push(e.candidate);
     };
     pc.ondatachannel = (e) => this.attachChannel(link, e.channel);
     pc.oniceconnectionstatechange = () => this.onIce(link);
     setTimeout(() => {
       const st = link.pc.iceConnectionState;
       if (this.links.get(peerId) === link && st !== "connected" && st !== "completed") this.setPeer(peerId, { status: "failed" });
-    }, CONNECT_GIVE_UP_MS);
+    }, Math.max(500, trying.since + CONNECT_GIVE_UP_MS - Date.now()));
+    if (iOffered && trying.anew < 2) setTimeout(() => {
+      const there = this.state.get().members.find((m) => m.userId === peerId)?.state === "joined";
+      if (this.links.get(peerId) !== link || link.wasConnected || !link.iOffered || !there) return;
+      this.dropLink(peerId);
+      this.trying.set(peerId, { since: trying.since, anew: trying.anew + 1 });
+      void this.offerTo(peerId);
+    }, START_ANEW_MS);
     return link;
+  }
+
+  private sendCandidate(link: Link, c: RTCIceCandidate) {
+    const id = this.state.get().callId;
+    if (id && this.links.get(link.peerId) === link) void this.deps.signaling.send({ callId: id, toId: link.peerId, type: "iceCandidate", sdp: null, candidate: c.candidate, sdpMLineIndex: c.sdpMLineIndex ?? 0, sdpMid: c.sdpMid ?? "" }).catch(() => {});
+  }
+
+  /** Sends my offer or answer, then the network details that waited for it. */
+  private async sendSdp(link: Link, callId: string, type: "offer" | "answer", sdp: string) {
+    await this.deps.signaling.send({ callId, toId: link.peerId, type, sdp, candidate: null, sdpMLineIndex: null, sdpMid: null });
+    link.sdpSent = true;
+    for (const c of link.outbox.splice(0)) this.sendCandidate(link, c);
   }
 
   private async offerTo(peerId: string, iceRestart = false) {
     const id = this.state.get().callId;
     if (!id) return;
     let link = this.links.get(peerId);
+    if (link?.hasRemote && !iceRestart) return; // their offer got here first
     if (!link) {
       link = this.makeLink(peerId, true);
       this.attachChannel(link, link.pc.createDataChannel("group", { ordered: true }));
     }
     try {
-      link.makingOffer = true;
-      const offer = await link.pc.createOffer({ iceRestart, offerToReceiveAudio: true, offerToReceiveVideo: true });
-      await link.pc.setLocalDescription(offer);
-      await this.deps.signaling.send({ callId: id, toId: peerId, type: "offer", sdp: offer.sdp ?? "", candidate: null, sdpMLineIndex: null, sdpMid: null });
+      link.makingOffer = true; link.sdpSent = false;
+      let offer: RTCSessionDescriptionInit;
+      try {
+        offer = await link.pc.createOffer({ iceRestart, offerToReceiveAudio: true, offerToReceiveVideo: true });
+        await link.pc.setLocalDescription(offer);
+      } finally { link.makingOffer = false; }
+      await this.sendSdp(link, id, "offer", offer.sdp ?? "");
     } catch {
-      this.setPeer(peerId, { status: "failed" });
-    } finally {
-      link.makingOffer = false;
+      if (this.links.get(peerId) === link && !link.hasRemote) this.setPeer(peerId, { status: "failed" });
     }
+  }
+
+  private queueSignal(sig: GroupSignal) {
+    const attempt = this.attempt, before = this.lines.get(sig.fromId) ?? Promise.resolve();
+    this.lines.set(sig.fromId, before.then(() => (attempt === this.attempt ? this.onSignal(sig) : undefined)).catch(() => {}));
   }
 
   private async onSignal(sig: GroupSignal) {
@@ -331,25 +373,32 @@ export class GroupCallEngine {
     if (!callId || sig.callId !== callId) return;
     if (sig.type === "bye") {
       this.saidBye.set(sig.fromId, this.state.get().members.find((m) => m.userId === sig.fromId)?.joinedAt ?? null);
-      this.early.delete(sig.fromId); this.dropLink(sig.fromId); return;
+      this.early.delete(sig.fromId); this.trying.delete(sig.fromId); this.dropLink(sig.fromId); return;
     }
     let link = this.links.get(sig.fromId);
     try {
       if (sig.type === "offer" && sig.sdp) {
+        // My own offer is being written: wait that moment, or the two get mixed up in one connection.
+        while (link?.makingOffer && this.links.get(sig.fromId) === link) await new Promise((r) => setTimeout(r, 20));
+        if (this.state.get().callId !== callId || !this.busy) return;
+        link = this.links.get(sig.fromId);
+        // They started anew (page reloaded, or gave up on the old connection): so do I.
+        if (link?.hasRemote && link.remoteSession !== sdpSession(sig.sdp)) { this.dropLink(sig.fromId); link = undefined; }
         if (!link) link = this.makeLink(sig.fromId, false);
-        const collision = link.makingOffer || link.pc.signalingState !== "stable";
+        const collision = link.pc.signalingState !== "stable";
         const polite = this.me > sig.fromId; // spec §3: the larger user id is polite
         if (collision && !polite) return;      // impolite side ignores the colliding offer
         if (collision) { await link.pc.setLocalDescription({ type: "rollback" }); link.iOffered = false; }
+        link.sdpSent = false; link.outbox = []; // what waited belonged to my own offer
         await link.pc.setRemoteDescription({ type: "offer", sdp: sig.sdp });
-        await this.flush(link);
+        await this.flush(link, sig.sdp);
         await this.attachTracksToOffer(link);
         const answer = await link.pc.createAnswer();
         await link.pc.setLocalDescription(answer);
-        await this.deps.signaling.send({ callId, toId: sig.fromId, type: "answer", sdp: answer.sdp ?? "", candidate: null, sdpMLineIndex: null, sdpMid: null });
+        await this.sendSdp(link, callId, "answer", answer.sdp ?? "");
       } else if (sig.type === "answer" && sig.sdp && link?.pc.signalingState === "have-local-offer") {
         await link.pc.setRemoteDescription({ type: "answer", sdp: sig.sdp });
-        await this.flush(link);
+        await this.flush(link, sig.sdp);
       } else if (sig.type === "iceCandidate" && sig.candidate) {
         const c: RTCIceCandidateInit = { candidate: sig.candidate, sdpMLineIndex: sig.sdpMLineIndex ?? 0, sdpMid: sig.sdpMid || null };
         // No connection yet (or no longer): keep it for their offer instead of showing someone who may have left.
@@ -358,7 +407,7 @@ export class GroupCallEngine {
         else link.pending.push(c);
       }
     } catch {
-      this.setPeer(sig.fromId, { status: "failed" });
+      if (link && this.links.get(sig.fromId) === link) this.setPeer(sig.fromId, { status: "failed" });
     }
   }
 
@@ -374,8 +423,8 @@ export class GroupCallEngine {
     }
   }
 
-  private async flush(link: Link) {
-    link.hasRemote = true;
+  private async flush(link: Link, sdp: string) {
+    link.hasRemote = true; link.remoteSession = sdpSession(sdp);
     for (const c of link.pending.splice(0)) await link.pc.addIceCandidate(c).catch(() => {});
   }
 
@@ -384,7 +433,7 @@ export class GroupCallEngine {
     if (st === "connected" || st === "completed") {
       if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
       if (link.goneTimer) clearTimeout(link.goneTimer);
-      link.goneTimer = null; link.restarts = 0; link.wasConnected = true; this.met = true;
+      link.goneTimer = null; link.restarts = 0; link.wasConnected = true; this.met = true; this.trying.delete(link.peerId);
       this.setPeer(link.peerId, { status: "connected" });
       this.events.emit("peerConnected", link.peerId);
       this.applyQuality();
